@@ -31,6 +31,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
     private CancellationTokenSource? _cts;
     private Task? _acceptLoopTask;
     private Task? _heartbeatMonitorTask;
+    private int _disposed;
 
     /// <summary>Server configuration.</summary>
     public MetadataServerConfig Config { get; }
@@ -63,14 +64,14 @@ public sealed class MetadataServerHost : IAsyncDisposable
         else
         {
             Directory.CreateDirectory(config.DataDir);
-            Store = new MetadataStore(config.OpLogPath, config.DatabasePath);
+            Store = new MetadataStore(config.OpLogPath, config.DatabasePath, config.SnapshotDir, config.SnapshotIntervalOps);
             _ownsStore = true;
         }
 
         _authorizer = authorizer ?? new RbacAuthorizer(Store);
         _namespaceHandler = new NamespaceHandler(Store, _authorizer);
         var tokenSigner = new DataTokenSigner(Config.TokenKey, _timeProvider);
-        _transferHandler = new TransferHandler(Store, tokenSigner, _authorizer, _timeProvider);
+        _transferHandler = new TransferHandler(Store, tokenSigner, _authorizer, _timeProvider, keepVersions: Config.KeepVersions);
         _sessions = new SessionService(Store, _timeProvider);
     }
 
@@ -397,11 +398,27 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     await FrameCodec.WriteMessageAsync(stream, MessageType.ClusterStatusResponse, response, cancellationToken).ConfigureAwait(false);
                     return;
                 }
+                case MessageType.ListAudit:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListAudit>(frame.Payload);
+                    if (string.IsNullOrWhiteSpace(request.RequestId) || request.Limit < 1 || request.Limit > 1000 ||
+                        (request.From is not null && request.To is not null && request.From > request.To))
+                        throw new DfsException(ErrorCode.BadRequest, "Invalid audit query.");
+                    var user = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var decision = await _authorizer.AuthorizeAsync(user.Id, Permission.AuditView, null, cancellationToken).ConfigureAwait(false);
+                    if (!decision.Allowed)
+                        throw new DfsException(ErrorCode.Forbidden, decision.Reason);
+                    var entries = await Store.ListAuditAsync(request.From, request.To, request.UserId, request.Limit, cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListAuditResponse,
+                        new ListAuditResponse(request.RequestId, new ValueList<AuditEntry>(entries)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
                 default:
                 {
                     if (NamespaceHandler.CanHandle(frame.Type))
                     {
                         var response = await _namespaceHandler.HandleAsync(frame, cancellationToken).ConfigureAwait(false);
+                        if (IsAuditedMutation(frame.Type)) await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
                         await FrameCodec.WriteRawFrameAsync(stream, response.Type, response.Payload, cancellationToken).ConfigureAwait(false);
                         return;
                     }
@@ -409,6 +426,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     if (TransferHandler.CanHandle(frame.Type))
                     {
                         var response = await _transferHandler.HandleAsync(frame, cancellationToken).ConfigureAwait(false);
+                        if (IsAuditedMutation(frame.Type)) await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
                         await FrameCodec.WriteRawFrameAsync(stream, response.Type, response.Payload, cancellationToken).ConfigureAwait(false);
                         return;
                     }
@@ -419,12 +437,43 @@ public sealed class MetadataServerHost : IAsyncDisposable
         }
         catch (DfsException ex)
         {
+            if (ex.Code == ErrorCode.Forbidden)
+                await RecordRequestAuditAsync(frame, false, cancellationToken).ConfigureAwait(false);
             await WriteErrorAsync(stream, ExtractRequestId(frame.Payload), ex.Code, ex.Message, ex.Details, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             await WriteErrorAsync(stream, ExtractRequestId(frame.Payload), ErrorCode.Internal, "Internal server error.", null, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private static bool IsAuditedMutation(MessageType type) => type is
+        MessageType.CreateFolder or MessageType.Rename or MessageType.Move or MessageType.DeleteItem or
+        MessageType.CreateUpload or MessageType.CommitUpload or MessageType.AbortUpload;
+
+    private async Task RecordRequestAuditAsync(RawFrame frame, bool allowed, CancellationToken cancellationToken)
+    {
+        using var document = JsonDocument.Parse(frame.Payload);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("session", out var session) || session.ValueKind != JsonValueKind.String)
+            return;
+        var token = session.GetString();
+        if (string.IsNullOrWhiteSpace(token)) return;
+        var record = await Store.FindSessionAsync(token, cancellationToken).ConfigureAwait(false);
+        if (record is null) return;
+        var target = "/";
+        foreach (var property in new[] { "path", "uploadId", "grantId", "userId", "groupId", "roleId" })
+        {
+            if (root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String)
+            {
+                target = value.GetString() ?? "/";
+                break;
+            }
+        }
+        var result = await Store.SubmitAsync(new RecordAudit(record.UserId, frame.Type.ToString(), target,
+            allowed, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+        if (!result.Success)
+            throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Failed to record audit.");
     }
 
     private static Task WriteErrorAsync(
@@ -467,8 +516,23 @@ public sealed class MetadataServerHost : IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await StopAsync().ConfigureAwait(false);
         _cts?.Dispose();
+        if (_ownsStore && Store is MetadataStore ms)
+        {
+            try
+            {
+                if (ms.AppliedSeq > 0)
+                {
+                    ms.TakeSnapshot();
+                }
+            }
+            catch
+            {
+                // Best-effort snapshot on graceful shutdown
+            }
+        }
         if (_ownsStore && Store is IDisposable disposableStore)
         {
             disposableStore.Dispose();

@@ -467,6 +467,8 @@ public sealed class NamespaceHandlerTests : IDisposable
             MessageType.ListDirResponse, new ListDir("filtered-list", Session, "/shared"));
         Assert.Equal(new[] { "/shared/visible" }, listing.Items.Select(item => item.Path));
         Assert.Contains(authorizer.Calls, call => call.Permission == Permission.ItemList && call.ItemId == hidden.Id);
+        Assert.Contains(await host.Store.ListAuditAsync(null, null, null, 100), entry =>
+            entry.Action == nameof(MessageType.ListDir) && entry.Target == "/shared/hidden" && !entry.Allowed);
     }
 
     [Fact]
@@ -490,6 +492,113 @@ public sealed class NamespaceHandlerTests : IDisposable
         var errEmpty = await RequestExpectErrorAsync(
             stream, MessageType.Stat, new Stat("noauth-2", "", "/"));
         Assert.Equal(ErrorCode.Unauthorized, errEmpty.Code);
+    }
+
+    [Fact]
+    public async Task ListVersions_ReturnsRetainedVersionsDescending_AndEnforcesRbac()
+    {
+        var host = await CreateAndStartHostAsync();
+        var (client, stream) = await ConnectAndHelloAsync(host);
+        await using var _ = stream;
+        using var __ = client;
+
+        await RequestAsync<CreateFolder, CreateFolderResponse>(stream, MessageType.CreateFolder,
+            MessageType.CreateFolderResponse, new CreateFolder("lv-folder", Session, "/docs"));
+        var folder = (await host.Store.FindItemByPathAsync("/docs"))!;
+
+        Assert.True((await host.Store.SubmitAsync(new RegisterDataServer("ds-1", "127.0.0.1:7001", 10000, 10000, DateTime.UtcNow))).Success);
+        var sha = new string('a', 64);
+
+        for (var v = 1; v <= 3; v++)
+        {
+            var uploadId = $"up-lv-{v}";
+            var chunkId = $"c-lv-{v}";
+            Assert.True((await host.Store.SubmitAsync(new Dfs.Shared.Commands.BeginUpload(
+                uploadId, "item-lv-1", folder.Id, "report.pdf", "admin",
+                v * 100L, v - 1, 4096,
+                new ValueList<PlannedChunk>([new PlannedChunk(0, chunkId, new ValueList<string>(["127.0.0.1:7001"]))]),
+                DateTime.UtcNow))).Success);
+            Assert.True((await host.Store.SubmitAsync(new Dfs.Shared.Commands.CommitUpload(
+                uploadId,
+                new ValueList<ChecksumInfo>([new ChecksumInfo(chunkId, v * 100L, sha)]),
+                KeepVersions: 5,
+                DateTime.UtcNow))).Success);
+        }
+
+        // Admin receives all 3 versions ordered newest first
+        var lvRes = await RequestAsync<ListVersions, ListVersionsResponse>(stream, MessageType.ListVersions,
+            MessageType.ListVersionsResponse, new ListVersions("lv-admin", Session, "/docs/report.pdf"));
+        Assert.Equal([3, 2, 1], lvRes.Versions.Select(v => v.Version));
+        Assert.Equal([300L, 200L, 100L], lvRes.Versions.Select(v => v.Size));
+
+        // Folder path -> BadRequest; root path -> BadRequest; missing path -> NotFound
+        var errFolder = await RequestExpectErrorAsync(stream, MessageType.ListVersions, new ListVersions("lv-dir", Session, "/docs"));
+        Assert.Equal(ErrorCode.BadRequest, errFolder.Code);
+        var errRoot = await RequestExpectErrorAsync(stream, MessageType.ListVersions, new ListVersions("lv-root", Session, "/"));
+        Assert.Equal(ErrorCode.BadRequest, errRoot.Code);
+        var errMissing = await RequestExpectErrorAsync(stream, MessageType.ListVersions, new ListVersions("lv-miss", Session, "/docs/missing.pdf"));
+        Assert.Equal(ErrorCode.NotFound, errMissing.Code);
+
+        // Unauthorized user -> Forbidden; after Viewer grant -> Allowed
+        Assert.True((await new UserCredentialService(host.Store).CreateUserAsync("u-reader", "reader", "password", DateTime.UtcNow)).Success);
+        Assert.True((await host.Store.SubmitAsync(new CreateSession("reader-sess", "u-reader", DateTime.UtcNow.AddHours(1), DateTime.UtcNow))).Success);
+
+        var errForbidden = await RequestExpectErrorAsync(stream, MessageType.ListVersions, new ListVersions("lv-deny", "reader-sess", "/docs/report.pdf"));
+        Assert.Equal(ErrorCode.Forbidden, errForbidden.Code);
+
+        Assert.True((await host.Store.SubmitAsync(new SetGrant("g-reader-view", BuiltInRoles.ViewerId, SubjectType.User, "u-reader", "item-lv-1", DateTime.UtcNow))).Success);
+        var readerRes = await RequestAsync<ListVersions, ListVersionsResponse>(stream, MessageType.ListVersions,
+            MessageType.ListVersionsResponse, new ListVersions("lv-allow", "reader-sess", "/docs/report.pdf"));
+        Assert.Equal(3, readerRes.Versions.Count);
+    }
+
+    [Fact]
+    public async Task Audit_RecordsAllowedAndDeniedRequests_AndRestrictsListAudit()
+    {
+        var host = await CreateAndStartHostAsync();
+        var (client, stream) = await ConnectAndHelloAsync(host);
+        await using var _ = stream;
+        using var __ = client;
+
+        await RequestAsync<CreateFolder, CreateFolderResponse>(stream, MessageType.CreateFolder,
+            MessageType.CreateFolderResponse, new CreateFolder("audit-create", Session, "/audited"));
+        Assert.True((await new UserCredentialService(host.Store).CreateUserAsync(
+            "u-bob", "bob", "password", DateTime.UtcNow)).Success);
+        Assert.True((await host.Store.SubmitAsync(new CreateSession("bob-audit-session", "u-bob",
+            DateTime.UtcNow.AddHours(1), DateTime.UtcNow))).Success);
+        Assert.Equal(ErrorCode.Forbidden, (await RequestExpectErrorAsync(stream, MessageType.CreateFolder,
+            new CreateFolder("audit-denied", "bob-audit-session", "/denied"))).Code);
+
+        var entries = await RequestAsync<ListAudit, ListAuditResponse>(stream, MessageType.ListAudit,
+            MessageType.ListAuditResponse, new ListAudit("audit-list", Session));
+        Assert.Equal(2, entries.Entries.Count);
+        Assert.Equal("CreateFolder", entries.Entries[0].Action);
+        Assert.False(entries.Entries[0].Allowed);
+        Assert.Equal("/denied", entries.Entries[0].Target);
+        Assert.True(entries.Entries[1].Allowed);
+        Assert.Equal("/audited", entries.Entries[1].Target);
+
+        var filtered = await RequestAsync<ListAudit, ListAuditResponse>(stream, MessageType.ListAudit,
+            MessageType.ListAuditResponse, new ListAudit("audit-filter", Session, UserId: "u-bob", Limit: 1));
+        Assert.Single(filtered.Entries);
+        Assert.False(filtered.Entries[0].Allowed);
+        Assert.Equal(ErrorCode.Forbidden, (await RequestExpectErrorAsync(stream, MessageType.ListAudit,
+            new ListAudit("audit-forbidden", "bob-audit-session"))).Code);
+        Assert.Equal(ErrorCode.BadRequest, (await RequestExpectErrorAsync(stream, MessageType.ListAudit,
+            new ListAudit("audit-invalid-limit", Session, Limit: 1001))).Code);
+
+        Assert.True((await host.Store.SubmitAsync(new SetGrant("g-bob-auditor", BuiltInRoles.AuditorId,
+            SubjectType.User, "u-bob", null, DateTime.UtcNow))).Success);
+        var auditorEntries = await RequestAsync<ListAudit, ListAuditResponse>(stream, MessageType.ListAudit,
+            MessageType.ListAuditResponse, new ListAudit("auditor-list", "bob-audit-session"));
+        Assert.Equal(3, auditorEntries.Entries.Count);
+        Assert.Equal("ListAudit", auditorEntries.Entries[0].Action);
+        Assert.False(auditorEntries.Entries[0].Allowed);
+
+        using var replayed = new MetadataStore(Path.Combine(_tempDir, "oplog.jsonl"),
+            Path.Combine(_tempDir, "audit-replayed.db"));
+        var replayedEntries = await replayed.ListAuditAsync(null, null, null, 100);
+        Assert.Equal(auditorEntries.Entries, replayedEntries);
     }
 
     private sealed class RecordingAuthorizer : IAuthorizer

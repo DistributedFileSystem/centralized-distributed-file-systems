@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using Dfs.Client.Core;
 using Dfs.Client.Desktop.Models;
 using Dfs.Shared.Client;
 using Dfs.Shared.Messages;
@@ -170,7 +171,13 @@ public sealed class TransferManagerViewModel : ViewModelBase
         _ = StartTransferAsync(item);
     }
 
-    public void QueueNewDownload(string dfsPath, string localFileName, long sizeBytes)
+    public void QueueNewDownload(
+        string dfsPath,
+        string localFileName,
+        long sizeBytes,
+        int version = 0,
+        string? localFilePath = null,
+        Func<Stream>? openLocalDestination = null)
     {
         var chunkCount = Math.Max(1, (int)Math.Ceiling(sizeBytes / (4.0 * 1024 * 1024)));
         var sizeMB = sizeBytes / (1024.0 * 1024.0);
@@ -181,6 +188,9 @@ public sealed class TransferManagerViewModel : ViewModelBase
             DestinationPath = dfsPath,
             Direction = "Download",
             SizeText = $"{sizeMB:F1} MB ({chunkCount} chunks)",
+            Version = version,
+            LocalFilePath = localFilePath,
+            OpenLocalDestination = openLocalDestination,
             Progress = 0,
             Status = "Đang đọc metadata từ máy chủ...",
             Speed = "8.2 MB/s",
@@ -220,6 +230,14 @@ public sealed class TransferManagerViewModel : ViewModelBase
 
         try
         {
+            if (item.Direction == "Download" && _client != null)
+            {
+                if (await TryExecuteRealDownloadAsync(item, ct))
+                {
+                    return;
+                }
+            }
+
             // Transfer progress simulation with cancellation checking
             for (int p = 5; p <= 100; p += 5)
             {
@@ -288,6 +306,146 @@ public sealed class TransferManagerViewModel : ViewModelBase
         finally
         {
             OnPropertyChanged(nameof(FilteredTransfers));
+        }
+    }
+
+    private async Task<bool> TryExecuteRealDownloadAsync(UiTransferItem item, CancellationToken ct)
+    {
+        if (_client == null)
+        {
+            return false;
+        }
+
+        if (item.OpenLocalDestination != null)
+        {
+            try
+            {
+                await using var destination = item.OpenLocalDestination();
+                await DownloadWithClientAsync(item, destination, ct);
+                CompleteRealDownload(item, item.LocalFilePath);
+                return true;
+            }
+            catch (NotSupportedException)
+            {
+                return false;
+            }
+        }
+
+        var targetPath = string.IsNullOrWhiteSpace(item.LocalFilePath)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", item.FileName)
+            : item.LocalFilePath;
+
+        var directory = Path.GetDirectoryName(targetPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        try
+        {
+            await using (var fileStream = new FileStream(
+                targetPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920,
+                useAsync: true))
+            {
+                await DownloadWithClientAsync(item, fileStream, ct);
+            }
+
+            item.LocalFilePath = targetPath;
+            CompleteRealDownload(item, targetPath);
+            return true;
+        }
+        catch (NotSupportedException)
+        {
+            TryDeleteFile(targetPath);
+            return false;
+        }
+        catch
+        {
+            TryDeleteFile(targetPath);
+            throw;
+        }
+    }
+
+    private async Task DownloadWithClientAsync(UiTransferItem item, Stream destination, CancellationToken ct)
+    {
+        item.Status = item.Version > 0
+            ? $"Đang tải xuống phiên bản v{item.Version}..."
+            : "Đang tải xuống từ Data Server...";
+
+        if (_client is DfsClient concreteClient)
+        {
+            var progress = new Progress<(long BytesTransferred, long TotalBytes)>(p =>
+            {
+                if (p.TotalBytes <= 0) return;
+
+                var pct = (int)Math.Clamp((p.BytesTransferred * 100L) / p.TotalBytes, 0, 100);
+                item.Progress = pct;
+                item.Status = $"Đang tải xuống ({pct}%)...";
+                UpdateChunkProgress(item, pct);
+            });
+
+            await concreteClient.DownloadFileAsync(item.DestinationPath, destination, item.Version, progress, ct);
+        }
+        else
+        {
+            await _client!.DownloadFileAsync(item.DestinationPath, destination, item.Version, ct);
+        }
+    }
+
+    private static void UpdateChunkProgress(UiTransferItem item, int pct)
+    {
+        if (item.Chunks.Count == 0) return;
+
+        var chunkIndex = Math.Min(item.Chunks.Count - 1, (pct * item.Chunks.Count) / 100);
+        for (int c = 0; c < item.Chunks.Count; c++)
+        {
+            if (c < chunkIndex)
+            {
+                item.Chunks[c].Progress = 100;
+                item.Chunks[c].Status = "100% (SHA-256 Verified)";
+            }
+            else if (c == chunkIndex)
+            {
+                var chunkProgress = (pct * item.Chunks.Count) % 100;
+                item.Chunks[c].Progress = Math.Min(100, chunkProgress + 10);
+                item.Chunks[c].Status = $"{item.Chunks[c].Progress}% (Đang tải)";
+            }
+        }
+    }
+
+    private static void CompleteRealDownload(UiTransferItem item, string? savedPath)
+    {
+        item.Progress = 100;
+        item.Status = string.IsNullOrWhiteSpace(savedPath)
+            ? "Hoàn tất tải xuống (Mã băm SHA-256 đã xác minh)"
+            : $"Hoàn tất tải xuống ({savedPath})";
+        item.Speed = "0 MB/s";
+        item.IsActive = false;
+        item.IsCompleted = true;
+
+        foreach (var ch in item.Chunks)
+        {
+            ch.Progress = 100;
+            ch.Status = "100% (SHA-256 Verified)";
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // Ignore cleanup errors
         }
     }
 

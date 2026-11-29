@@ -1,9 +1,15 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Dfs.Client.Desktop.Models;
 using Dfs.Client.Desktop.ViewModels;
 using Dfs.Fakes;
+using Dfs.Shared.Client;
+using Dfs.Shared.Messages;
 using Xunit;
 
 namespace Dfs.Tests.Client;
@@ -96,5 +102,125 @@ public class TransferManagerViewModelTests
 
         Assert.Single(vm.Transfers);
         Assert.Equal("active.zip", vm.Transfers[0].FileName);
+    }
+
+    [Fact]
+    public async Task UserShellViewModel_DownloadRequested_QueuesDownloadInTransferManager()
+    {
+        await _fakeClient.LoginAsync("demo", "demo");
+        var shell = new UserShellViewModel(_fakeClient, new UserRef("u-demo", "demo"), () => { });
+
+        var fileItem = new UiFileItem(new ItemInfo("i-1", "/projects/dfs/readme.txt", "readme.txt", ItemKind.File, 2048, "demo", 1, DateTime.UtcNow));
+        shell.FileBrowserVm.DownloadItemCommand.Execute(fileItem);
+
+        Assert.Single(shell.TransferManagerVm.Transfers);
+        var transfer = shell.TransferManagerVm.Transfers[0];
+        Assert.Equal("Download", transfer.Direction);
+        Assert.Equal("readme.txt", transfer.FileName);
+        Assert.Equal("/projects/dfs/readme.txt", transfer.DestinationPath);
+    }
+
+    [Fact]
+    public async Task QueueNewDownload_WithWorkingClient_WritesFileAndCompletes()
+    {
+        var expectedBytes = Encoding.UTF8.GetBytes("real-dfs-download-payload");
+        var completionTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new DownloadStubClient(_fakeClient, async (path, dest, version, ct) =>
+        {
+            Assert.Equal("/projects/dfs/readme.txt", path);
+            Assert.Equal(2, version);
+            await dest.WriteAsync(expectedBytes, ct);
+            completionTcs.TrySetResult();
+        });
+
+        var tempFile = Path.Combine(Path.GetTempPath(), $"dfs_dl_test_{Guid.NewGuid():N}.txt");
+        try
+        {
+            var vm = new TransferManagerViewModel(client);
+            vm.QueueNewDownload("/projects/dfs/readme.txt", "readme_v2.txt", expectedBytes.Length, version: 2, localFilePath: tempFile);
+
+            await completionTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // Give the continuation a moment to finalize item state after stream dispose
+            for (int i = 0; i < 20 && !vm.Transfers[0].IsCompleted; i++)
+            {
+                await Task.Delay(20);
+            }
+
+            var item = vm.Transfers[0];
+            Assert.True(item.IsCompleted);
+            Assert.False(item.IsFailed);
+            Assert.Equal(100, item.Progress);
+            Assert.Equal(expectedBytes, await File.ReadAllBytesAsync(tempFile));
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public async Task QueueNewDownload_WhenServerUnavailable_SetsFailedAndCleansPartialFile()
+    {
+        var failedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new DownloadStubClient(_fakeClient, (_, _, _, _) =>
+        {
+            failedTcs.TrySetResult();
+            return Task.FromException(new DfsException(ErrorCode.Unavailable, "DataServer down"));
+        });
+
+        var tempFile = Path.Combine(Path.GetTempPath(), $"dfs_dl_fail_{Guid.NewGuid():N}.txt");
+        try
+        {
+            var vm = new TransferManagerViewModel(client);
+            vm.QueueNewDownload("/projects/dfs/readme.txt", "readme.txt", 1024, localFilePath: tempFile);
+
+            await failedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            for (int i = 0; i < 20 && !vm.Transfers[0].IsFailed; i++)
+            {
+                await Task.Delay(20);
+            }
+
+            var item = vm.Transfers[0];
+            Assert.True(item.IsFailed);
+            Assert.False(item.IsCompleted);
+            Assert.True(vm.HasUnavailableAlert);
+            Assert.False(File.Exists(tempFile));
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    private sealed class DownloadStubClient(
+        IDfsClient inner,
+        Func<string, Stream, int, CancellationToken, Task> onDownload) : IDfsClient
+    {
+        public Task<LoginResponse> LoginAsync(string username, string password, CancellationToken ct = default) => inner.LoginAsync(username, password, ct);
+        public Task LogoutAsync(CancellationToken ct = default) => inner.LogoutAsync(ct);
+        public Task<IReadOnlyList<ItemInfo>> ListDirAsync(string path, CancellationToken ct = default) => inner.ListDirAsync(path, ct);
+        public Task<ItemInfo> StatAsync(string path, CancellationToken ct = default) => inner.StatAsync(path, ct);
+        public Task<IReadOnlyList<VersionInfo>> ListVersionsAsync(string path, CancellationToken ct = default) => inner.ListVersionsAsync(path, ct);
+        public Task<ItemInfo> CreateFolderAsync(string path, CancellationToken ct = default) => inner.CreateFolderAsync(path, ct);
+        public Task<ItemInfo> RenameAsync(string path, string newName, CancellationToken ct = default) => inner.RenameAsync(path, newName, ct);
+        public Task<ItemInfo> MoveAsync(string path, string newParentPath, CancellationToken ct = default) => inner.MoveAsync(path, newParentPath, ct);
+        public Task DeleteItemAsync(string path, CancellationToken ct = default) => inner.DeleteItemAsync(path, ct);
+        public Task<CommitUploadResponse> UploadFileAsync(string path, Stream content, int baseVersion, CancellationToken ct = default) => inner.UploadFileAsync(path, content, baseVersion, ct);
+        public Task DownloadFileAsync(string path, Stream destination, int version = 0, CancellationToken ct = default) => onDownload(path, destination, version, ct);
+        public Task<UserInfo> CreateUserAsync(string username, string password, CancellationToken ct = default) => inner.CreateUserAsync(username, password, ct);
+        public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken ct = default) => inner.ListUsersAsync(ct);
+        public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken ct = default) => inner.SetUserDisabledAsync(userId, disabled, ct);
+        public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken ct = default) => inner.ResetPasswordAsync(userId, newPassword, ct);
+        public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken ct = default) => inner.CreateGroupAsync(name, ct);
+        public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken ct = default) => inner.ListGroupsAsync(ct);
+        public Task SetGroupMemberAsync(string groupId, string userId, bool member, CancellationToken ct = default) => inner.SetGroupMemberAsync(groupId, userId, member, ct);
+        public Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken ct = default) => inner.CreateRoleAsync(name, scope, permissions, ct);
+        public Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken ct = default) => inner.ListRolesAsync(ct);
+        public Task<RoleInfo> UpdateRoleAsync(string roleId, IReadOnlyList<string> permissions, CancellationToken ct = default) => inner.UpdateRoleAsync(roleId, permissions, ct);
+        public Task<GrantInfo> CreateGrantAsync(string roleId, SubjectType subjectType, string subjectId, string? path = null, CancellationToken ct = default) => inner.CreateGrantAsync(roleId, subjectType, subjectId, path, ct);
+        public Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? path = null, string? subjectId = null, CancellationToken ct = default) => inner.ListGrantsAsync(path, subjectId, ct);
+        public Task RevokeGrantAsync(string grantId, CancellationToken ct = default) => inner.RevokeGrantAsync(grantId, ct);
+        public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from = null, DateTime? to = null, string? userId = null, int limit = 100, CancellationToken ct = default) => inner.ListAuditAsync(from, to, userId, limit, ct);
+        public Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken ct = default) => inner.ClusterStatusAsync(ct);
     }
 }

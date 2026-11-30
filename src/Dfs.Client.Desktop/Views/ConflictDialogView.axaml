@@ -1,0 +1,318 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:Dfs.Client.Desktop.ViewModels"
+             mc:Ignorable="d" d:DesignWidth="820" d:DesignHeight="680"
+             x:Class="Dfs.Client.Desktop.Views.ConflictDialogView"
+             x:DataType="vm:ConflictDialogViewModel"
+             IsVisible="{Binding IsOpen}">
+
+    <UserControl.Styles>
+        <Style Selector="TextBlock.diff">
+            <Setter Property="Foreground" Value="#B45309" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+    </UserControl.Styles>
+
+    <Border Background="#80000000"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch">
+        <Border Background="#FFFFFF"
+                CornerRadius="8"
+                MaxWidth="720"
+                MaxHeight="660"
+                Margin="20"
+                Padding="24"
+                BoxShadow="0 8 24 0 #40000000"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="14">
+                    <!-- Header -->
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock Text="⚠️" FontSize="18" VerticalAlignment="Center" />
+                            <TextBlock Text="PHÁT HIỆN XUNG ĐỘT PHIÊN BẢN (SAVE CONFLICT)"
+                                       FontSize="16"
+                                       FontWeight="Bold"
+                                       Foreground="#1E293B"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button Grid.Column="1"
+                                Content="✕"
+                                Command="{Binding CancelCommand}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Foreground="#64748B"
+                                Padding="8,4"
+                                FontSize="14" />
+                    </Grid>
+
+                    <!-- Warning Banner -->
+                    <Border Background="#FFFBEB"
+                            BorderBrush="#F59E0B"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="12,10">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Tệp tin đã được thay đổi trên máy chủ bởi người dùng khác!"
+                                       FontSize="13"
+                                       FontWeight="Bold"
+                                       Foreground="#92400E" />
+                            <TextBlock Text="{Binding ConflictBannerMessage}"
+                                       FontSize="12"
+                                       Foreground="#92400E"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- File Path -->
+                    <Border Background="#F8FAFC"
+                            BorderBrush="#E2E8F0"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="12,8">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock Grid.Column="0"
+                                       Text="Đường dẫn tệp:"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="#475569"
+                                       Margin="0,0,8,0"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding FilePath}"
+                                       FontSize="12"
+                                       FontFamily="Consolas, Cascadia Mono, monospace"
+                                       Foreground="#0F172A"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Side-by-Side Comparison Pane -->
+                    <Grid ColumnDefinitions="*,12,*">
+                        <!-- Local Version -->
+                        <Border Grid.Column="0"
+                                Background="#F8FAFC"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="12">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="📄 Bản cục bộ của bạn"
+                                           FontSize="13"
+                                           FontWeight="Bold"
+                                           Foreground="#1E293B" />
+
+                                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Phiên bản gốc:" FontSize="11" Foreground="#64748B" Margin="0,0,8,4" />
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding BaseVersionText}" FontSize="11" FontWeight="SemiBold" Foreground="#0284C7" Margin="0,0,0,4" />
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Lấy lúc:" FontSize="11" Foreground="#64748B" Margin="0,0,8,4" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding BaseFetchedAtText}" FontSize="11" Foreground="#334155" Margin="0,0,0,4" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Dung lượng:" FontSize="11" Foreground="#64748B" Margin="0,0,8,4" />
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding LocalSizeText}" Classes.diff="{Binding HasSizeDifference}" FontSize="11" Foreground="#334155" Margin="0,0,0,4" />
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Sửa cục bộ:" FontSize="11" Foreground="#64748B" Margin="0,0,8,4" />
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding LocalModifiedAtText}" Classes.diff="{Binding HasTimeDifference}" FontSize="11" Foreground="#334155" Margin="0,0,0,4" />
+
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="SHA-256:" FontSize="11" Foreground="#64748B" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding LocalSha256Text}" FontSize="11" FontFamily="Consolas, Cascadia Mono, monospace" Foreground="#475569" TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Server Version -->
+                        <Border Grid.Column="2"
+                                Background="#F8FAFC"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="12">
+                            <StackPanel Spacing="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0"
+                                               Text="☁️ Bản hiện tại trên máy chủ"
+                                               FontSize="13"
+                                               FontWeight="Bold"
+                                               Foreground="#1E293B" />
+                                    <ProgressBar Grid.Column="1"
+                                                 IsIndeterminate="True"
+                                                 Width="48" Height="4"
+                                                 IsVisible="{Binding IsLoadingServerInfo}"
+                                                 VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Phiên bản mới:" FontSize="11" Foreground="#64748B" Margin="0,0,8,4" />
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ServerVersionText}" FontSize="11" FontWeight="Bold" Foreground="#059669" Margin="0,0,0,4" />
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Người sửa:" FontSize="11" Foreground="#64748B" Margin="0,0,8,4" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ServerAuthorText}" FontSize="11" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Dung lượng:" FontSize="11" Foreground="#64748B" Margin="0,0,8,4" />
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ServerSizeText}" Classes.diff="{Binding HasSizeDifference}" FontSize="11" Foreground="#334155" Margin="0,0,0,4" />
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Sửa lúc:" FontSize="11" Foreground="#64748B" Margin="0,0,8,4" />
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ServerModifiedAtText}" Classes.diff="{Binding HasTimeDifference}" FontSize="11" Foreground="#334155" Margin="0,0,0,4" />
+
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="SHA-256:" FontSize="11" Foreground="#64748B" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding ServerSha256Text}" FontSize="11" FontFamily="Consolas, Cascadia Mono, monospace" Foreground="#475569" TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <TextBlock Text="Hệ thống không tự động ghi đè để bảo vệ dữ liệu. Vui lòng chọn hướng xử lý:"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#334155" />
+
+                    <!-- Option 1: Save as Copy -->
+                    <Border Background="#FFFFFF"
+                            BorderBrush="#CBD5E1"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="12">
+                        <StackPanel Spacing="8">
+                            <RadioButton GroupName="ConflictResolution"
+                                         IsChecked="{Binding IsSaveAsCopySelected, Mode=TwoWay}"
+                                         Content="LỰA CHỌN 1: LƯU THÀNH BẢN SAO MỚI (Khuyên dùng)"
+                                         FontWeight="Bold"
+                                         FontSize="12"
+                                         Foreground="#0284C7" />
+
+                            <StackPanel Spacing="4" Margin="24,0,0,0">
+                                <TextBlock Text="Tên tệp mới:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" />
+                                <TextBox Text="{Binding CopyFileName, Mode=TwoWay}"
+                                         IsEnabled="{Binding IsSaveAsCopySelected}"
+                                         Height="34"
+                                         CornerRadius="4"
+                                         FontSize="12"
+                                         FontFamily="Consolas, Cascadia Mono, monospace" />
+                                <TextBlock Text="{Binding CopyNameError}"
+                                           IsVisible="{Binding HasCopyNameError}"
+                                           FontSize="11"
+                                           Foreground="#DC3545" />
+                                <TextBlock Text="→ Cả hai bản sửa đổi đều được giữ nguyên trên hệ thống (lưu thành tệp mới với baseVersion=0)."
+                                           FontSize="11"
+                                           Foreground="#64748B"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Option 2: Reload Latest -->
+                    <Border Background="#FFFFFF"
+                            BorderBrush="#CBD5E1"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="12">
+                        <StackPanel Spacing="6">
+                            <RadioButton GroupName="ConflictResolution"
+                                         IsChecked="{Binding IsReloadSelected, Mode=TwoWay}"
+                                         Content="LỰA CHỌN 2: TẢI LẠI PHIÊN BẢN MỚI NHẤT TRÊN SERVER (RELOAD)"
+                                         FontWeight="Bold"
+                                         FontSize="12"
+                                         Foreground="#1E293B" />
+
+                            <TextBlock Text="{Binding ReloadWarningText}"
+                                       Margin="24,0,0,0"
+                                       FontSize="11"
+                                       Foreground="#64748B"
+                                       TextWrapping="Wrap" />
+
+                            <!-- Destructive Reload Confirmation -->
+                            <Border Margin="24,4,0,0"
+                                    Background="#FEF2F2"
+                                    BorderBrush="#FCA5A5"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10"
+                                    IsVisible="{Binding IsReloadConfirmationVisible}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="⚠️ Xác nhận ghi đè cục bộ: Dữ liệu bạn vừa chỉnh sửa sẽ bị hủy bỏ và thay thế bằng bản trên máy chủ."
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="#991B1B"
+                                               TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button Content="Xác nhận tải lại"
+                                                Command="{Binding ConfirmReloadCommand}"
+                                                Padding="12,5"
+                                                Background="#DC3545"
+                                                Foreground="#FFFFFF"
+                                                FontWeight="SemiBold"
+                                                FontSize="12"
+                                                CornerRadius="4" />
+                                        <Button Content="Quay lại"
+                                                Command="{Binding CancelReloadConfirmationCommand}"
+                                                Padding="12,5"
+                                                Background="#F1F5F9"
+                                                Foreground="#334155"
+                                                FontSize="12"
+                                                CornerRadius="4" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Action Error Banner -->
+                    <Border Background="#FEF2F2"
+                            BorderBrush="#FCA5A5"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10,8"
+                            IsVisible="{Binding HasActionError}">
+                        <TextBlock Text="{Binding ActionErrorMessage}"
+                                   FontSize="12"
+                                   Foreground="#991B1B"
+                                   TextWrapping="Wrap" />
+                    </Border>
+
+                    <!-- Submitting Progress -->
+                    <ProgressBar IsIndeterminate="True"
+                                 Height="4"
+                                 IsVisible="{Binding IsSubmitting}" />
+
+                    <!-- Footer Actions -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+                        <Button Content="Lưu thành bản sao mới"
+                                Command="{Binding ConfirmSaveAsCopyCommand}"
+                                IsVisible="{Binding IsSaveAsCopySelected}"
+                                Padding="14,7"
+                                Background="#0284C7"
+                                Foreground="#FFFFFF"
+                                FontWeight="SemiBold"
+                                FontSize="12"
+                                CornerRadius="4" />
+
+                        <Button Content="Tải lại bản mới nhất"
+                                Command="{Binding RequestReloadCommand}"
+                                IsVisible="{Binding CanRequestReload}"
+                                Padding="14,7"
+                                Background="#FEF3C7"
+                                BorderBrush="#F59E0B"
+                                BorderThickness="1"
+                                Foreground="#92400E"
+                                FontWeight="SemiBold"
+                                FontSize="12"
+                                CornerRadius="4" />
+
+                        <Button Content="Hủy bỏ"
+                                Command="{Binding CancelCommand}"
+                                Padding="14,7"
+                                Background="#F1F5F9"
+                                Foreground="#334155"
+                                FontSize="12"
+                                CornerRadius="4" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+    </Border>
+</UserControl>

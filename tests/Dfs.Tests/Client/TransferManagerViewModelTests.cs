@@ -30,29 +30,75 @@ public class TransferManagerViewModelTests
     }
 
     [Fact]
-    public void QueueNewUpload_AddsActiveTransfer()
+    public async Task QueueNewUpload_AddsActiveTransfer()
     {
-        var vm = new TransferManagerViewModel(_fakeClient);
+        var uploadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var uploadGate = new TaskCompletionSource<CommitUploadResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new UploadStubClient((_, _, _, ct) =>
+        {
+            uploadStarted.TrySetResult();
+            return uploadGate.Task.WaitAsync(ct);
+        });
+        var vm = new TransferManagerViewModel(stub);
 
-        vm.QueueNewUpload("report.pdf", "/projects/dfs", 8 * 1024 * 1024);
+        try
+        {
+            vm.QueueNewUpload(
+                "report.pdf",
+                "/projects/dfs",
+                8 * 1024 * 1024,
+                openLocalContent: () => new MemoryStream(new byte[1024]));
 
-        Assert.Single(vm.Transfers);
-        var item = vm.Transfers[0];
-        Assert.Equal("report.pdf", item.FileName);
-        Assert.Equal("/projects/dfs/report.pdf", item.DestinationPath);
-        Assert.Equal("Upload", item.Direction);
-        Assert.Equal(2, item.Chunks.Count); // 8MB = 2 chunks of 4MB
-        Assert.True(item.CanCancel);
+            await uploadStarted.Task;
+
+            Assert.Single(vm.Transfers);
+            var item = vm.Transfers[0];
+            Assert.Equal("report.pdf", item.FileName);
+            Assert.Equal("/projects/dfs/report.pdf", item.DestinationPath);
+            Assert.Equal("Upload", item.Direction);
+            Assert.Equal(2, item.Chunks.Count); // 8MB = 2 chunks of 4MB
+            Assert.True(item.IsActive);
+            Assert.True(item.CanCancel);
+        }
+        finally
+        {
+            uploadGate.TrySetCanceled();
+        }
     }
 
     [Fact]
-    public void CancelTransfer_SetsCancelledState()
+    public async Task CancelTransfer_SetsCancelledState()
     {
-        var vm = new TransferManagerViewModel(_fakeClient);
-        vm.QueueNewUpload("large_dataset.bin", "/projects", 16 * 1024 * 1024);
+        var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var uploadFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new UploadStubClient(async (_, content, _, ct) =>
+        {
+            try
+            {
+                var buffer = new byte[64];
+                await content.ReadExactlyAsync(buffer, ct);
+                throw new InvalidOperationException("Expected upload stream read to be cancelled.");
+            }
+            finally
+            {
+                uploadFinished.TrySetResult();
+            }
+        });
+        var vm = new TransferManagerViewModel(stub);
+
+        vm.QueueNewUpload(
+            "large_dataset.bin",
+            "/projects",
+            16 * 1024 * 1024,
+            openLocalContent: () => new BlockingReadStream(readStarted));
         var item = vm.Transfers[0];
 
+        await readStarted.Task;
+        Assert.True(item.IsActive);
+        Assert.True(item.CanCancel);
+
         vm.CancelTransferCommand.Execute(item);
+        await uploadFinished.Task;
 
         Assert.False(item.IsActive);
         Assert.True(item.IsCancelled);

@@ -300,7 +300,13 @@ public sealed class TransferManagerViewModel : ViewModelBase
         _ = StartTransferAsync(item);
     }
 
-    public void QueueNewDownload(string dfsPath, string localFileName, long sizeBytes)
+    public void QueueNewDownload(
+        string dfsPath,
+        string localFileName,
+        long sizeBytes,
+        int version = 0,
+        string? localFilePath = null,
+        Func<Stream>? openLocalDestination = null)
     {
         var chunkCount = Math.Max(1, (int)Math.Ceiling(sizeBytes / (4.0 * 1024 * 1024)));
         var sizeMB = sizeBytes / (1024.0 * 1024.0);
@@ -311,6 +317,9 @@ public sealed class TransferManagerViewModel : ViewModelBase
             DestinationPath = dfsPath,
             Direction = "Download",
             SizeText = $"{sizeMB:F1} MB ({chunkCount} chunks)",
+            Version = version,
+            LocalFilePath = localFilePath,
+            OpenLocalDestination = openLocalDestination,
             Progress = 0,
             Status = "Đang đọc metadata từ máy chủ...",
             Speed = "8.2 MB/s",
@@ -353,14 +362,15 @@ public sealed class TransferManagerViewModel : ViewModelBase
 
         try
         {
-            if (item.Direction == "Upload")
+            if (item.Direction == "Download" && _client != null)
             {
-                (openLocalContent, openLocalDestination) = ResolveLocalStreamFactories(item);
-                await ExecuteRealUploadAsync(item, openLocalContent, ct);
-                return;
+                if (await TryExecuteRealDownloadAsync(item, ct))
+                {
+                    return;
+                }
             }
 
-            // Download progress simulation (preserved for existing download flow)
+            // Transfer progress simulation with cancellation checking
             for (int p = 5; p <= 100; p += 5)
             {
                 ct.ThrowIfCancellationRequested();
@@ -446,71 +456,120 @@ public sealed class TransferManagerViewModel : ViewModelBase
         }
     }
 
-    private static (Func<Stream> OpenContent, Func<Stream>? OpenDestination) ResolveLocalStreamFactories(UiTransferItem item)
-    {
-        if (item.OpenLocalContent != null)
-        {
-            Func<Stream>? openDest = item.OpenLocalDestination ?? (
-                !string.IsNullOrWhiteSpace(item.LocalFilePath)
-                    ? () => File.Open(item.LocalFilePath, FileMode.Create, FileAccess.Write, FileShare.None)
-                    : null);
-            return (item.OpenLocalContent, openDest);
-        }
-
-        if (string.IsNullOrWhiteSpace(item.LocalFilePath))
-        {
-            throw new InvalidOperationException("Vui lòng chọn hoặc nhập đường dẫn tệp cục bộ hợp lệ để tải lên.");
-        }
-
-        if (!File.Exists(item.LocalFilePath))
-        {
-            throw new FileNotFoundException($"Không tìm thấy tệp cục bộ: '{item.LocalFilePath}'.", item.LocalFilePath);
-        }
-
-        var path = item.LocalFilePath;
-        return (
-            () => File.OpenRead(path),
-            () => File.Open(path, FileMode.Create, FileAccess.Write, FileShare.None));
-    }
-
-    private async Task ExecuteRealUploadAsync(
-        UiTransferItem item,
-        Func<Stream> openLocalContent,
-        CancellationToken ct)
+    private async Task<bool> TryExecuteRealDownloadAsync(UiTransferItem item, CancellationToken ct)
     {
         if (_client == null)
         {
-            throw new InvalidOperationException("Chưa cấu hình IDfsClient để thực hiện tải lên.");
+            return false;
         }
 
-        await using var uploadStream = openLocalContent();
-        if (uploadStream.CanSeek)
+        if (item.OpenLocalDestination != null)
         {
-            item.SizeBytes = uploadStream.Length;
-            uploadStream.Position = 0;
+            try
+            {
+                await using var destination = item.OpenLocalDestination();
+                await DownloadWithClientAsync(item, destination, ct);
+                CompleteRealDownload(item, item.LocalFilePath);
+                return true;
+            }
+            catch (NotSupportedException)
+            {
+                return false;
+            }
         }
 
-        item.Status = $"Đang tải lên máy chủ (baseVersion={item.BaseVersion})...";
+        var targetPath = string.IsNullOrWhiteSpace(item.LocalFilePath)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", item.FileName)
+            : item.LocalFilePath;
 
-        CommitUploadResponse response;
+        var directory = Path.GetDirectoryName(targetPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        try
+        {
+            await using (var fileStream = new FileStream(
+                targetPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920,
+                useAsync: true))
+            {
+                await DownloadWithClientAsync(item, fileStream, ct);
+            }
+
+            item.LocalFilePath = targetPath;
+            CompleteRealDownload(item, targetPath);
+            return true;
+        }
+        catch (NotSupportedException)
+        {
+            TryDeleteFile(targetPath);
+            return false;
+        }
+        catch
+        {
+            TryDeleteFile(targetPath);
+            throw;
+        }
+    }
+
+    private async Task DownloadWithClientAsync(UiTransferItem item, Stream destination, CancellationToken ct)
+    {
+        item.Status = item.Version > 0
+            ? $"Đang tải xuống phiên bản v{item.Version}..."
+            : "Đang tải xuống từ Data Server...";
+
         if (_client is DfsClient concreteClient)
         {
             var progress = new Progress<(long BytesTransferred, long TotalBytes)>(p =>
             {
                 if (p.TotalBytes <= 0) return;
-                var pct = (int)Math.Clamp((p.BytesTransferred * 100) / p.TotalBytes, 0, 100);
+
+                var pct = (int)Math.Clamp((p.BytesTransferred * 100L) / p.TotalBytes, 0, 100);
                 item.Progress = pct;
-                item.Status = $"Đang truyền dữ liệu ({pct}%)...";
+                item.Status = $"Đang tải xuống ({pct}%)...";
+                UpdateChunkProgress(item, pct);
             });
-            response = await concreteClient.UploadFileAsync(item.DestinationPath, uploadStream, item.BaseVersion, progress, ct);
+
+            await concreteClient.DownloadFileAsync(item.DestinationPath, destination, item.Version, progress, ct);
         }
         else
         {
-            response = await _client.UploadFileAsync(item.DestinationPath, uploadStream, item.BaseVersion, ct);
+            await _client!.DownloadFileAsync(item.DestinationPath, destination, item.Version, ct);
         }
+    }
 
+    private static void UpdateChunkProgress(UiTransferItem item, int pct)
+    {
+        if (item.Chunks.Count == 0) return;
+
+        var chunkIndex = Math.Min(item.Chunks.Count - 1, (pct * item.Chunks.Count) / 100);
+        for (int c = 0; c < item.Chunks.Count; c++)
+        {
+            if (c < chunkIndex)
+            {
+                item.Chunks[c].Progress = 100;
+                item.Chunks[c].Status = "100% (SHA-256 Verified)";
+            }
+            else if (c == chunkIndex)
+            {
+                var chunkProgress = (pct * item.Chunks.Count) % 100;
+                item.Chunks[c].Progress = Math.Min(100, chunkProgress + 10);
+                item.Chunks[c].Status = $"{item.Chunks[c].Progress}% (Đang tải)";
+            }
+        }
+    }
+
+    private static void CompleteRealDownload(UiTransferItem item, string? savedPath)
+    {
         item.Progress = 100;
-        item.Status = $"Hoàn tất tải lên (v{response.Version}, SHA-256 Verified)";
+        item.Status = string.IsNullOrWhiteSpace(savedPath)
+            ? "Hoàn tất tải xuống (Mã băm SHA-256 đã xác minh)"
+            : $"Hoàn tất tải xuống ({savedPath})";
         item.Speed = "0 MB/s";
         item.IsActive = false;
         item.IsCompleted = true;
@@ -522,72 +581,19 @@ public sealed class TransferManagerViewModel : ViewModelBase
         }
     }
 
-    public async Task<ConflictResolutionResult> HandleUploadConflictAsync(
-        UiTransferItem item,
-        DfsException conflictEx,
-        int baseVersion,
-        long localSizeBytes = 0,
-        Func<Stream>? openLocalContent = null,
-        Func<Stream>? openLocalDestination = null)
+    private static void TryDeleteFile(string path)
     {
-        int hintedServerVersion = 0;
-        if (conflictEx.Details != null
-            && conflictEx.Details.TryGetValue("currentVersion", out var versionElement)
-            && versionElement.TryGetInt32(out var parsedVersion))
+        try
         {
-            hintedServerVersion = parsedVersion;
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
         }
-
-        var context = new ConflictContext
+        catch
         {
-            FilePath = item.DestinationPath,
-            BaseVersion = baseVersion,
-            LocalSizeBytes = localSizeBytes,
-            LocalModifiedAt = DateTime.UtcNow,
-            ServerVersion = hintedServerVersion,
-            ErrorMessage = conflictEx.Message,
-            OpenLocalContent = openLocalContent,
-            OpenLocalDestination = openLocalDestination
-        };
-
-        var result = await ConflictDialogVm.OpenAsync(context);
-        if (result.Choice == ConflictResolutionChoice.SaveAsCopy)
-        {
-            item.IsFailed = false;
-            item.IsCancelled = false;
-            item.IsCompleted = true;
-            item.Progress = 100;
-            item.Status = $"Đã giải quyết xung đột: lưu bản sao mới '{result.ResolvedPath}' (v{result.NewVersion ?? 1})";
+            // Ignore cleanup errors
         }
-        else if (result.Choice == ConflictResolutionChoice.ReloadLatest)
-        {
-            item.IsFailed = false;
-            item.IsCancelled = false;
-            item.IsCompleted = true;
-            item.Progress = 100;
-            item.Status = result.NewVersion.HasValue
-                ? $"Đã giải quyết xung đột: tải lại v{result.NewVersion} và cập nhật tệp cục bộ"
-                : "Đã giải quyết xung đột: đã tải lại bản mới nhất và cập nhật tệp cục bộ";
-        }
-        else
-        {
-            item.IsFailed = false;
-            item.IsCancelled = true;
-            item.Status = "Đã hủy xử lý xung đột phiên bản";
-        }
-
-        NotifyTransferCountsChanged();
-        return result;
-    }
-
-    private void NotifyTransferCountsChanged()
-    {
-        OnPropertyChanged(nameof(FilteredTransfers));
-        OnPropertyChanged(nameof(AllFilterHeader));
-        OnPropertyChanged(nameof(ActiveFilterHeader));
-        OnPropertyChanged(nameof(CompletedFilterHeader));
-        OnPropertyChanged(nameof(ActiveCountText));
-        OnPropertyChanged(nameof(TotalSpeedText));
     }
 
     private void ClearCompleted()

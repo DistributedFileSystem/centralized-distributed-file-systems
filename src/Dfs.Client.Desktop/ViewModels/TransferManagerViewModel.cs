@@ -6,7 +6,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using Dfs.Client.Core;
 using Dfs.Client.Desktop.Models;
+using Dfs.Client.Desktop.Services;
 using Dfs.Shared.Client;
 using Dfs.Shared.Messages;
 
@@ -19,6 +21,9 @@ public sealed class TransferManagerViewModel : ViewModelBase
     private string _unavailableAlert = "";
     private string _newUploadPath = "/projects/dfs";
     private string _newUploadFileName = "data_analysis_report.pdf";
+    private string _newUploadLocalPath = "";
+    private string _newUploadValidationError = "";
+    private int _newUploadBaseVersion;
     private long _newUploadSizeBytes = 12 * 1024 * 1024; // 12 MB
     private bool _isUploadDialogOpen;
 
@@ -88,6 +93,51 @@ public sealed class TransferManagerViewModel : ViewModelBase
         set => SetProperty(ref _newUploadFileName, value);
     }
 
+    public string NewUploadLocalPath
+    {
+        get => _newUploadLocalPath;
+        set
+        {
+            if (SetProperty(ref _newUploadLocalPath, value))
+            {
+                NewUploadValidationError = "";
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    var trimmed = value.Trim();
+                    var name = Path.GetFileName(trimmed);
+                    if (!string.IsNullOrWhiteSpace(name))
+                    {
+                        NewUploadFileName = name;
+                    }
+                    if (File.Exists(trimmed))
+                    {
+                        _newUploadSizeBytes = new FileInfo(trimmed).Length;
+                    }
+                }
+            }
+        }
+    }
+
+    public string NewUploadValidationError
+    {
+        get => _newUploadValidationError;
+        private set
+        {
+            if (SetProperty(ref _newUploadValidationError, value))
+            {
+                OnPropertyChanged(nameof(HasNewUploadValidationError));
+            }
+        }
+    }
+
+    public bool HasNewUploadValidationError => !string.IsNullOrEmpty(_newUploadValidationError);
+
+    public int NewUploadBaseVersion
+    {
+        get => _newUploadBaseVersion;
+        set => SetProperty(ref _newUploadBaseVersion, Math.Max(0, value));
+    }
+
     public ICommand ClearCompletedCommand { get; }
     public ICommand CancelTransferCommand { get; }
     public ICommand RetryTransferCommand { get; }
@@ -97,9 +147,13 @@ public sealed class TransferManagerViewModel : ViewModelBase
     public ICommand DismissAlertCommand { get; }
     public ICommand SetFilterCommand { get; }
 
+    public ConflictDialogViewModel ConflictDialogVm { get; }
+
     public TransferManagerViewModel(IDfsClient? client = null)
     {
         _client = client;
+        ConflictDialogVm = new ConflictDialogViewModel(
+            _client != null ? new DfsConflictResolutionService(_client) : null);
 
         ClearCompletedCommand = new RelayCommand(ClearCompleted);
         CancelTransferCommand = new RelayCommand(param =>
@@ -119,12 +173,28 @@ public sealed class TransferManagerViewModel : ViewModelBase
             }
         });
 
-        OpenUploadDialogCommand = new RelayCommand(() => IsUploadDialogOpen = true);
-        CancelUploadDialogCommand = new RelayCommand(() => IsUploadDialogOpen = false);
+        OpenUploadDialogCommand = new RelayCommand(() =>
+        {
+            NewUploadValidationError = "";
+            IsUploadDialogOpen = true;
+        });
+        CancelUploadDialogCommand = new RelayCommand(() =>
+        {
+            NewUploadValidationError = "";
+            IsUploadDialogOpen = false;
+        });
         ConfirmUploadCommand = new RelayCommand(() =>
         {
+            var localPath = string.IsNullOrWhiteSpace(NewUploadLocalPath) ? null : NewUploadLocalPath.Trim();
+            if (!ValidateUploadLocalFile(localPath, out var sizeBytes, out var error))
+            {
+                NewUploadValidationError = error;
+                return;
+            }
+
+            NewUploadValidationError = "";
             IsUploadDialogOpen = false;
-            QueueNewUpload(NewUploadFileName, NewUploadPath, _newUploadSizeBytes);
+            QueueNewUpload(NewUploadFileName, NewUploadPath, sizeBytes, NewUploadBaseVersion, localPath);
         });
 
         DismissAlertCommand = new RelayCommand(() => UnavailableAlert = "");
@@ -134,7 +204,62 @@ public sealed class TransferManagerViewModel : ViewModelBase
         });
     }
 
-    public void QueueNewUpload(string fileName, string destPath, long sizeBytes)
+    public void SetUploadLocalPath(string? localPath, string? overrideError = null)
+    {
+        if (!string.IsNullOrWhiteSpace(overrideError))
+        {
+            NewUploadValidationError = overrideError;
+            return;
+        }
+
+        NewUploadLocalPath = localPath ?? "";
+        if (!ValidateUploadLocalFile(localPath, out var sizeBytes, out var error))
+        {
+            NewUploadValidationError = error;
+            return;
+        }
+
+        _newUploadSizeBytes = sizeBytes;
+        NewUploadValidationError = "";
+    }
+
+    private static bool ValidateUploadLocalFile(string? localPath, out long sizeBytes, out string error)
+    {
+        sizeBytes = 0;
+        if (string.IsNullOrWhiteSpace(localPath))
+        {
+            error = "Vui lòng chọn hoặc nhập đường dẫn tệp cục bộ.";
+            return false;
+        }
+
+        if (!File.Exists(localPath))
+        {
+            error = $"Tệp không tồn tại: '{localPath}'.";
+            return false;
+        }
+
+        try
+        {
+            using var fs = File.OpenRead(localPath);
+            sizeBytes = fs.Length;
+            error = "";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"Không thể đọc tệp cục bộ: {ex.Message}";
+            return false;
+        }
+    }
+
+    public void QueueNewUpload(
+        string fileName,
+        string destPath,
+        long sizeBytes,
+        int baseVersion = 0,
+        string? localFilePath = null,
+        Func<Stream>? openLocalContent = null,
+        Func<Stream>? openLocalDestination = null)
     {
         var chunkCount = Math.Max(1, (int)Math.Ceiling(sizeBytes / (4.0 * 1024 * 1024)));
         var targetFile = destPath.EndsWith('/') ? $"{destPath}{fileName}" : $"{destPath}/{fileName}";
@@ -146,10 +271,15 @@ public sealed class TransferManagerViewModel : ViewModelBase
             DestinationPath = targetFile,
             Direction = "Upload",
             SizeText = $"{sizeMB:F1} MB ({chunkCount} chunks)",
+            SizeBytes = sizeBytes,
+            BaseVersion = baseVersion,
+            LocalFilePath = localFilePath,
+            OpenLocalContent = openLocalContent,
+            OpenLocalDestination = openLocalDestination,
             Progress = 0,
             Status = "Đang khởi tạo các kết nối socket TCP...",
-            Speed = "4.5 MB/s",
-            TargetServers = "DS-1, DS-2, DS-4 (Phân mảnh LAN)",
+            Speed = "0 MB/s",
+            TargetServers = "Metadata + Data Servers",
             IsActive = true
         };
 
@@ -218,9 +348,19 @@ public sealed class TransferManagerViewModel : ViewModelBase
         item.Progress = 0;
         item.Status = "Đang kết nối socket và truyền các khối...";
 
+        Func<Stream>? openLocalContent = null;
+        Func<Stream>? openLocalDestination = null;
+
         try
         {
-            // Transfer progress simulation with cancellation checking
+            if (item.Direction == "Upload")
+            {
+                (openLocalContent, openLocalDestination) = ResolveLocalStreamFactories(item);
+                await ExecuteRealUploadAsync(item, openLocalContent, ct);
+                return;
+            }
+
+            // Download progress simulation (preserved for existing download flow)
             for (int p = 5; p <= 100; p += 5)
             {
                 ct.ThrowIfCancellationRequested();
@@ -270,6 +410,21 @@ public sealed class TransferManagerViewModel : ViewModelBase
             item.Status = "Đã hủy bởi người dùng";
             item.Speed = "0 MB/s";
         }
+        catch (DfsException ex) when (ex.Code == ErrorCode.Conflict)
+        {
+            item.IsActive = false;
+            item.IsFailed = true;
+            item.Status = "Xung đột phiên bản (Conflict) — đang chờ xử lý...";
+            item.Speed = "0 MB/s";
+            await HandleUploadConflictAsync(item, ex, item.BaseVersion, item.SizeBytes, openLocalContent, openLocalDestination);
+        }
+        catch (NotSupportedException ex)
+        {
+            item.IsActive = false;
+            item.IsFailed = true;
+            item.Status = $"Client hiện tại chưa hỗ trợ Upload thực tế: {ex.Message}";
+            item.Speed = "0 MB/s";
+        }
         catch (DfsException ex) when (ex.Code == ErrorCode.Unavailable)
         {
             item.IsActive = false;
@@ -289,6 +444,150 @@ public sealed class TransferManagerViewModel : ViewModelBase
         {
             OnPropertyChanged(nameof(FilteredTransfers));
         }
+    }
+
+    private static (Func<Stream> OpenContent, Func<Stream>? OpenDestination) ResolveLocalStreamFactories(UiTransferItem item)
+    {
+        if (item.OpenLocalContent != null)
+        {
+            Func<Stream>? openDest = item.OpenLocalDestination ?? (
+                !string.IsNullOrWhiteSpace(item.LocalFilePath)
+                    ? () => File.Open(item.LocalFilePath, FileMode.Create, FileAccess.Write, FileShare.None)
+                    : null);
+            return (item.OpenLocalContent, openDest);
+        }
+
+        if (string.IsNullOrWhiteSpace(item.LocalFilePath))
+        {
+            throw new InvalidOperationException("Vui lòng chọn hoặc nhập đường dẫn tệp cục bộ hợp lệ để tải lên.");
+        }
+
+        if (!File.Exists(item.LocalFilePath))
+        {
+            throw new FileNotFoundException($"Không tìm thấy tệp cục bộ: '{item.LocalFilePath}'.", item.LocalFilePath);
+        }
+
+        var path = item.LocalFilePath;
+        return (
+            () => File.OpenRead(path),
+            () => File.Open(path, FileMode.Create, FileAccess.Write, FileShare.None));
+    }
+
+    private async Task ExecuteRealUploadAsync(
+        UiTransferItem item,
+        Func<Stream> openLocalContent,
+        CancellationToken ct)
+    {
+        if (_client == null)
+        {
+            throw new InvalidOperationException("Chưa cấu hình IDfsClient để thực hiện tải lên.");
+        }
+
+        await using var uploadStream = openLocalContent();
+        if (uploadStream.CanSeek)
+        {
+            item.SizeBytes = uploadStream.Length;
+            uploadStream.Position = 0;
+        }
+
+        item.Status = $"Đang tải lên máy chủ (baseVersion={item.BaseVersion})...";
+
+        CommitUploadResponse response;
+        if (_client is DfsClient concreteClient)
+        {
+            var progress = new Progress<(long BytesTransferred, long TotalBytes)>(p =>
+            {
+                if (p.TotalBytes <= 0) return;
+                var pct = (int)Math.Clamp((p.BytesTransferred * 100) / p.TotalBytes, 0, 100);
+                item.Progress = pct;
+                item.Status = $"Đang truyền dữ liệu ({pct}%)...";
+            });
+            response = await concreteClient.UploadFileAsync(item.DestinationPath, uploadStream, item.BaseVersion, progress, ct);
+        }
+        else
+        {
+            response = await _client.UploadFileAsync(item.DestinationPath, uploadStream, item.BaseVersion, ct);
+        }
+
+        item.Progress = 100;
+        item.Status = $"Hoàn tất tải lên (v{response.Version}, SHA-256 Verified)";
+        item.Speed = "0 MB/s";
+        item.IsActive = false;
+        item.IsCompleted = true;
+
+        foreach (var ch in item.Chunks)
+        {
+            ch.Progress = 100;
+            ch.Status = "100% (SHA-256 Verified)";
+        }
+    }
+
+    public async Task<ConflictResolutionResult> HandleUploadConflictAsync(
+        UiTransferItem item,
+        DfsException conflictEx,
+        int baseVersion,
+        long localSizeBytes = 0,
+        Func<Stream>? openLocalContent = null,
+        Func<Stream>? openLocalDestination = null)
+    {
+        int hintedServerVersion = 0;
+        if (conflictEx.Details != null
+            && conflictEx.Details.TryGetValue("currentVersion", out var versionElement)
+            && versionElement.TryGetInt32(out var parsedVersion))
+        {
+            hintedServerVersion = parsedVersion;
+        }
+
+        var context = new ConflictContext
+        {
+            FilePath = item.DestinationPath,
+            BaseVersion = baseVersion,
+            LocalSizeBytes = localSizeBytes,
+            LocalModifiedAt = DateTime.UtcNow,
+            ServerVersion = hintedServerVersion,
+            ErrorMessage = conflictEx.Message,
+            OpenLocalContent = openLocalContent,
+            OpenLocalDestination = openLocalDestination
+        };
+
+        var result = await ConflictDialogVm.OpenAsync(context);
+        if (result.Choice == ConflictResolutionChoice.SaveAsCopy)
+        {
+            item.IsFailed = false;
+            item.IsCancelled = false;
+            item.IsCompleted = true;
+            item.Progress = 100;
+            item.Status = $"Đã giải quyết xung đột: lưu bản sao mới '{result.ResolvedPath}' (v{result.NewVersion ?? 1})";
+        }
+        else if (result.Choice == ConflictResolutionChoice.ReloadLatest)
+        {
+            item.IsFailed = false;
+            item.IsCancelled = false;
+            item.IsCompleted = true;
+            item.Progress = 100;
+            item.Status = result.NewVersion.HasValue
+                ? $"Đã giải quyết xung đột: tải lại v{result.NewVersion} và cập nhật tệp cục bộ"
+                : "Đã giải quyết xung đột: đã tải lại bản mới nhất và cập nhật tệp cục bộ";
+        }
+        else
+        {
+            item.IsFailed = false;
+            item.IsCancelled = true;
+            item.Status = "Đã hủy xử lý xung đột phiên bản";
+        }
+
+        NotifyTransferCountsChanged();
+        return result;
+    }
+
+    private void NotifyTransferCountsChanged()
+    {
+        OnPropertyChanged(nameof(FilteredTransfers));
+        OnPropertyChanged(nameof(AllFilterHeader));
+        OnPropertyChanged(nameof(ActiveFilterHeader));
+        OnPropertyChanged(nameof(CompletedFilterHeader));
+        OnPropertyChanged(nameof(ActiveCountText));
+        OnPropertyChanged(nameof(TotalSpeedText));
     }
 
     private void ClearCompleted()

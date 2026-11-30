@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:Dfs.Client.Desktop.ViewModels"
+             xmlns:views="using:Dfs.Client.Desktop.Views"
              xmlns:m="using:Dfs.Client.Desktop.Models"
              mc:Ignorable="d" d:DesignWidth="1050" d:DesignHeight="700"
              x:Class="Dfs.Client.Desktop.Views.TransferManagerView"
@@ -366,6 +367,34 @@
                                TextWrapping="Wrap" />
 
                     <StackPanel Spacing="4">
+                        <TextBlock Text="Đường dẫn tệp cục bộ (Local File):" FontSize="12" FontWeight="SemiBold" />
+                        <Grid ColumnDefinitions="*,8,Auto">
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding NewUploadLocalPath, Mode=TwoWay}"
+                                     PlaceholderText="Ví dụ: C:\Users\user\Documents\report.pdf"
+                                     Height="36"
+                                     CornerRadius="6"
+                                     FontFamily="Consolas, monospace" />
+                            <Button Grid.Column="2"
+                                    Content="📂 Browse..."
+                                    Click="OnBrowseUploadFileClick"
+                                    Height="36"
+                                    Padding="12,6"
+                                    CornerRadius="6"
+                                    Background="#F1F5F9"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    FontSize="12"
+                                    FontWeight="SemiBold" />
+                        </Grid>
+                        <TextBlock Text="{Binding NewUploadValidationError}"
+                                   IsVisible="{Binding HasNewUploadValidationError}"
+                                   FontSize="11"
+                                   Foreground="#DC3545"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="4">
                         <TextBlock Text="Tên tệp tin tải lên:" FontSize="12" FontWeight="SemiBold" />
                         <TextBox Text="{Binding NewUploadFileName, Mode=TwoWay}"
                                  PlaceholderText="Ví dụ: research_paper.pdf"
@@ -373,14 +402,22 @@
                                  CornerRadius="6" />
                     </StackPanel>
 
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="Đường dẫn thư mục đích trên DFS:" FontSize="12" FontWeight="SemiBold" />
-                        <TextBox Text="{Binding NewUploadPath, Mode=TwoWay}"
-                                 PlaceholderText="/projects/dfs"
-                                 Height="36"
-                                 CornerRadius="6"
-                                 FontFamily="Consolas, monospace" />
-                    </StackPanel>
+                    <Grid ColumnDefinitions="*,12,110">
+                        <StackPanel Grid.Column="0" Spacing="4">
+                            <TextBlock Text="Đường dẫn thư mục đích trên DFS:" FontSize="12" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding NewUploadPath, Mode=TwoWay}"
+                                     PlaceholderText="/projects/dfs"
+                                     Height="36"
+                                     CornerRadius="6"
+                                     FontFamily="Consolas, monospace" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="4">
+                            <TextBlock Text="BaseVersion:" FontSize="12" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding NewUploadBaseVersion, Mode=TwoWay}"
+                                     Height="36"
+                                     CornerRadius="6" />
+                        </StackPanel>
+                    </Grid>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
                         <Button Content="Hủy"
@@ -399,5 +436,9 @@
                 </StackPanel>
             </Border>
         </Border>
+
+        <!-- MODAL OVERLAY: Conflict Resolution Dialog -->
+        <views:ConflictDialogView Grid.RowSpan="5"
+                                  DataContext="{Binding ConflictDialogVm}" />
     </Grid>
 </UserControl>

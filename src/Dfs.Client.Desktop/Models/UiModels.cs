@@ -164,6 +164,11 @@ public sealed class UiTransferItem : INotifyPropertyChanged
     public string Direction { get; set; } = "Upload";
     public string TargetServers { get; set; } = "127.0.0.1:7001";
     public string SizeText { get; set; } = "0 B";
+    public long SizeBytes { get; set; }
+    public int BaseVersion { get; set; }
+    public string? LocalFilePath { get; set; }
+    public Func<System.IO.Stream>? OpenLocalContent { get; set; }
+    public Func<System.IO.Stream>? OpenLocalDestination { get; set; }
     public ObservableCollection<UiChunkItem> Chunks { get; } = [];
 
     public System.Threading.CancellationTokenSource? Cts { get; set; }

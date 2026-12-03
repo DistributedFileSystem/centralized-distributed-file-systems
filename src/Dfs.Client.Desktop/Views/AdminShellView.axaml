@@ -8,6 +8,15 @@
              x:Class="Dfs.Client.Desktop.Views.AdminShellView"
              x:DataType="vm:AdminShellViewModel">
 
+    <UserControl.DataTemplates>
+        <DataTemplate DataType="{x:Type vm:AdminPanelViewModel}">
+            <views:AdminPanelView />
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ClusterStatusViewModel}">
+            <views:ClusterStatusView />
+        </DataTemplate>
+    </UserControl.DataTemplates>
+
     <Grid ColumnDefinitions="260,*">
         <!-- Left Sidebar Navigation for System Administrator -->
         <Border Grid.Column="0"
@@ -67,6 +76,16 @@
                             Foreground="#F8FAFC"
                             FontSize="13"
                             FontWeight="SemiBold" />
+
+                    <Button Content="Trạng thái cụm (Cluster)"
+                            Command="{Binding NavigateClusterCommand}"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="16,11"
+                            CornerRadius="6"
+                            Foreground="#F8FAFC"
+                            FontSize="13"
+                            FontWeight="SemiBold" />
                 </StackPanel>
 
                 <!-- Bottom Admin Profile Card -->
@@ -119,8 +138,9 @@
             </Grid>
         </Border>
 
-        <!-- Right Main Content Area: Hosts AdminPanelView -->
-        <views:AdminPanelView Grid.Column="1"
-                              DataContext="{Binding AdminPanelVm}" />
+        <!-- Right Main Content Area -->
+        <ContentControl Grid.Column="1"
+                        Content="{Binding CurrentPage}"
+                        Background="#FFFFFF" />
     </Grid>
 </UserControl>

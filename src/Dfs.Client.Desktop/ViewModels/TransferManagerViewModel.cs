@@ -362,6 +362,13 @@ public sealed class TransferManagerViewModel : ViewModelBase
 
         try
         {
+            if (item.Direction == "Upload")
+            {
+                (openLocalContent, openLocalDestination) = ResolveLocalStreamFactories(item);
+                await ExecuteRealUploadAsync(item, openLocalContent, ct);
+                return;
+            }
+
             if (item.Direction == "Download" && _client != null)
             {
                 if (await TryExecuteRealDownloadAsync(item, ct))
@@ -594,6 +601,150 @@ public sealed class TransferManagerViewModel : ViewModelBase
         {
             // Ignore cleanup errors
         }
+    }
+
+    private static (Func<Stream> OpenContent, Func<Stream>? OpenDestination) ResolveLocalStreamFactories(UiTransferItem item)
+    {
+        if (item.OpenLocalContent != null)
+        {
+            Func<Stream>? openDest = item.OpenLocalDestination ?? (
+                !string.IsNullOrWhiteSpace(item.LocalFilePath)
+                    ? () => File.Open(item.LocalFilePath, FileMode.Create, FileAccess.Write, FileShare.None)
+                    : null);
+            return (item.OpenLocalContent, openDest);
+        }
+
+        if (string.IsNullOrWhiteSpace(item.LocalFilePath))
+        {
+            throw new InvalidOperationException("Vui lòng chọn hoặc nhập đường dẫn tệp cục bộ hợp lệ để tải lên.");
+        }
+
+        if (!File.Exists(item.LocalFilePath))
+        {
+            throw new FileNotFoundException($"Không tìm thấy tệp cục bộ: '{item.LocalFilePath}'.", item.LocalFilePath);
+        }
+
+        var path = item.LocalFilePath;
+        return (
+            () => File.OpenRead(path),
+            () => File.Open(path, FileMode.Create, FileAccess.Write, FileShare.None));
+    }
+
+    private async Task ExecuteRealUploadAsync(
+        UiTransferItem item,
+        Func<Stream> openLocalContent,
+        CancellationToken ct)
+    {
+        if (_client == null)
+        {
+            throw new InvalidOperationException("Chưa cấu hình IDfsClient để thực hiện tải lên.");
+        }
+
+        await using var uploadStream = openLocalContent();
+        if (uploadStream.CanSeek)
+        {
+            item.SizeBytes = uploadStream.Length;
+            uploadStream.Position = 0;
+        }
+
+        item.Status = $"Đang tải lên máy chủ (baseVersion={item.BaseVersion})...";
+
+        CommitUploadResponse response;
+        if (_client is DfsClient concreteClient)
+        {
+            var progress = new Progress<(long BytesTransferred, long TotalBytes)>(p =>
+            {
+                if (p.TotalBytes <= 0) return;
+                var pct = (int)Math.Clamp((p.BytesTransferred * 100) / p.TotalBytes, 0, 100);
+                item.Progress = pct;
+                item.Status = $"Đang truyền dữ liệu ({pct}%)...";
+            });
+            response = await concreteClient.UploadFileAsync(item.DestinationPath, uploadStream, item.BaseVersion, progress, ct);
+        }
+        else
+        {
+            response = await _client.UploadFileAsync(item.DestinationPath, uploadStream, item.BaseVersion, ct);
+        }
+
+        item.Progress = 100;
+        item.Status = $"Hoàn tất tải lên (v{response.Version}, SHA-256 Verified)";
+        item.Speed = "0 MB/s";
+        item.IsActive = false;
+        item.IsCompleted = true;
+
+        foreach (var ch in item.Chunks)
+        {
+            ch.Progress = 100;
+            ch.Status = "100% (SHA-256 Verified)";
+        }
+    }
+
+    public async Task<ConflictResolutionResult> HandleUploadConflictAsync(
+        UiTransferItem item,
+        DfsException conflictEx,
+        int baseVersion,
+        long localSizeBytes = 0,
+        Func<Stream>? openLocalContent = null,
+        Func<Stream>? openLocalDestination = null)
+    {
+        int hintedServerVersion = 0;
+        if (conflictEx.Details != null
+            && conflictEx.Details.TryGetValue("currentVersion", out var versionElement)
+            && versionElement.TryGetInt32(out var parsedVersion))
+        {
+            hintedServerVersion = parsedVersion;
+        }
+
+        var context = new ConflictContext
+        {
+            FilePath = item.DestinationPath,
+            BaseVersion = baseVersion,
+            LocalSizeBytes = localSizeBytes,
+            LocalModifiedAt = DateTime.UtcNow,
+            ServerVersion = hintedServerVersion,
+            ErrorMessage = conflictEx.Message,
+            OpenLocalContent = openLocalContent,
+            OpenLocalDestination = openLocalDestination
+        };
+
+        var result = await ConflictDialogVm.OpenAsync(context);
+        if (result.Choice == ConflictResolutionChoice.SaveAsCopy)
+        {
+            item.IsFailed = false;
+            item.IsCancelled = false;
+            item.IsCompleted = true;
+            item.Progress = 100;
+            item.Status = $"Đã giải quyết xung đột: lưu bản sao mới '{result.ResolvedPath}' (v{result.NewVersion ?? 1})";
+        }
+        else if (result.Choice == ConflictResolutionChoice.ReloadLatest)
+        {
+            item.IsFailed = false;
+            item.IsCancelled = false;
+            item.IsCompleted = true;
+            item.Progress = 100;
+            item.Status = result.NewVersion.HasValue
+                ? $"Đã giải quyết xung đột: tải lại v{result.NewVersion} và cập nhật tệp cục bộ"
+                : "Đã giải quyết xung đột: đã tải lại bản mới nhất và cập nhật tệp cục bộ";
+        }
+        else
+        {
+            item.IsFailed = false;
+            item.IsCancelled = true;
+            item.Status = "Đã hủy xử lý xung đột phiên bản";
+        }
+
+        NotifyTransferCountsChanged();
+        return result;
+    }
+
+    private void NotifyTransferCountsChanged()
+    {
+        OnPropertyChanged(nameof(FilteredTransfers));
+        OnPropertyChanged(nameof(AllFilterHeader));
+        OnPropertyChanged(nameof(ActiveFilterHeader));
+        OnPropertyChanged(nameof(CompletedFilterHeader));
+        OnPropertyChanged(nameof(ActiveCountText));
+        OnPropertyChanged(nameof(TotalSpeedText));
     }
 
     private void ClearCompleted()

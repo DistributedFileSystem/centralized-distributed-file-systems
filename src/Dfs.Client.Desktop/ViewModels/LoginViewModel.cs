@@ -11,7 +11,7 @@ namespace Dfs.Client.Desktop.ViewModels;
 
 public sealed class LoginViewModel : ViewModelBase
 {
-    private static readonly string StateFilePath = Path.Combine(
+    private static readonly string DefaultStateFilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "CentralizedDfs",
         "login_state.json");
@@ -19,6 +19,7 @@ public sealed class LoginViewModel : ViewModelBase
     private IDfsClient _client;
     private readonly Action<LoginResponse, string> _onLoginSuccess;
     private readonly Func<string, IDfsClient>? _resolveClientForEndpoint;
+    private readonly string? _stateFilePath;
 
     private string? _username = "demo";
     private string? _password = "demo";
@@ -112,15 +113,19 @@ public sealed class LoginViewModel : ViewModelBase
     public LoginViewModel(
         IDfsClient client,
         Action<LoginResponse, string> onLoginSuccess,
-        Func<string, IDfsClient>? resolveClientForEndpoint = null)
+        Func<string, IDfsClient>? resolveClientForEndpoint = null,
+        string? stateFilePath = null)
     {
         _client = client;
         _onLoginSuccess = onLoginSuccess;
         _resolveClientForEndpoint = resolveClientForEndpoint;
+        _stateFilePath = stateFilePath is null
+            ? DefaultStateFilePath
+            : (string.IsNullOrWhiteSpace(stateFilePath) ? null : stateFilePath);
 
         LoadSavedState();
 
-        LoginCommand = new RelayCommand(async () =>
+        LoginCommand = new AsyncRelayCommand(async () =>
         {
             var mode = SelectedModeIndex switch
             {
@@ -137,11 +142,14 @@ public sealed class LoginViewModel : ViewModelBase
 
     private void LoadSavedState()
     {
+        if (string.IsNullOrEmpty(_stateFilePath))
+            return;
+
         try
         {
-            if (File.Exists(StateFilePath))
+            if (File.Exists(_stateFilePath))
             {
-                var json = File.ReadAllText(StateFilePath);
+                var json = File.ReadAllText(_stateFilePath);
                 using var doc = JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("rememberMe", out var rm) && rm.GetBoolean())
                 {
@@ -161,9 +169,12 @@ public sealed class LoginViewModel : ViewModelBase
 
     private void SaveLoginState()
     {
+        if (string.IsNullOrEmpty(_stateFilePath))
+            return;
+
         try
         {
-            var dir = Path.GetDirectoryName(StateFilePath);
+            var dir = Path.GetDirectoryName(_stateFilePath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
 
@@ -175,12 +186,12 @@ public sealed class LoginViewModel : ViewModelBase
                     rememberMe = true,
                     endpoint = Endpoint?.Trim() ?? "127.0.0.1:7000"
                 }, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(StateFilePath, json);
+                File.WriteAllText(_stateFilePath, json);
             }
             else
             {
-                if (File.Exists(StateFilePath))
-                    File.Delete(StateFilePath);
+                if (File.Exists(_stateFilePath))
+                    File.Delete(_stateFilePath);
             }
         }
         catch

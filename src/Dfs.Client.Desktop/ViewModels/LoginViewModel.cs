@@ -16,8 +16,9 @@ public sealed class LoginViewModel : ViewModelBase
         "CentralizedDfs",
         "login_state.json");
 
-    private readonly IDfsClient _client;
+    private IDfsClient _client;
     private readonly Action<LoginResponse, string> _onLoginSuccess;
+    private readonly Func<string, IDfsClient>? _resolveClientForEndpoint;
 
     private string? _username = "demo";
     private string? _password = "demo";
@@ -108,10 +109,14 @@ public sealed class LoginViewModel : ViewModelBase
     {
     }
 
-    public LoginViewModel(IDfsClient client, Action<LoginResponse, string> onLoginSuccess)
+    public LoginViewModel(
+        IDfsClient client,
+        Action<LoginResponse, string> onLoginSuccess,
+        Func<string, IDfsClient>? resolveClientForEndpoint = null)
     {
         _client = client;
         _onLoginSuccess = onLoginSuccess;
+        _resolveClientForEndpoint = resolveClientForEndpoint;
 
         LoadSavedState();
 
@@ -209,6 +214,8 @@ public sealed class LoginViewModel : ViewModelBase
             // Độ trễ ngắn để tester dễ quan sát Loading indicator (28-LOGIN-08)
             await Task.Delay(250);
 
+            var targetEndpoint = Endpoint.Trim();
+            _client = _resolveClientForEndpoint?.Invoke(targetEndpoint) ?? _client;
             var response = await _client.LoginAsync(Username.Trim(), Password);
             SaveLoginState();
             _onLoginSuccess(response, targetMode);

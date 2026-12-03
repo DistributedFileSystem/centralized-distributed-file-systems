@@ -238,6 +238,123 @@ public class TransferManagerViewModelTests
         }
     }
 
+    [Fact]
+    public async Task QueueNewUpload_WhenConflictThrown_OpensConflictDialog()
+    {
+        var conflictHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new UploadStubClient((_, _, _, _) =>
+            throw new DfsException(ErrorCode.Conflict, "Version mismatch: expected 1, current 2."));
+        var vm = new TransferManagerViewModel(stub);
+        vm.ConflictDialogVm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ConflictDialogViewModel.IsOpen) && vm.ConflictDialogVm.IsOpen)
+            {
+                conflictHandled.TrySetResult();
+            }
+        };
+
+        vm.QueueNewUpload(
+            "report.pdf",
+            "/projects/dfs",
+            1024,
+            baseVersion: 1,
+            openLocalContent: () => new MemoryStream(new byte[128]));
+
+        await conflictHandled.Task;
+
+        Assert.True(vm.ConflictDialogVm.IsOpen);
+        Assert.Equal("/projects/dfs/report.pdf", vm.ConflictDialogVm.FilePath);
+        Assert.Equal("v1", vm.ConflictDialogVm.BaseVersionText);
+
+        vm.ConflictDialogVm.CancelCommand.Execute(null);
+        await Task.Delay(50);
+
+        var item = vm.Transfers[0];
+        Assert.False(item.IsActive);
+        Assert.True(item.IsCancelled);
+        Assert.Contains("xung đột", item.Status, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class UploadStubClient : IDfsClient
+    {
+        private readonly FakeDfsClient _inner = new();
+        private readonly Func<string, Stream, int, CancellationToken, Task<CommitUploadResponse>> _onUpload;
+
+        public UploadStubClient(Func<string, Stream, int, CancellationToken, Task<CommitUploadResponse>> onUpload)
+        {
+            _onUpload = onUpload;
+        }
+
+        public Task<CommitUploadResponse> UploadFileAsync(string path, Stream content, int baseVersion, CancellationToken cancellationToken = default) =>
+            _onUpload(path, content, baseVersion, cancellationToken);
+
+        public Task<LoginResponse> LoginAsync(string username, string password, CancellationToken cancellationToken = default) => _inner.LoginAsync(username, password, cancellationToken);
+        public Task LogoutAsync(CancellationToken cancellationToken = default) => _inner.LogoutAsync(cancellationToken);
+        public Task<IReadOnlyList<ItemInfo>> ListDirAsync(string path, CancellationToken cancellationToken = default) => _inner.ListDirAsync(path, cancellationToken);
+        public Task<ItemInfo> StatAsync(string path, CancellationToken cancellationToken = default) => _inner.StatAsync(path, cancellationToken);
+        public Task<IReadOnlyList<VersionInfo>> ListVersionsAsync(string path, CancellationToken cancellationToken = default) => _inner.ListVersionsAsync(path, cancellationToken);
+        public Task<ItemInfo> CreateFolderAsync(string path, CancellationToken cancellationToken = default) => _inner.CreateFolderAsync(path, cancellationToken);
+        public Task<ItemInfo> RenameAsync(string path, string newName, CancellationToken cancellationToken = default) => _inner.RenameAsync(path, newName, cancellationToken);
+        public Task<ItemInfo> MoveAsync(string path, string newParentPath, CancellationToken cancellationToken = default) => _inner.MoveAsync(path, newParentPath, cancellationToken);
+        public Task DeleteItemAsync(string path, CancellationToken cancellationToken = default) => _inner.DeleteItemAsync(path, cancellationToken);
+        public Task DownloadFileAsync(string path, Stream destination, int version = 0, CancellationToken cancellationToken = default) => _inner.DownloadFileAsync(path, destination, version, cancellationToken);
+        public Task<UserInfo> CreateUserAsync(string username, string password, CancellationToken cancellationToken = default) => _inner.CreateUserAsync(username, password, cancellationToken);
+        public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default) => _inner.ListUsersAsync(cancellationToken);
+        public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken cancellationToken = default) => _inner.SetUserDisabledAsync(userId, disabled, cancellationToken);
+        public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken cancellationToken = default) => _inner.ResetPasswordAsync(userId, newPassword, cancellationToken);
+        public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default) => _inner.CreateGroupAsync(name, cancellationToken);
+        public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) => _inner.ListGroupsAsync(cancellationToken);
+        public Task SetGroupMemberAsync(string groupId, string userId, bool member, CancellationToken cancellationToken = default) => _inner.SetGroupMemberAsync(groupId, userId, member, cancellationToken);
+        public Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default) => _inner.CreateRoleAsync(name, scope, permissions, cancellationToken);
+        public Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default) => _inner.ListRolesAsync(cancellationToken);
+        public Task<RoleInfo> UpdateRoleAsync(string roleId, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default) => _inner.UpdateRoleAsync(roleId, permissions, cancellationToken);
+        public Task<GrantInfo> CreateGrantAsync(string roleId, SubjectType subjectType, string subjectId, string? path = null, CancellationToken cancellationToken = default) => _inner.CreateGrantAsync(roleId, subjectType, subjectId, path, cancellationToken);
+        public Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? path = null, string? subjectId = null, CancellationToken cancellationToken = default) => _inner.ListGrantsAsync(path, subjectId, cancellationToken);
+        public Task RevokeGrantAsync(string grantId, CancellationToken cancellationToken = default) => _inner.RevokeGrantAsync(grantId, cancellationToken);
+        public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from = null, DateTime? to = null, string? userId = null, int limit = 100, CancellationToken cancellationToken = default) => _inner.ListAuditAsync(from, to, userId, limit, cancellationToken);
+        public Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken cancellationToken = default) => _inner.ClusterStatusAsync(cancellationToken);
+    }
+
+    private sealed class BlockingReadStream : Stream
+    {
+        private readonly TaskCompletionSource _readStarted;
+
+        public BlockingReadStream(TaskCompletionSource readStarted)
+        {
+            _readStarted = readStarted;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            _readStarted.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            _readStarted.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+    }
+
     private sealed class DownloadStubClient(
         IDfsClient inner,
         Func<string, Stream, int, CancellationToken, Task> onDownload) : IDfsClient

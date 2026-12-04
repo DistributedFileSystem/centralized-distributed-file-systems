@@ -12,10 +12,13 @@ public class LoginViewModelTests
 {
     private readonly FakeDfsClient _fakeClient = new();
 
+    private LoginViewModel CreateViewModel(Action<LoginResponse, string>? onLoginSuccess = null)
+        => new(_fakeClient, onLoginSuccess ?? ((_, _) => { }), stateFilePath: "");
+
     [Fact]
     public void Constructor_DefaultValues_ArePopulated()
     {
-        var vm = new LoginViewModel(_fakeClient, _ => { });
+        var vm = CreateViewModel();
 
         Assert.False(string.IsNullOrEmpty(vm.Username));
         Assert.False(string.IsNullOrEmpty(vm.Password));
@@ -27,7 +30,7 @@ public class LoginViewModelTests
     [Fact]
     public void ClearingFields_AllowsEmptyOrNull_AndRetainsRetypedValues()
     {
-        var vm = new LoginViewModel(_fakeClient, _ => { });
+        var vm = CreateViewModel();
 
         // Step 1: Clear username and password
         vm.Username = "";
@@ -52,7 +55,7 @@ public class LoginViewModelTests
     [Fact]
     public void PropertyChanged_FiresWhenFieldsChange()
     {
-        var vm = new LoginViewModel(_fakeClient, _ => { });
+        var vm = CreateViewModel();
         string? changedProperty = null;
         vm.PropertyChanged += (_, e) => changedProperty = e.PropertyName;
 
@@ -69,11 +72,12 @@ public class LoginViewModelTests
     [Fact]
     public async Task Login_WhenUsernameCleared_ShowsValidationError()
     {
-        var vm = new LoginViewModel(_fakeClient, _ => { });
+        var vm = CreateViewModel();
         vm.Username = "";
         vm.Password = "demo";
 
         vm.LoginCommand.Execute(null);
+        await ((AsyncRelayCommand)vm.LoginCommand).LastExecution;
 
         Assert.True(vm.HasError);
         Assert.Equal("Vui lòng nhập tên đăng nhập.", vm.ErrorMessage);
@@ -82,11 +86,12 @@ public class LoginViewModelTests
     [Fact]
     public async Task Login_WhenPasswordCleared_ShowsValidationError()
     {
-        var vm = new LoginViewModel(_fakeClient, _ => { });
+        var vm = CreateViewModel();
         vm.Username = "demo";
         vm.Password = "";
 
         vm.LoginCommand.Execute(null);
+        await ((AsyncRelayCommand)vm.LoginCommand).LastExecution;
 
         Assert.True(vm.HasError);
         Assert.Equal("Vui lòng nhập mật khẩu.", vm.ErrorMessage);
@@ -96,7 +101,7 @@ public class LoginViewModelTests
     public async Task Login_WhenRetypedWithValidCredentials_Succeeds()
     {
         LoginResponse? successResponse = null;
-        var vm = new LoginViewModel(_fakeClient, (resp, _) => successResponse = resp);
+        var vm = CreateViewModel((resp, _) => successResponse = resp);
 
         // Clear and retype credentials
         vm.Username = "";
@@ -105,9 +110,7 @@ public class LoginViewModelTests
         vm.Password = "demo";
 
         vm.LoginCommand.Execute(null);
-
-        // Wait brief delay in ExecuteLoginAsync
-        await Task.Delay(350);
+        await ((AsyncRelayCommand)vm.LoginCommand).LastExecution;
 
         Assert.NotNull(successResponse);
         Assert.Equal("demo", successResponse.User.Username);

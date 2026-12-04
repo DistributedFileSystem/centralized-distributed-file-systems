@@ -535,3 +535,81 @@ public sealed class UiVersionItem : INotifyPropertyChanged
         return $"{bytes / (1024.0 * 1024.0):F2} MB";
     }
 }
+
+public sealed class UiDataServerItem
+{
+    public DataServerInfo Raw { get; }
+
+    public string NodeId => Raw.NodeId;
+    public string Address => Raw.Address;
+    public DataServerStatus Status => Raw.Status;
+    public bool IsAlive => Raw.Status == DataServerStatus.Alive;
+    public bool IsDead => !IsAlive;
+
+    public string StatusText => IsAlive ? "ALIVE" : "DEAD";
+    public string StatusBadgeBackground => IsAlive ? "#DCFCE7" : "#FEE2E2";
+    public string StatusBadgeForeground => IsAlive ? "#166534" : "#991B1B";
+
+    public long CapacityBytes => Math.Max(0, Raw.CapacityBytes);
+    public long FreeBytes => CapacityBytes > 0 ? Math.Clamp(Raw.FreeBytes, 0, CapacityBytes) : Math.Max(0, Raw.FreeBytes);
+    public long UsedBytes => CapacityBytes > 0 ? Math.Max(0, CapacityBytes - FreeBytes) : 0;
+    public double UsagePercent => CapacityBytes > 0 ? Math.Clamp(UsedBytes * 100.0 / CapacityBytes, 0.0, 100.0) : 0.0;
+
+    public string UsagePercentText => CapacityBytes > 0 ? $"{UsagePercent:F1}%" : "--";
+    public string UsageBarColor => UsagePercent >= 90.0 ? "#DC2626" : UsagePercent >= 80.0 ? "#D97706" : "#0284C7";
+    public string FormattedCapacity => CapacityBytes > 0 ? FormatStorageBytes(CapacityBytes) : "--";
+    public string FormattedFree => IsAlive ? (CapacityBytes > 0 || FreeBytes > 0 ? FormatStorageBytes(FreeBytes) : "--") : "-- (Mất tín hiệu)";
+    public string FormattedUsed => CapacityBytes > 0 ? FormatStorageBytes(UsedBytes) : "--";
+    public string StorageSummaryText => !IsAlive
+        ? "-- (Mất tín hiệu)"
+        : (CapacityBytes > 0 ? $"{FormatStorageBytes(FreeBytes)} trống / {FormatStorageBytes(CapacityBytes)}" : "--");
+
+    public int ChunkCount => Math.Max(0, Raw.ChunkCount);
+    public string ChunkCountText => ChunkCount.ToString("N0");
+
+    public DateTime LastHeartbeatUtc => Raw.LastHeartbeat.Kind == DateTimeKind.Utc
+        ? Raw.LastHeartbeat
+        : (Raw.LastHeartbeat.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(Raw.LastHeartbeat, DateTimeKind.Utc)
+            : Raw.LastHeartbeat.ToUniversalTime());
+
+    public string LastHeartbeatText { get; }
+
+    public UiDataServerItem(DataServerInfo raw, DateTime? utcNow = null)
+    {
+        Raw = raw ?? throw new ArgumentNullException(nameof(raw));
+        LastHeartbeatText = FormatHeartbeatAge(LastHeartbeatUtc, utcNow ?? DateTime.UtcNow);
+    }
+
+    public static string FormatStorageBytes(long bytes)
+    {
+        if (bytes < 0) bytes = 0;
+        const double kb = 1024.0;
+        const double mb = kb * 1024.0;
+        const double gb = mb * 1024.0;
+        const double tb = gb * 1024.0;
+
+        if (bytes < kb) return $"{bytes} B";
+        if (bytes < mb) return $"{bytes / kb:F1} KB";
+        if (bytes < gb) return $"{bytes / mb:F2} MB";
+        if (bytes < tb) return $"{bytes / gb:F2} GB";
+        return $"{bytes / tb:F2} TB";
+    }
+
+    private static string FormatHeartbeatAge(DateTime lastHeartbeatUtc, DateTime utcNow)
+    {
+        if (lastHeartbeatUtc == DateTime.MinValue)
+            return "Chưa có";
+
+        var elapsed = utcNow - lastHeartbeatUtc;
+        if (elapsed < TimeSpan.Zero || elapsed.TotalSeconds < 1)
+            return "Vừa xong";
+        if (elapsed.TotalSeconds < 60)
+            return $"{(int)elapsed.TotalSeconds}s trước";
+        if (elapsed.TotalMinutes < 60)
+            return $"{(int)elapsed.TotalMinutes}m trước";
+        if (elapsed.TotalHours < 24)
+            return $"{(int)elapsed.TotalHours}h trước";
+        return $"{(int)elapsed.TotalDays}d trước";
+    }
+}

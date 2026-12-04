@@ -1,14 +1,18 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
+using Dfs.Client.Core;
 using Dfs.Shared.Client;
 using Dfs.Shared.Messages;
 using Dfs.Shared.Security;
 
 namespace Dfs.Client.Desktop.ViewModels;
 
-public sealed class MainViewModel : ViewModelBase
+public sealed class MainViewModel : ViewModelBase, IDisposable
 {
-    private readonly IDfsClient _client;
+    private readonly Func<string, IDfsClient>? _clientFactory;
+    private IDfsClient _client;
+    private string _currentEndpoint = DfsClientOptions.FromEnvironment().MetadataEndpoints.FirstOrDefault() ?? DfsClientOptions.DefaultEndpoint;
     private object _currentPage;
     private string _windowTitle = "Centralized DFS - Đăng nhập";
 
@@ -26,11 +30,38 @@ public sealed class MainViewModel : ViewModelBase
 
     public LoginViewModel LoginVm { get; }
 
-    public MainViewModel(IDfsClient client)
+    public MainViewModel(IDfsClient client, Func<string, IDfsClient>? clientFactory = null)
     {
-        _client = client;
-        LoginVm = new LoginViewModel(_client, OnLoginSuccess);
+        _client = client ?? throw new ArgumentNullException(nameof(client));
+        _clientFactory = clientFactory;
+        LoginVm = new LoginViewModel(_client, OnLoginSuccess, ResolveClientForEndpoint);
         _currentPage = LoginVm;
+    }
+
+    private IDfsClient ResolveClientForEndpoint(string endpoint)
+    {
+        if (_clientFactory is null || string.Equals(endpoint, _currentEndpoint, StringComparison.Ordinal))
+        {
+            return _client;
+        }
+
+        var nextClient = _clientFactory(endpoint);
+        if (_client is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
+
+        _client = nextClient;
+        _currentEndpoint = endpoint;
+        return _client;
+    }
+
+    public void Dispose()
+    {
+        if (_client is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
     }
 
     private void OnLoginSuccess(LoginResponse response, string targetMode)

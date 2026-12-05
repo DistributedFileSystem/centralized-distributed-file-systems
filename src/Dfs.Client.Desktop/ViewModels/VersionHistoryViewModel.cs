@@ -18,7 +18,7 @@ public sealed class VersionHistoryViewModel : ViewModelBase
     private readonly string _filePath;
     private readonly string _fileName;
     private readonly Action _onClose;
-    private readonly Action<string, string, long>? _onDownloadVersion;
+    private readonly Action<string, string, long, int>? _onDownloadVersion;
 
     private UiVersionItem? _selectedVersion;
     private bool _isLoading;
@@ -80,9 +80,20 @@ public sealed class VersionHistoryViewModel : ViewModelBase
     public bool StatusIsError
     {
         get => _statusIsError;
-        set => SetProperty(ref _statusIsError, value);
+        set
+        {
+            if (SetProperty(ref _statusIsError, value))
+            {
+                OnPropertyChanged(nameof(StatusBackground));
+                OnPropertyChanged(nameof(StatusBorderBrush));
+                OnPropertyChanged(nameof(StatusForeground));
+            }
+        }
     }
 
+    public string StatusBackground => _statusIsError ? "#FEF2F2" : "#ECFDF5";
+    public string StatusBorderBrush => _statusIsError ? "#FCA5A5" : "#A7F3D0";
+    public string StatusForeground => _statusIsError ? "#991B1B" : "#065F46";
     public bool HasStatus => !string.IsNullOrEmpty(_statusMessage);
 
     public ICommand LoadVersionsCommand { get; }
@@ -96,7 +107,7 @@ public sealed class VersionHistoryViewModel : ViewModelBase
         string filePath,
         string fileName,
         Action onClose,
-        Action<string, string, long>? onDownloadVersion = null)
+        Action<string, string, long, int>? onDownloadVersion = null)
     {
         _client = client;
         _filePath = filePath;
@@ -234,7 +245,7 @@ public sealed class VersionHistoryViewModel : ViewModelBase
 
         if (_onDownloadVersion != null)
         {
-            _onDownloadVersion(_filePath, suggestedName, version.Size);
+            _onDownloadVersion(_filePath, suggestedName, version.Size, version.Version);
             StatusMessage = $"Đã đưa phiên bản v{version.Version} ({suggestedName}) vào hàng đợi truyền tải.";
             StatusIsError = false;
         }

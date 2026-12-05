@@ -335,7 +335,7 @@
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <TextBlock Text="{Binding IconGlyph}" FontSize="16" VerticalAlignment="Center" />
                                             <TextBlock Text="{Binding Name}"
-                                                       FontWeight="{Binding IsFolder, Converter={x:Null}}"
+                                                       FontWeight="{Binding NameFontWeight}"
                                                        Foreground="#1E293B"
                                                        VerticalAlignment="Center"
                                                        TextTrimming="CharacterEllipsis" />

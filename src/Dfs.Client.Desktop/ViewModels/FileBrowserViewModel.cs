@@ -246,7 +246,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     // Action event for outside listeners (e.g. MainViewModel transfer queue)
     public Action<UiFileItem>? DownloadRequested { get; set; }
-    public Action<string, string, long>? DownloadVersionRequested { get; set; }
+    public Action<string, string, long, int>? DownloadVersionRequested { get; set; }
 
     public FileBrowserViewModel(IDfsClient client)
     {
@@ -358,9 +358,9 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 target.Path,
                 target.Name,
                 onClose: () => IsVersionHistoryDialogOpen = false,
-                onDownloadVersion: (path, localName, size) =>
+                onDownloadVersion: (path, localName, size, version) =>
                 {
-                    DownloadVersionRequested?.Invoke(path, localName, size);
+                    DownloadVersionRequested?.Invoke(path, localName, size, version);
                     ShowNotification($"Đã xếp phiên bản '{localName}' vào Hàng đợi truyền tải.", isError: false);
                 });
 

@@ -170,4 +170,5 @@ public sealed record ClusterStatus(string RequestId, string Session);
 /// <summary>Response to <see cref="ClusterStatus"/> (0xEE).</summary>
 /// <param name="RequestId">Correlation id of the request.</param>
 /// <param name="DataServers">All registered Data Servers.</param>
-public sealed record ClusterStatusResponse(string RequestId, ValueList<DataServerInfo> DataServers);
+/// <param name="MetadataNodes">Optional list of Metadata Server nodes in the Raft cluster (stage 2; null or omitted in stage 1).</param>
+public sealed record ClusterStatusResponse(string RequestId, ValueList<DataServerInfo> DataServers, ValueList<MetadataNodeInfo>? MetadataNodes = null);

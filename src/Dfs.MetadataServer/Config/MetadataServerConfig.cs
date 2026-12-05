@@ -15,7 +15,9 @@ public sealed record MetadataServerConfig(
     string AdminUser,
     string AdminPassword,
     int KeepVersions = MetadataServerConfig.DefaultKeepVersions,
-    int SnapshotIntervalOps = MetadataServerConfig.DefaultSnapshotIntervalOps)
+    int SnapshotIntervalOps = MetadataServerConfig.DefaultSnapshotIntervalOps,
+    int RaftPort = 0,
+    IReadOnlyList<string>? RaftPeers = null)
 {
     /// <summary>Default port for the Metadata Server.</summary>
     public const int DefaultPort = 7000;
@@ -34,6 +36,9 @@ public sealed record MetadataServerConfig(
 
     /// <summary>Path to the snapshot directory inside <see cref="DataDir"/>.</summary>
     public string SnapshotDir => Path.Combine(DataDir, "snapshots");
+
+    /// <summary>Path to the Raft write-ahead log directory inside <see cref="DataDir"/>.</summary>
+    public string RaftWalDir => Path.Combine(DataDir, "raft-wal");
 
     /// <summary>
     /// Loads configuration from environment variables with sensible defaults.
@@ -74,6 +79,14 @@ public sealed record MetadataServerConfig(
             ? si
             : DefaultSnapshotIntervalOps;
 
+        var raftPortStr = Environment.GetEnvironmentVariable("RAFT_PORT");
+        var raftPort = int.TryParse(raftPortStr, out var rp) && rp is > 0 and <= 65535 ? rp : 0;
+
+        var raftPeersStr = Environment.GetEnvironmentVariable("RAFT_PEERS");
+        var raftPeers = string.IsNullOrWhiteSpace(raftPeersStr)
+            ? Array.Empty<string>()
+            : raftPeersStr.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
         return new MetadataServerConfig(
             nodeRole,
             nodeId,
@@ -85,6 +98,8 @@ public sealed record MetadataServerConfig(
             adminUser,
             adminPassword,
             keepVersions,
-            snapshotIntervalOps);
+            snapshotIntervalOps,
+            raftPort,
+            raftPeers);
     }
 }

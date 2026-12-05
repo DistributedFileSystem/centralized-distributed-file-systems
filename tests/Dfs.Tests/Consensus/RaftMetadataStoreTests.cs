@@ -1,0 +1,512 @@
+using System.Net;
+using System.Net.Sockets;
+using Dfs.Consensus;
+using Dfs.MetadataServer.Config;
+using Dfs.MetadataServer.Hosting;
+using Dfs.MetadataServer.Store;
+using Dfs.Shared.Commands;
+using Dfs.Shared.Messages;
+using Dfs.Shared.Metadata;
+using Dfs.Tests.Contract;
+using CreateFolder = Dfs.Shared.Commands.CreateFolder;
+using CreateUser = Dfs.Shared.Commands.CreateUser;
+using DeleteItem = Dfs.Shared.Commands.DeleteItem;
+using RenameItem = Dfs.Shared.Commands.RenameItem;
+
+namespace Dfs.Tests.Consensus;
+
+/// <summary>
+/// Unit and 3-node loopback integration tests for S1-02 (ADR-0005 + Raft adapter behind <see cref="IMetadataStore"/>).
+/// </summary>
+public sealed class RaftMetadataStoreTests : IAsyncDisposable
+{
+    private const string RootId = "root";
+    private static readonly DateTime T0 = new(2026, 12, 6, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly TimeSpan ElectionTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan ReplicationTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly List<TestCluster> _clusters = new();
+    private readonly List<string> _tempDirs = new();
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var cluster in _clusters)
+        {
+            await cluster.DisposeAsync();
+        }
+
+        foreach (var dir in _tempDirs)
+        {
+            try
+            {
+                if (Directory.Exists(dir))
+                {
+                    Directory.Delete(dir, recursive: true);
+                }
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [Fact]
+    public void CommandCodec_RoundTripsSupportedCommands()
+    {
+        IMetadataCommand[] commands =
+        [
+            new CreateFolder("f-1", RootId, "projects", "u-owner", T0),
+            new CreateUser("u-1", "alice", "hash-value", "salt-value", T0),
+            new RegisterDataServer("ds-1", "127.0.0.1:7101", 10L * 1024 * 1024 * 1024, 5L * 1024 * 1024 * 1024, T0),
+            new UpdateHeartbeat("ds-1", 4L * 1024 * 1024 * 1024, 12, T0.AddSeconds(5)),
+            new RenameItem("f-1", "projects-renamed", T0.AddSeconds(10)),
+            new DeleteItem("f-1", T0.AddSeconds(15)),
+        ];
+
+        foreach (var command in commands)
+        {
+            Assert.True(CommandCodec.IsSupported(command), $"Expected {command.GetType().Name} to be supported by CommandCodec.");
+
+            var payload = CommandCodec.Serialize(command);
+            Assert.NotEmpty(payload);
+
+            var roundTripped = CommandCodec.Deserialize(payload);
+            Assert.Equal(command, roundTripped);
+        }
+    }
+
+    [Fact]
+    public async Task ThreeNodeCluster_ElectsLeader_AndCommitsCommandWithQuorum()
+    {
+        var cluster = await StartThreeNodeClusterAsync();
+        var leader = await cluster.WaitForLeaderAsync(ElectionTimeout);
+
+        Assert.True(leader.Store.IsLeader);
+        Assert.False(string.IsNullOrWhiteSpace(leader.Store.LeaderAddress));
+        Assert.Equal(leader.ClientAddress, leader.Store.LeaderAddress);
+        Assert.True(leader.Store.CurrentTerm > 0);
+
+        // Wait until all 3 nodes converge on the elected leader view.
+        await WaitUntilAsync(
+            () => Task.FromResult(cluster.Nodes.All(n => n.Store.LeaderAddress == leader.ClientAddress)),
+            ElectionTimeout,
+            "All 3 nodes should recognize the same leader.");
+
+        var nodes = leader.Store.GetMetadataNodes();
+        Assert.Equal(3, nodes.Count);
+        Assert.Equal(1, nodes.Count(n => n.Role == MetadataNodeRole.Leader && n.IsLeader));
+        Assert.Equal(2, nodes.Count(n => n.Role == MetadataNodeRole.Follower && !n.IsLeader));
+
+        // Commit a valid folder command on the leader.
+        var createResult = await leader.Store.SubmitAsync(new CreateFolder("f-docs", RootId, "docs", "u-owner", T0));
+        Assert.True(createResult.Success, $"Expected CreateFolder to succeed, got {createResult.Error}: {createResult.Message}");
+        Assert.True(createResult.Seq > 0);
+
+        var leaderItem = await leader.Store.FindItemByPathAsync("/docs");
+        Assert.NotNull(leaderItem);
+        Assert.Equal("f-docs", leaderItem!.Id);
+
+        // Verify replication to all 3 SQLite state adapters.
+        await WaitUntilAsync(async () =>
+        {
+            foreach (var node in cluster.Nodes)
+            {
+                var item = await node.State.FindItemByPathAsync("/docs");
+                if (item is null || item.Id != "f-docs")
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }, ReplicationTimeout, "Committed folder should be replicated to all 3 SQLite databases.");
+
+        // Invalid duplicate folder should be rejected cleanly without destabilizing the cluster.
+        var duplicate = await leader.Store.SubmitAsync(new CreateFolder("f-docs-dup", RootId, "docs", "u-owner", T0.AddSeconds(1)));
+        Assert.False(duplicate.Success);
+        Assert.Equal(ErrorCode.AlreadyExists, duplicate.Error);
+        Assert.True(leader.Store.IsLeader);
+    }
+
+    [Fact]
+    public async Task ThreeNodeCluster_FollowerWriteAndRead_ReturnsNotLeaderWithLeaderAddress()
+    {
+        var cluster = await StartThreeNodeClusterAsync();
+        var leader = await cluster.WaitForLeaderAsync(ElectionTimeout);
+
+        await WaitUntilAsync(
+            () => Task.FromResult(cluster.Nodes.All(n => n.Store.LeaderAddress == leader.ClientAddress)),
+            ElectionTimeout,
+            "Followers should learn LeaderAddress.");
+
+        var follower = cluster.Nodes.First(n => !n.Store.IsLeader);
+
+        // Write on follower returns CommandResult.Fail(ErrorCode.NotLeader) with details["leader"].
+        var writeResult = await follower.Store.SubmitAsync(new CreateFolder("f-fol", RootId, "blocked", "u-owner", T0));
+        Assert.False(writeResult.Success);
+        Assert.Equal(ErrorCode.NotLeader, writeResult.Error);
+        Assert.NotNull(writeResult.Details);
+        Assert.True(writeResult.Details!.TryGetValue("leader", out var writeLeaderElement));
+        Assert.Equal(leader.Store.LeaderAddress, writeLeaderElement.GetString());
+
+        // Read on follower throws DfsException(ErrorCode.NotLeader) with Details["leader"].
+        var ex = await Assert.ThrowsAsync<DfsException>(() => follower.Store.FindItemByPathAsync("/"));
+        Assert.Equal(ErrorCode.NotLeader, ex.Code);
+        Assert.NotNull(ex.Details);
+        Assert.True(ex.Details!.TryGetValue("leader", out var readLeaderElement));
+        Assert.Equal(leader.Store.LeaderAddress, readLeaderElement.GetString());
+    }
+
+    [Fact]
+    public async Task ThreeNodeCluster_OneNodeDown_StillCommitsWithTwoOfThreeQuorum()
+    {
+        var cluster = await StartThreeNodeClusterAsync();
+        var leader = await cluster.WaitForLeaderAsync(ElectionTimeout);
+        var followerToStop = cluster.Nodes.First(n => !n.Store.IsLeader);
+
+        await followerToStop.StopAsync();
+
+        var result = await leader.Store.SubmitAsync(new CreateFolder("f-quorum2", RootId, "still-works", "u-owner", T0));
+        Assert.True(result.Success, $"Expected commit with 2/3 quorum to succeed, got {result.Error}: {result.Message}");
+        Assert.True(result.Seq > 0);
+
+        var item = await leader.Store.FindItemByPathAsync("/still-works");
+        Assert.NotNull(item);
+        Assert.Equal("f-quorum2", item!.Id);
+    }
+
+    [Fact]
+    public async Task ThreeNodeCluster_TwoNodesDown_CannotCommitWithoutQuorum()
+    {
+        var cluster = await StartThreeNodeClusterAsync();
+        var leader = await cluster.WaitForLeaderAsync(ElectionTimeout);
+        var followers = cluster.Nodes.Where(n => !n.Store.IsLeader).ToList();
+        Assert.Equal(2, followers.Count);
+
+        foreach (var follower in followers)
+        {
+            await follower.StopAsync();
+        }
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        try
+        {
+            var result = await leader.Store.SubmitAsync(
+                new CreateFolder("f-no-quorum", RootId, "cannot-commit", "u-owner", T0),
+                cts.Token);
+
+            Assert.False(result.Success, "Commit must not succeed when only 1 of 3 nodes is alive.");
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected when leader waits for unavailable quorum until cancellation.
+        }
+        catch (DfsException ex)
+        {
+            Assert.NotEqual(ErrorCode.Internal, ex.Code);
+        }
+    }
+
+    [Fact]
+    public async Task ThreeNodeCluster_LeaderFailover_ElectsNewLeaderAndPreservesCommittedData()
+    {
+        var cluster = await StartThreeNodeClusterAsync();
+        var initialLeader = await cluster.WaitForLeaderAsync(ElectionTimeout);
+        var initialTerm = initialLeader.Store.CurrentTerm;
+
+        var preFailoverResult = await initialLeader.Store.SubmitAsync(
+            new CreateFolder("f-before", RootId, "before-failover", "u-owner", T0));
+        Assert.True(preFailoverResult.Success);
+        Assert.True(preFailoverResult.Seq > 0);
+
+        // Stop the initial leader to trigger failover among the remaining 2 nodes.
+        await initialLeader.StopAsync();
+
+        var survivors = cluster.Nodes.Where(n => n.NodeId != initialLeader.NodeId).ToList();
+        Assert.Equal(2, survivors.Count);
+
+        TestNode? newLeader = null;
+        await WaitUntilAsync(() =>
+        {
+            newLeader = survivors.FirstOrDefault(n => n.Store.IsLeader);
+            return Task.FromResult(newLeader is not null);
+        }, ElectionTimeout, "Remaining 2 nodes should elect a new leader after initial leader stops.");
+
+        Assert.NotNull(newLeader);
+        Assert.NotEqual(initialLeader.NodeId, newLeader!.NodeId);
+        Assert.True(newLeader.Store.CurrentTerm >= initialTerm);
+
+        // Committed data from before failover must be preserved on the new leader.
+        await WaitUntilAsync(async () =>
+        {
+            var item = await newLeader.Store.FindItemByPathAsync("/before-failover");
+            return item is not null && item.Id == "f-before";
+        }, ReplicationTimeout, "Pre-failover committed folder must be readable on the new leader.");
+
+        // New writes must succeed on the new leader.
+        var postFailoverResult = await newLeader.Store.SubmitAsync(
+            new CreateFolder("f-after", RootId, "after-failover", "u-owner", T0.AddSeconds(5)));
+        Assert.True(postFailoverResult.Success, $"Expected post-failover write to succeed, got {postFailoverResult.Error}: {postFailoverResult.Message}");
+        Assert.True(postFailoverResult.Seq > preFailoverResult.Seq);
+
+        var afterItem = await newLeader.Store.FindItemByPathAsync("/after-failover");
+        Assert.NotNull(afterItem);
+        Assert.Equal("f-after", afterItem!.Id);
+    }
+
+    [Fact]
+    public void Adr0005_ExistsAndIsLinkedInAdrReadme()
+    {
+        var adrPath = Path.Combine(ContractSupport.RepoRoot, "docs", "adr", "0005-raft-library-dotnext.md");
+        Assert.True(File.Exists(adrPath), $"ADR-0005 not found at {adrPath}");
+
+        var adrContent = File.ReadAllText(adrPath);
+        Assert.Contains("DotNext.Net.Cluster", adrContent, StringComparison.Ordinal);
+        Assert.Contains("Accepted", adrContent, StringComparison.Ordinal);
+
+        var readmePath = Path.Combine(ContractSupport.RepoRoot, "docs", "adr", "README.md");
+        Assert.True(File.Exists(readmePath), $"ADR README not found at {readmePath}");
+
+        var readmeContent = File.ReadAllText(readmePath);
+        Assert.Contains("0005-raft-library-dotnext.md", readmeContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ThreeNodeMetadataServerHost_SeedsBuiltInRolesAndAdminAfterElection()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "dfs-raft-host-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(baseDir);
+        _tempDirs.Add(baseDir);
+
+        var raftPorts = AllocateDistinctFreePorts(3);
+        var clientPorts = AllocateDistinctFreePorts(3);
+        var raftPeers = Enumerable.Range(0, 3)
+            .Select(i => $"m{i + 1}=127.0.0.1:{raftPorts[i]}|127.0.0.1:{clientPorts[i]}")
+            .ToArray();
+        var endpoints = clientPorts.Select(p => $"127.0.0.1:{p}").ToArray();
+
+        var hosts = new List<MetadataServerHost>(3);
+        try
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                var nodeDir = Path.Combine(baseDir, $"m{i + 1}");
+                var config = new MetadataServerConfig(
+                    NodeRole: "metadata",
+                    NodeId: $"m{i + 1}",
+                    ListenPort: clientPorts[i],
+                    AdvertiseHost: "127.0.0.1",
+                    MetadataEndpoints: endpoints,
+                    DataDir: nodeDir,
+                    TokenKey: "test-secret-key-0123456789abcdef",
+                    AdminUser: "admin",
+                    AdminPassword: "AdminPassword123!",
+                    RaftPort: raftPorts[i],
+                    RaftPeers: raftPeers);
+
+                hosts.Add(new MetadataServerHost(config));
+            }
+
+            await Task.WhenAll(hosts.Select(h => h.StartAsync()));
+
+            await WaitUntilAsync(async () =>
+            {
+                var leaderHost = hosts.FirstOrDefault(h => h.Store is RaftMetadataStore { IsLeader: true });
+                if (leaderHost is null)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    var roles = await leaderHost.Store.ListRolesAsync();
+                    var admin = await leaderHost.Store.FindUserByNameAsync("admin");
+                    return roles.Count >= 4 && admin is not null;
+                }
+                catch (DfsException ex) when (ex.Code == ErrorCode.NotLeader)
+                {
+                    return false;
+                }
+            }, ElectionTimeout, "3-node MetadataServerHost cluster should seed built-in roles and admin user after leader election.");
+
+            Assert.All(hosts, h => Assert.True(h.IsRunning));
+        }
+        finally
+        {
+            foreach (var host in hosts)
+            {
+                await host.DisposeAsync();
+            }
+        }
+    }
+
+    private async Task<TestCluster> StartThreeNodeClusterAsync()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "dfs-raft-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(baseDir);
+        _tempDirs.Add(baseDir);
+
+        var raftPorts = AllocateDistinctFreePorts(3);
+        var clientPorts = AllocateDistinctFreePorts(3);
+
+        var peers = Enumerable.Range(0, 3)
+            .Select(i => new RaftPeerConfig(
+                NodeId: $"meta-{i + 1}",
+                RaftEndPoint: new IPEndPoint(IPAddress.Loopback, raftPorts[i]),
+                ClientAddress: $"127.0.0.1:{clientPorts[i]}"))
+            .ToList();
+
+        var nodes = new List<TestNode>(3);
+        for (var i = 0; i < 3; i++)
+        {
+            var nodeDir = Path.Combine(baseDir, $"node-{i + 1}");
+            var walDir = Path.Combine(nodeDir, "wal");
+            Directory.CreateDirectory(walDir);
+            var dbPath = Path.Combine(nodeDir, "metadata.db");
+
+            var endpoint = new IPEndPoint(IPAddress.Loopback, raftPorts[i]);
+            var options = new RaftClusterOptions(
+                NodeId: peers[i].NodeId,
+                ListenEndPoint: endpoint,
+                PublicRaftEndPoint: endpoint,
+                ClientAddress: peers[i].ClientAddress,
+                Peers: peers,
+                WalDirectory: walDir,
+                LowerElectionTimeoutMs: 150,
+                UpperElectionTimeoutMs: 300,
+                HeartbeatThreshold: 0.5);
+
+            var state = new SqliteRaftStateAdapter(dbPath);
+            var store = new RaftMetadataStore(options, state);
+            nodes.Add(new TestNode(peers[i].NodeId, peers[i].ClientAddress, state, store));
+        }
+
+        var cluster = new TestCluster(nodes);
+        _clusters.Add(cluster);
+
+        await Task.WhenAll(nodes.Select(n => n.Store.StartAsync()));
+        return cluster;
+    }
+
+    private static int[] AllocateDistinctFreePorts(int count)
+    {
+        var listeners = new List<TcpListener>(count);
+        var ports = new int[count];
+        try
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                listeners.Add(listener);
+                ports[i] = ((IPEndPoint)listener.LocalEndpoint).Port;
+            }
+        }
+        finally
+        {
+            foreach (var listener in listeners)
+            {
+                listener.Stop();
+            }
+        }
+
+        return ports;
+    }
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> predicate, TimeSpan timeout, string message)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (await predicate())
+            {
+                return;
+            }
+
+            await Task.Delay(50);
+        }
+
+        Assert.Fail($"Timed out after {timeout.TotalSeconds:F1}s: {message}");
+    }
+
+    private sealed class TestNode
+    {
+        private bool _stopped;
+
+        public TestNode(string nodeId, string clientAddress, SqliteRaftStateAdapter state, RaftMetadataStore store)
+        {
+            NodeId = nodeId;
+            ClientAddress = clientAddress;
+            State = state;
+            Store = store;
+        }
+
+        public string NodeId { get; }
+        public string ClientAddress { get; }
+        public SqliteRaftStateAdapter State { get; }
+        public RaftMetadataStore Store { get; }
+
+        public async Task StopAsync()
+        {
+            if (_stopped)
+            {
+                return;
+            }
+
+            _stopped = true;
+            await Store.StopAsync();
+        }
+    }
+
+    private sealed class TestCluster : IAsyncDisposable
+    {
+        public TestCluster(IReadOnlyList<TestNode> nodes)
+        {
+            Nodes = nodes;
+        }
+
+        public IReadOnlyList<TestNode> Nodes { get; }
+
+        public async Task<TestNode> WaitForLeaderAsync(TimeSpan timeout)
+        {
+            TestNode? leader = null;
+            await WaitUntilAsync(() =>
+            {
+                leader = Nodes.FirstOrDefault(n => n.Store.IsLeader);
+                return Task.FromResult(leader is not null);
+            }, timeout, "Cluster failed to elect a leader.");
+
+            return leader!;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            foreach (var node in Nodes)
+            {
+                try
+                {
+                    await node.StopAsync();
+                }
+                catch
+                {
+                }
+
+                try
+                {
+                    await node.Store.DisposeAsync();
+                }
+                catch
+                {
+                }
+
+                try
+                {
+                    node.State.Dispose();
+                }
+                catch
+                {
+                }
+            }
+        }
+    }
+}

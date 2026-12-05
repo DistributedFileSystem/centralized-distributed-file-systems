@@ -3,6 +3,7 @@ WORKDIR /src
 
 COPY global.json ./
 COPY src/Dfs.Shared/Dfs.Shared.csproj src/Dfs.Shared/
+COPY src/Dfs.Consensus/Dfs.Consensus.csproj src/Dfs.Consensus/
 COPY src/Dfs.MetadataServer/Dfs.MetadataServer.csproj src/Dfs.MetadataServer/
 COPY src/Dfs.DataServer/Dfs.DataServer.csproj src/Dfs.DataServer/
 
@@ -10,6 +11,7 @@ RUN dotnet restore src/Dfs.MetadataServer/Dfs.MetadataServer.csproj && \
     dotnet restore src/Dfs.DataServer/Dfs.DataServer.csproj
 
 COPY src/Dfs.Shared/ src/Dfs.Shared/
+COPY src/Dfs.Consensus/ src/Dfs.Consensus/
 COPY src/Dfs.MetadataServer/ src/Dfs.MetadataServer/
 COPY src/Dfs.DataServer/ src/Dfs.DataServer/
 

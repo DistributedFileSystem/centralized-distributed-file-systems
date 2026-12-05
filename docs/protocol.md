@@ -258,9 +258,9 @@ Response `ForwardChunkResponse` (`0xF0`):
 **CopyChunk** (`0x71`, Metadata → Data Server) — JSON thường:
 ```json
 { "requestId": "…", "chunkId": "c-01H…", "sourceAddress": "192.168.10.13:7001",
-  "expectedSha256": "9f86d0…" }
+  "expectedSha256": "9f86d0…", "token": "…" }
 ```
-Data Server đích kéo chunk từ `sourceAddress`, verify SHA-256 khớp `expectedSha256` trước khi lưu hoàn tất.
+Data Server đích gọi `ReadChunk` tới `sourceAddress` kèm `token` (read token `op = r` do Metadata Server ký cho `chunkId`), ghi file tạm, verify SHA-256 khớp `expectedSha256`, rồi rename. Lỗi: `BadRequest` (thiếu hoặc sai field), `Unavailable` (không kết nối được `sourceAddress`), `NotFound` (nguồn không có chunk), `TokenInvalid` / `TokenExpired` (token sai hoặc hết hạn), `Internal` (SHA-256 không khớp `expectedSha256`).
 Response `CopyChunkResponse` (`0xF1`):
 ```json
 { "requestId": "…", "chunkId": "c-01H…", "size": 4194304, "sha256": "9f86d0…" }

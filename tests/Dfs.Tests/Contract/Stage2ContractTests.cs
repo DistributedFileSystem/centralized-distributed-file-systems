@@ -120,13 +120,14 @@ public class Stage2ContractTests
     {
         Assert.Null(typeof(CopyChunk).GetProperty("Session"));
         Assert.Null(typeof(CopyChunkResponse).GetProperty("Session"));
-        var request = new CopyChunk(Rid, "c-05H", "192.168.10.13:7001", SampleSha256);
+        var request = new CopyChunk(Rid, "c-05H", "192.168.10.13:7001", SampleSha256, "tok-copy-read");
         RoundTripJson(request, root =>
         {
             Assert.Equal(Rid, root.GetProperty("requestId").GetString());
             Assert.Equal("c-05H", root.GetProperty("chunkId").GetString());
             Assert.Equal("192.168.10.13:7001", root.GetProperty("sourceAddress").GetString());
             Assert.Equal(SampleSha256, root.GetProperty("expectedSha256").GetString());
+            Assert.Equal("tok-copy-read", root.GetProperty("token").GetString());
         });
         var response = new CopyChunkResponse(Rid, "c-05H", 4096, SampleSha256);
         RoundTripJson(response, r => AssertChunkAck(r, "c-05H", 4096L));

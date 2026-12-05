@@ -58,7 +58,8 @@ public sealed record ForwardChunkResponse(string RequestId, string ChunkId, long
 /// <param name="ChunkId">Id of the chunk to copy.</param>
 /// <param name="SourceAddress">ADVERTISE_HOST:PORT of the source Data Server holding the chunk.</param>
 /// <param name="ExpectedSha256">Expected lower-case hex SHA-256 of the chunk.</param>
-public sealed record CopyChunk(string RequestId, string ChunkId, string SourceAddress, string ExpectedSha256);
+/// <param name="Token">Read token (<c>op = r</c>) signed by the Metadata Server for <paramref name="ChunkId"/> to read from <paramref name="SourceAddress"/>.</param>
+public sealed record CopyChunk(string RequestId, string ChunkId, string SourceAddress, string ExpectedSha256, string Token);
 
 /// <summary>Response to <see cref="CopyChunk"/> (0xF1).</summary>
 /// <param name="RequestId">Correlation id of the request.</param>

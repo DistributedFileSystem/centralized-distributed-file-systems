@@ -80,11 +80,25 @@ public class MessageTypeTests
     }
 
     [Theory]
-    [InlineData("ForwardChunk")]
-    [InlineData("CopyChunk")]
-    public void Message_Stage2_HasNoRecordYet(string name)
+    [InlineData("ForwardChunk", 0x70, 0xF0)]
+    [InlineData("CopyChunk", 0x71, 0xF1)]
+    public void Message_Stage2_HasRequestAndResponseRecordAndEnumValuesWithoutSession(
+        string name, byte requestId, byte responseId)
     {
-        // docs/protocol.md – stage 2 "chưa định nghĩa field"; plan: no records
-        Assert.Null(ContractSupport.Find(ContractSupport.MessagesNs, name));
+        // docs/protocol.md – Stage 2 messages: ForwardChunk (0x70/0xF0), CopyChunk (0x71/0xF1), no Session
+        var enumType = ContractSupport.Require(ContractSupport.MessagesNs, "MessageType");
+        Assert.Equal(requestId, Convert.ToByte(Enum.Parse(enumType, name)));
+        Assert.Equal(responseId, Convert.ToByte(Enum.Parse(enumType, name + "Response")));
+        Assert.Equal(requestId | 0x80, responseId);
+
+        var request = ContractSupport.Require(ContractSupport.MessagesNs, name);
+        var response = ContractSupport.Require(ContractSupport.MessagesNs, name + "Response");
+
+        Assert.True(ContractSupport.IsRecord(request), $"{name} must be a record");
+        Assert.True(ContractSupport.IsRecord(response), $"{name}Response must be a record");
+        Assert.NotNull(request.GetProperty("RequestId"));
+        Assert.NotNull(response.GetProperty("RequestId"));
+        Assert.Null(request.GetProperty("Session"));
+        Assert.Null(response.GetProperty("Session"));
     }
 }

@@ -54,6 +54,14 @@ public sealed record AuditEntry(long Seq, DateTime Time, string UserId, string A
 /// <param name="LastHeartbeat">UTC time of the last heartbeat.</param>
 public sealed record DataServerInfo(string NodeId, string Address, DataServerStatus Status, long CapacityBytes, long FreeBytes, int ChunkCount, DateTime LastHeartbeat);
 
+/// <summary>State of a Metadata Server node in the Raft cluster (stage 2).</summary>
+/// <param name="NodeId">Id of the Metadata Server node.</param>
+/// <param name="Address">ADVERTISE_HOST:PORT of the Metadata Server node.</param>
+/// <param name="Role">Current Raft role (<see cref="MetadataNodeRole"/>).</param>
+/// <param name="IsLeader">True when this node is the current Raft leader.</param>
+/// <param name="Term">Current Raft term.</param>
+public sealed record MetadataNodeInfo(string NodeId, string Address, MetadataNodeRole Role, bool IsLeader, long Term);
+
 /// <summary>File or folder.</summary>
 /// <param name="Id">Id of the item.</param>
 /// <param name="Path">Absolute path.</param>

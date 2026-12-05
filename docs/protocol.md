@@ -19,9 +19,9 @@
 
 - `length` = độ dài payload (không gồm 5 byte header), tối đa 16 MB (`16 * 1024 * 1024`). Lớn hơn → đóng connection.
 - Control message: payload là **JSON** (UTF-8, không BOM) dựng bằng System.Text.Json: tên field `camelCase`, enum là string, `null` được bỏ qua khi ghi. Có thể đổi sang MessagePack sau mà không đổi framing.
-- Chunk data (`WriteChunk` request, `ReadChunk` response): payload = **4 byte big-endian `headerLength`**, rồi header JSON dài `headerLength` byte, rồi raw bytes của chunk (phần còn lại của payload).
+- Chunk data (`WriteChunk` request, `ForwardChunk` request, `ReadChunk` response): payload = **4 byte big-endian `headerLength`**, rồi header JSON dài `headerLength` byte, rồi raw bytes của chunk (phần còn lại của payload).
 - Mọi request có `requestId` (GUID, dạng chuỗi) để log theo dõi một thao tác qua nhiều laptop. Response lặp lại `requestId` của request.
-- Casing của giá trị enum trong JSON: `kind`, `scope`, `subjectType`, `nodeType` dùng **chữ thường** (`"file"`, `"system"`, `"group"`, `"data"`); `status` dùng `"Alive"` / `"Dead"`; `code` của lỗi dùng PascalCase (`"Conflict"`). Tên role (`Admin`, `Editor`…) là string tự do, không phải enum.
+- Casing của giá trị enum trong JSON: `kind`, `scope`, `subjectType`, `nodeType` dùng **chữ thường** (`"file"`, `"system"`, `"group"`, `"data"`); `status` dùng `"Alive"` / `"Dead"`; `role` của Metadata node dùng `"Leader"` / `"Follower"` / `"Candidate"`; `code` của lỗi dùng PascalCase (`"Conflict"`). Tên role RBAC (`Admin`, `Editor`…) là string tự do, không phải enum.
 - Quy ước kiểu: id là chuỗi; thời gian là ISO-8601 UTC (`2026-11-20T09:15:02Z`); size là số nguyên 64-bit (byte); `version` là số nguyên bắt đầu từ 1.
 
 ## Message id (byte `type`)
@@ -68,8 +68,8 @@
 | `0x6C` | `RevokeGrant` | Admin / Owner → Metadata | 1 |
 | `0x6D` | `ListAudit` | Admin → Metadata | 1 |
 | `0x6E` | `ClusterStatus` | Admin → Metadata | 1 |
-| `0x70` | `ForwardChunk` | Data Server → Data Server | 2 (chưa định nghĩa field) |
-| `0x71` | `CopyChunk` | Metadata → Data Server | 2 (chưa định nghĩa field) |
+| `0x70` | `ForwardChunk` | Data Server → Data Server | 2 |
+| `0x71` | `CopyChunk` | Metadata → Data Server | 2 |
 | `0xFF` | `Error` | Server → Client | 1 |
 
 ## Handshake
@@ -180,7 +180,7 @@ Payload dạng chunk framing (xem Frame format). Mỗi connection tới Data Ser
 ```json
 { "requestId": "…", "chunkId": "c-01H…", "token": "…", "size": 4194304 }
 ```
-Response: `{ "requestId": "…", "chunkId": "c-01H…", "size": 4194304, "sha256": "9f86d0…" }`. Data Server verify token (`op = w`, khớp `chunkId`), ghi file tạm, tính SHA-256, rename. Số byte khác `size` → `BadRequest`. Ghi lại chunk đã tồn tại với cùng nội dung là idempotent.
+Response: `{ "requestId": "…", "chunkId": "c-01H…", "size": 4194304, "sha256": "9f86d0…" }`. Data Server verify token (`op = w`, khớp `chunkId`), ghi file tạm, tính SHA-256, rename. Số byte khác `size` → `BadRequest`. Ghi lại chunk đã tồn tại với cùng nội dung là idempotent. Field tuỳ chọn `targets` (stage 2): danh sách địa chỉ `ADVERTISE_HOST:PORT` của các Data Server tiếp theo trong replication pipeline; bỏ qua (`null`) ở stage 1.
 
 **ReadChunk** — request (JSON thường): `{ "requestId": "…", "chunkId": "c-01H…", "token": "…" }`.
 Response dạng chunk framing, header: `{ "requestId": "…", "chunkId": "c-01H…", "size": 4194304, "sha256": "9f86d0…" }` + raw bytes. Chunk không có → `NotFound`.
@@ -215,9 +215,9 @@ Tất cả cần session; permission ghi ở từng message. Response liệt kê
 | `ListGrants` | `item.share` trên `path`, hoặc `role.manage` nếu `path` rỗng | `path?`, `subjectId?` | `grants[]` |
 | `RevokeGrant` | như `CreateGrant` | `grantId` | rỗng |
 | `ListAudit` | `audit.view` | `from?`, `to?`, `userId?`, `limit` (mặc định 100, tối đa 1000) | `entries[]` |
-| `ClusterStatus` | `cluster.view` | – | `dataServers[]` |
+| `ClusterStatus` | `cluster.view` | – | `dataServers[]`, `metadataNodes[]?` |
 
-Response danh sách (mỗi cái kèm `requestId`): `ListUsers` → `{ "users": [<user>] }`, `ListGroups` → `{ "groups": [<group>] }`, `ListRoles` → `{ "roles": [<role>] }`, `ListGrants` → `{ "grants": [<grant>] }`, `ListAudit` → `{ "entries": [<entry>] }`, `ClusterStatus` → `{ "dataServers": [<dataServer>] }`. `UpdateRole` → `{ "role": <role> }` (cùng dạng `CreateRole`). `SetUserDisabled`, `ResetPassword`, `SetGroupMember`, `RevokeGrant` → `{ "requestId": "…" }`.
+Response danh sách (mỗi cái kèm `requestId`): `ListUsers` → `{ "users": [<user>] }`, `ListGroups` → `{ "groups": [<group>] }`, `ListRoles` → `{ "roles": [<role>] }`, `ListGrants` → `{ "grants": [<grant>] }`, `ListAudit` → `{ "entries": [<entry>] }`, `ClusterStatus` → `{ "dataServers": [<dataServer>], "metadataNodes": [<metadataNode>] }` (`metadataNodes` tuỳ chọn, bỏ qua ở stage 1). `UpdateRole` → `{ "role": <role> }` (cùng dạng `CreateRole`). `SetUserDisabled`, `ResetPassword`, `SetGroupMember`, `RevokeGrant` → `{ "requestId": "…" }`.
 
 Hình dạng đối tượng:
 
@@ -227,6 +227,7 @@ Hình dạng đối tượng:
 - `grant`: `{ "id", "roleId", "subjectType", "subjectId", "path", "itemId" }` — `itemId`/`path` là `null` với system grant
 - `entry` (audit): `{ "seq", "time", "userId", "action", "target", "allowed" }`
 - `dataServer`: `{ "nodeId", "address", "status": "Alive"|"Dead", "capacityBytes", "freeBytes", "chunkCount", "lastHeartbeat" }`
+- `metadataNode`: `{ "nodeId", "address", "role": "Leader"|"Follower"|"Candidate", "isLeader", "term" }`
 
 Ví dụ `CreateGrant`:
 ```json
@@ -236,6 +237,43 @@ Ví dụ `CreateGrant`:
 Response: `{ "requestId": "…", "grant": { "id": "gr-01H…", "roleId": "r-editor", "subjectType": "group", "subjectId": "g-01H…", "path": "/projects/dfs", "itemId": "i-01H…" } }`.
 
 Ví dụ `ListAudit` response entry: `{ "seq": 17, "time": "2026-11-20T09:15:02Z", "userId": "u-01H…", "action": "CreateUpload", "target": "/projects/x.txt", "allowed": false }`.
+
+## Messages (stage 2)
+
+Mọi ví dụ dưới đây rút gọn `requestId` bằng `"…"` — field vẫn bắt buộc. Các message Data Server ở stage 2 không mang `session`.
+
+### Replication và Repair (Data Server)
+
+**ForwardChunk** (`0x70`, Data Server → Data Server) — dùng chunk framing (header JSON + raw bytes):
+```json
+{ "requestId": "…", "chunkId": "c-01H…", "token": "…", "size": 4194304,
+  "targets": ["192.168.10.15:7001"] }
+```
+Field `targets` tuỳ chọn (bỏ qua / `null` ở hop cuối của pipeline). Data Server verify write token (`op = w`, khớp `chunkId`), ghi file tạm, tính SHA-256, rename. Số byte khác `size` → `BadRequest`. Nếu `targets` không rỗng thì chuyển tiếp bằng `ForwardChunk` tới hop tiếp theo với phần còn lại của `targets`.
+Response `ForwardChunkResponse` (`0xF0`):
+```json
+{ "requestId": "…", "chunkId": "c-01H…", "size": 4194304, "sha256": "9f86d0…" }
+```
+
+**CopyChunk** (`0x71`, Metadata → Data Server) — JSON thường:
+```json
+{ "requestId": "…", "chunkId": "c-01H…", "sourceAddress": "192.168.10.13:7001",
+  "expectedSha256": "9f86d0…" }
+```
+Data Server đích kéo chunk từ `sourceAddress`, verify SHA-256 khớp `expectedSha256` trước khi lưu hoàn tất.
+Response `CopyChunkResponse` (`0xF1`):
+```json
+{ "requestId": "…", "chunkId": "c-01H…", "size": 4194304, "sha256": "9f86d0…" }
+```
+
+### Raft redirect (`NotLeader`)
+
+Khi client hoặc Data Server gửi request tới Metadata node không phải leader, node trả về `Error` (`0xFF`) với `code: "NotLeader"` và `details` tuỳ chọn chứa địa chỉ leader hiện tại:
+```json
+{ "requestId": "…", "code": "NotLeader", "message": "Not leader",
+  "details": { "leader": "192.168.10.12:7000" } }
+```
+Khi leader hiện chưa xác định (ví dụ đang bầu cử), bỏ qua field `details` (`null`).
 
 ## Error
 

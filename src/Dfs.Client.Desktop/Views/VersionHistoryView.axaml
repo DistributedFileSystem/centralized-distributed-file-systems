@@ -49,13 +49,15 @@
                     CornerRadius="6"
                     Padding="12,8"
                     Margin="0,0,0,12"
-                    Background="{Binding StatusIsError, Converter={x:Null}}">
+                    BorderThickness="1"
+                    BorderBrush="{Binding StatusBorderBrush}"
+                    Background="{Binding StatusBackground}">
                 <Grid ColumnDefinitions="*,Auto">
                     <TextBlock Grid.Column="0"
                                Text="{Binding StatusMessage}"
                                FontSize="12"
                                FontWeight="SemiBold"
-                               Foreground="{Binding StatusIsError, Converter={x:Null}}" />
+                               Foreground="{Binding StatusForeground}" />
                     <Button Grid.Column="1"
                             Content="✕"
                             Command="{Binding DismissStatusCommand}"
@@ -88,13 +90,13 @@
                         <DataTemplate x:DataType="models:UiVersionItem">
                             <Grid ColumnDefinitions="120,90,90,110,140,*" Margin="4,2">
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <Border Background="{Binding IsCurrent, Converter={x:Null}}"
+                                    <Border Background="{Binding BadgeBackground}"
                                             CornerRadius="4"
                                             Padding="6,2">
                                         <TextBlock Text="{Binding VersionLabel}"
                                                    FontWeight="SemiBold"
                                                    FontSize="12"
-                                                   Foreground="{Binding IsCurrent, Converter={x:Null}}" />
+                                                   Foreground="{Binding BadgeForeground}" />
                                     </Border>
                                 </StackPanel>
 

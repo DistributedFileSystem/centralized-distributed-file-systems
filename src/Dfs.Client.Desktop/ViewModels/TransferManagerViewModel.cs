@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -40,6 +42,9 @@ public sealed class TransferManagerViewModel : ViewModelBase
                 OnPropertyChanged(nameof(IsAllFilter));
                 OnPropertyChanged(nameof(IsActiveFilter));
                 OnPropertyChanged(nameof(IsCompletedFilter));
+                OnPropertyChanged(nameof(AllFilterBackground));
+                OnPropertyChanged(nameof(ActiveFilterBackground));
+                OnPropertyChanged(nameof(CompletedFilterBackground));
             }
         }
     }
@@ -47,12 +52,15 @@ public sealed class TransferManagerViewModel : ViewModelBase
     public bool IsAllFilter => _filter == "all";
     public bool IsActiveFilter => _filter == "active";
     public bool IsCompletedFilter => _filter == "completed";
+    public string AllFilterBackground => IsAllFilter ? "#E0F2FE" : "#F1F5F9";
+    public string ActiveFilterBackground => IsActiveFilter ? "#E0F2FE" : "#F1F5F9";
+    public string CompletedFilterBackground => IsCompletedFilter ? "#E0F2FE" : "#F1F5F9";
 
     public string AllFilterHeader => $"Tất cả ({Transfers.Count})";
     public string ActiveFilterHeader => $"Đang truyền ({Transfers.Count(t => t.IsActive)})";
     public string CompletedFilterHeader => $"Hoàn tất ({Transfers.Count(t => t.IsCompleted)})";
     public string ActiveCountText => Transfers.Count(t => t.IsActive).ToString();
-    public string TotalSpeedText => Transfers.Any(t => t.IsActive) ? "12.4 MB/s" : "0 MB/s";
+    public string TotalSpeedText => ComputeTotalSpeedText();
 
     public IEnumerable<UiTransferItem> FilteredTransfers => _filter switch
     {
@@ -532,14 +540,25 @@ public sealed class TransferManagerViewModel : ViewModelBase
 
         if (_client is DfsClient concreteClient)
         {
+            var stopwatch = Stopwatch.StartNew();
+            var lastReportedPct = -1;
+
             var progress = new Progress<(long BytesTransferred, long TotalBytes)>(p =>
             {
                 if (p.TotalBytes <= 0) return;
 
                 var pct = (int)Math.Clamp((p.BytesTransferred * 100L) / p.TotalBytes, 0, 100);
+                if (pct == lastReportedPct) return;
+                lastReportedPct = pct;
+
+                var elapsedSeconds = Math.Max(0.05, stopwatch.Elapsed.TotalSeconds);
+                var mbPerSec = (p.BytesTransferred / (1024.0 * 1024.0)) / elapsedSeconds;
+
                 item.Progress = pct;
+                item.Speed = $"{mbPerSec:F1} MB/s";
                 item.Status = $"Đang tải xuống ({pct}%)...";
                 UpdateChunkProgress(item, pct);
+                OnPropertyChanged(nameof(TotalSpeedText));
             });
 
             await concreteClient.DownloadFileAsync(item.DestinationPath, destination, item.Version, progress, ct);
@@ -745,6 +764,20 @@ public sealed class TransferManagerViewModel : ViewModelBase
         OnPropertyChanged(nameof(CompletedFilterHeader));
         OnPropertyChanged(nameof(ActiveCountText));
         OnPropertyChanged(nameof(TotalSpeedText));
+    }
+
+    private string ComputeTotalSpeedText()
+    {
+        double totalMbPerSec = 0;
+        foreach (var item in Transfers.Where(t => t.IsActive))
+        {
+            var numericPart = item.Speed.Replace("MB/s", "", StringComparison.OrdinalIgnoreCase).Trim();
+            if (double.TryParse(numericPart, NumberStyles.Float, CultureInfo.InvariantCulture, out var val))
+            {
+                totalMbPerSec += val;
+            }
+        }
+        return totalMbPerSec > 0 ? $"{totalMbPerSec:F1} MB/s" : "0 MB/s";
     }
 
     private void ClearCompleted()

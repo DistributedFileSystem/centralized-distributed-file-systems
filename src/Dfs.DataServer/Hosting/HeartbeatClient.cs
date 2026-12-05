@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Text.Json;
 using Dfs.DataServer.Config;
 using Dfs.DataServer.Storage;
 using Dfs.Shared.Framing;
@@ -7,8 +8,9 @@ using Dfs.Shared.Messages;
 namespace Dfs.DataServer.Hosting;
 
 /// <summary>
-/// Background client running on the Data Server that connects to the Metadata Server,
-/// performs registration using the advertise address, and periodically emits heartbeats every 3 seconds.
+/// Background client running on the Data Server that connects to the active Metadata Server leader,
+/// performs registration using the advertise address, follows <see cref="ErrorCode.NotLeader"/> redirects,
+/// and periodically emits heartbeats.
 /// </summary>
 public sealed class HeartbeatClient : IAsyncDisposable
 {
@@ -16,8 +18,10 @@ public sealed class HeartbeatClient : IAsyncDisposable
     private readonly IChunkStorage _storage;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _reconnectDelay;
+    private readonly TimeSpan _requestTimeout;
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
+    private string? _preferredEndpoint;
 
     /// <summary>True if the Data Server is currently connected and registered with Metadata Server.</summary>
     public bool IsRegistered { get; private set; }
@@ -32,12 +36,14 @@ public sealed class HeartbeatClient : IAsyncDisposable
         DataServerConfig config,
         IChunkStorage storage,
         TimeProvider? timeProvider = null,
-        TimeSpan? reconnectDelay = null)
+        TimeSpan? reconnectDelay = null,
+        TimeSpan? requestTimeout = null)
     {
         _config = config;
         _storage = storage;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _reconnectDelay = reconnectDelay ?? TimeSpan.FromSeconds(1);
+        _requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(5);
     }
 
     /// <summary>
@@ -84,23 +90,49 @@ public sealed class HeartbeatClient : IAsyncDisposable
 
     private async Task RunLoopAsync(CancellationToken cancellationToken)
     {
+        var maxRedirects = Math.Max(3, _config.MetadataEndpoints.Count * 2);
+
         while (!cancellationToken.IsCancellationRequested)
         {
-            foreach (var endpoint in _config.MetadataEndpoints)
+            foreach (var candidate in GetCandidateEndpoints())
             {
                 if (cancellationToken.IsCancellationRequested) break;
 
-                try
+                string? nextEndpoint = candidate;
+                var redirects = 0;
+
+                while (nextEndpoint is not null && !cancellationToken.IsCancellationRequested)
                 {
-                    await RunSessionAsync(endpoint, cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception)
-                {
-                    // Failover to next metadata endpoint
+                    try
+                    {
+                        await RunSessionAsync(nextEndpoint, cancellationToken).ConfigureAwait(false);
+                        nextEndpoint = null;
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+                    catch (DfsException ex) when (ex.Code == ErrorCode.NotLeader)
+                    {
+                        ResetConnectionState(nextEndpoint);
+                        var leader = ExtractLeaderEndpoint(ex);
+                        if (leader is not null &&
+                            !string.Equals(leader, nextEndpoint, StringComparison.OrdinalIgnoreCase) &&
+                            redirects < maxRedirects)
+                        {
+                            redirects++;
+                            _preferredEndpoint = leader;
+                            nextEndpoint = leader;
+                            continue;
+                        }
+
+                        nextEndpoint = null;
+                    }
+                    catch (Exception)
+                    {
+                        ResetConnectionState(nextEndpoint);
+                        nextEndpoint = null;
+                    }
                 }
             }
 
@@ -121,12 +153,43 @@ public sealed class HeartbeatClient : IAsyncDisposable
         }
     }
 
+    private IReadOnlyList<string> GetCandidateEndpoints()
+    {
+        var candidates = new List<string>(_config.MetadataEndpoints.Count + 1);
+        if (!string.IsNullOrWhiteSpace(_preferredEndpoint))
+        {
+            candidates.Add(_preferredEndpoint);
+        }
+
+        foreach (var endpoint in _config.MetadataEndpoints)
+        {
+            if (!candidates.Contains(endpoint, StringComparer.OrdinalIgnoreCase))
+            {
+                candidates.Add(endpoint);
+            }
+        }
+
+        return candidates;
+    }
+
+    private void ResetConnectionState(string? failedEndpoint)
+    {
+        IsRegistered = false;
+        CurrentEndpoint = null;
+        if (failedEndpoint is not null &&
+            string.Equals(_preferredEndpoint, failedEndpoint, StringComparison.OrdinalIgnoreCase))
+        {
+            _preferredEndpoint = null;
+        }
+    }
+
     private async Task RunSessionAsync(string endpoint, CancellationToken cancellationToken)
     {
         var (host, port) = ParseEndpoint(endpoint);
 
         using var client = new TcpClient();
-        await client.ConnectAsync(host, port, cancellationToken).ConfigureAwait(false);
+        using var connectCts = CreateTimeoutCts(cancellationToken);
+        await client.ConnectAsync(host, port, connectCts.Token).ConfigureAwait(false);
         await using var stream = client.GetStream();
 
         // 1. Hello handshake
@@ -135,29 +198,17 @@ public sealed class HeartbeatClient : IAsyncDisposable
             ProtocolConstants.CurrentProtocolVersion,
             NodeType.Data);
 
-        var helloResponse = await HandshakeHandler.ClientHandshakeAsync(stream, hello, cancellationToken).ConfigureAwait(false);
+        var helloResponse = await HandshakeHandler.ClientHandshakeAsync(stream, hello, connectCts.Token).ConfigureAwait(false);
         if (helloResponse.ProtocolVersion != ProtocolConstants.CurrentProtocolVersion)
         {
             throw new DfsException(ErrorCode.VersionMismatch, "Protocol version mismatch during data handshake.");
         }
 
-        CurrentEndpoint = endpoint;
-
         // 2. Register
-        var capacity = await _storage.GetCapacityBytesAsync(cancellationToken).ConfigureAwait(false);
-        var free = await _storage.GetFreeBytesAsync(cancellationToken).ConfigureAwait(false);
+        var registerResponse = await RegisterAsync(stream, connectCts.Token).ConfigureAwait(false);
 
-        var register = new Register(
-            Guid.NewGuid().ToString("D"),
-            _config.NodeId,
-            _config.AdvertiseAddress,
-            capacity,
-            free);
-
-        await FrameCodec.WriteMessageAsync(stream, MessageType.Register, register, cancellationToken).ConfigureAwait(false);
-        var registerResponse = await FrameCodec.ReadMessageAsync<RegisterResponse>(stream, MessageType.RegisterResponse, cancellationToken).ConfigureAwait(false)
-            ?? throw new DfsException(ErrorCode.Internal, "Connection closed while awaiting RegisterResponse.");
-
+        _preferredEndpoint = endpoint;
+        CurrentEndpoint = endpoint;
         IsRegistered = true;
 
         var intervalSeconds = registerResponse.HeartbeatIntervalSeconds > 0
@@ -179,10 +230,11 @@ public sealed class HeartbeatClient : IAsyncDisposable
                 currentFree,
                 chunkCount);
 
+            using var hbCts = CreateTimeoutCts(cancellationToken);
             try
             {
-                await FrameCodec.WriteMessageAsync(stream, MessageType.Heartbeat, heartbeat, cancellationToken).ConfigureAwait(false);
-                var heartbeatResponse = await FrameCodec.ReadMessageAsync<HeartbeatResponse>(stream, MessageType.HeartbeatResponse, cancellationToken).ConfigureAwait(false);
+                await FrameCodec.WriteMessageAsync(stream, MessageType.Heartbeat, heartbeat, hbCts.Token).ConfigureAwait(false);
+                var heartbeatResponse = await FrameCodec.ReadMessageAsync<HeartbeatResponse>(stream, MessageType.HeartbeatResponse, hbCts.Token).ConfigureAwait(false);
                 if (heartbeatResponse is null)
                 {
                     throw new DfsException(ErrorCode.Unavailable, "Connection closed while awaiting HeartbeatResponse.");
@@ -190,19 +242,64 @@ public sealed class HeartbeatClient : IAsyncDisposable
             }
             catch (DfsException ex) when (ex.Code == ErrorCode.NotFound)
             {
-                // Metadata Server forgot our registration (e.g. Restarted); re-register
+                // Metadata Server forgot our registration (e.g. restarted); re-register
                 IsRegistered = false;
-                register = new Register(
-                    Guid.NewGuid().ToString("D"),
-                    _config.NodeId,
-                    _config.AdvertiseAddress,
-                    await _storage.GetCapacityBytesAsync(cancellationToken).ConfigureAwait(false),
-                    await _storage.GetFreeBytesAsync(cancellationToken).ConfigureAwait(false));
-
-                await FrameCodec.WriteMessageAsync(stream, MessageType.Register, register, cancellationToken).ConfigureAwait(false);
-                await FrameCodec.ReadMessageAsync<RegisterResponse>(stream, MessageType.RegisterResponse, cancellationToken).ConfigureAwait(false);
+                await RegisterAsync(stream, hbCts.Token).ConfigureAwait(false);
                 IsRegistered = true;
             }
+        }
+    }
+
+    private async Task<RegisterResponse> RegisterAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        var capacity = await _storage.GetCapacityBytesAsync(cancellationToken).ConfigureAwait(false);
+        var free = await _storage.GetFreeBytesAsync(cancellationToken).ConfigureAwait(false);
+
+        var register = new Register(
+            Guid.NewGuid().ToString("D"),
+            _config.NodeId,
+            _config.AdvertiseAddress,
+            capacity,
+            free);
+
+        await FrameCodec.WriteMessageAsync(stream, MessageType.Register, register, cancellationToken).ConfigureAwait(false);
+        return await FrameCodec.ReadMessageAsync<RegisterResponse>(stream, MessageType.RegisterResponse, cancellationToken).ConfigureAwait(false)
+            ?? throw new DfsException(ErrorCode.Internal, "Connection closed while awaiting RegisterResponse.");
+    }
+
+    private CancellationTokenSource CreateTimeoutCts(CancellationToken cancellationToken)
+    {
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (_requestTimeout > TimeSpan.Zero && _requestTimeout != Timeout.InfiniteTimeSpan)
+        {
+            cts.CancelAfter(_requestTimeout);
+        }
+        return cts;
+    }
+
+    private static string? ExtractLeaderEndpoint(DfsException ex)
+    {
+        if (ex.Details is null ||
+            !ex.Details.TryGetValue("leader", out var leaderElem) ||
+            leaderElem.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var leader = leaderElem.GetString();
+        if (string.IsNullOrWhiteSpace(leader))
+        {
+            return null;
+        }
+
+        try
+        {
+            _ = ParseEndpoint(leader);
+            return leader;
+        }
+        catch (ArgumentException)
+        {
+            return null;
         }
     }
 

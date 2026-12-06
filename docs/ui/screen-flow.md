@@ -118,3 +118,20 @@ stateDiagram-v2
 - [05. Hộp thoại Xử lý xung đột phiên bản](05-conflict-dialog.md)
 - [06. Bảng điều khiển quản trị](06-admin-panel.md)
 - [07. Màn hình Giám sát cụm lưu trữ](07-cluster-status.md)
+
+### Stage 2 (Cập nhật theo S1-09)
+- [08. Màn hình Cụm Raft & Trạng thái Metadata Nodes (S1-11)](08-cluster-raft.md)
+- [09. Màn hình Trạng thái Nhân bản Theo Tệp (S2-08)](09-replication-status.md)
+- [10. Màn hình Tiến độ Tự phục hồi Dữ liệu (S3-08)](10-repair-progress.md)
+- [11. Màn hình Quản lý Vai trò & Quyền hạn – Role Editor (S1-10)](11-role-editor.md)
+- [12. Màn hình Nhật ký Kiểm toán – Audit Log Viewer (S2-06)](12-audit-log-viewer.md)
+
+---
+
+## 4. Luồng mở rộng Stage 2 (Raft HA, Replication & Governance)
+
+- **Admin Shell (`role.manage`, `audit.view`, `cluster.view`):**
+  - Bổ sung tab **Vai trò (Roles)** ([11-role-editor.md](11-role-editor.md)) và tab **Nhật ký Audit** ([12-audit-log-viewer.md](12-audit-log-viewer.md)) bên cạnh Users, Groups, Grants.
+  - Màn hình **Cụm lưu trữ** nâng cấp thành [08-cluster-raft.md](08-cluster-raft.md) hiển thị 3 Metadata Nodes (Leader/Follower/Term) + 5 Data Servers, và liên kết sang màn hình **Tiến độ phục hồi** ([10-repair-progress.md](10-repair-progress.md)).
+- **File Browser (`item.list`):**
+  - Menu chuột phải trên tệp tin bổ sung mục **"🧬 Trạng thái bản sao..."** mở hộp thoại [09-replication-status.md](09-replication-status.md) để kiểm tra 3 bản sao của từng chunk 4 MB.

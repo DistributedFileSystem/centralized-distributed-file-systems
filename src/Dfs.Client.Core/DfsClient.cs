@@ -181,7 +181,10 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         }
     }
 
-    private async Task ConnectInternalAsync(CancellationToken cancellationToken, IEnumerable<string>? candidates = null)
+    private async Task ConnectInternalAsync(
+        CancellationToken cancellationToken,
+        IEnumerable<string>? candidates = null,
+        ISet<string>? failedEndpoints = null)
     {
         if (IsConnected)
         {
@@ -198,11 +201,16 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         foreach (var endpoint in endpoints)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var endpointKey = endpoint?.Trim() ?? string.Empty;
+            if (failedEndpoints?.Contains(endpointKey) == true)
+            {
+                continue;
+            }
 
             TcpClient? tcpClient = null;
             try
             {
-                var (host, port) = ParseEndpoint(endpoint);
+                var (host, port) = ParseEndpoint(endpointKey);
 
                 tcpClient = new TcpClient();
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -238,7 +246,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
 
                 _tcpClient = tcpClient;
                 _stream = stream;
-                _connectedEndpoint = endpoint;
+                _connectedEndpoint = endpointKey;
                 _connectedNodeId = response.NodeId;
                 return;
             }
@@ -250,18 +258,21 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             catch (DfsException ex) when (ex.Code == ErrorCode.VersionMismatch)
             {
                 tcpClient?.Dispose();
+                failedEndpoints?.Add(endpointKey);
                 versionMismatchError ??= ex;
                 errors.Add(ex);
             }
             catch (DfsException ex) when (ex.Code == ErrorCode.BadRequest)
             {
                 tcpClient?.Dispose();
+                failedEndpoints?.Add(endpointKey);
                 badRequestError ??= ex;
                 errors.Add(ex);
             }
             catch (Exception ex)
             {
                 tcpClient?.Dispose();
+                failedEndpoints?.Add(endpointKey);
                 errors.Add(new InvalidOperationException($"Endpoint '{endpoint}' failed: {ex.Message}", ex));
             }
         }
@@ -305,18 +316,14 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     public async Task LogoutAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-        if (Session is null)
-        {
-            return;
-        }
-
         var requestId = Guid.NewGuid().ToString("D");
         try
         {
             await SendAndReceiveAsync<Logout, LogoutResponse>(
                 requestId, MessageType.Logout, MessageType.LogoutResponse,
                 session => new Logout(requestId, session!),
-                requiresSession: false, cancellationToken).ConfigureAwait(false);
+                requiresSession: false, cancellationToken,
+                responseWhenSessionMissing: new LogoutResponse(requestId)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -867,7 +874,8 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         MessageType expectedResponseType,
         Func<string?, TReq> requestFactory,
         bool requiresSession,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TRes? responseWhenSessionMissing = null)
         where TReq : class
         where TRes : class
     {
@@ -886,7 +894,13 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             string? session;
             lock (_sessionLock)
             {
+                CheckSessionExpiryLocked();
                 session = _session;
+            }
+
+            if (session is null && responseWhenSessionMissing is not null)
+            {
+                return responseWhenSessionMissing;
             }
 
             var request = requestFactory(session);
@@ -954,7 +968,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                         error.Details.TryGetValue("leader", out var leaderValue) &&
                         leaderValue.ValueKind == JsonValueKind.String)
                     {
-                        var leader = leaderValue.GetString();
+                        var leader = leaderValue.GetString()?.Trim();
                         if (!string.IsNullOrWhiteSpace(leader) && !rejectedEndpoints.Contains(leader))
                         {
                             try
@@ -969,16 +983,16 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                         }
                     }
 
-                    candidates.AddRange(_endpoints.Where(endpoint =>
-                        !rejectedEndpoints.Contains(endpoint) &&
-                        !candidates.Contains(endpoint, StringComparer.OrdinalIgnoreCase)));
+                    candidates.AddRange(_endpoints.Select(endpoint => endpoint?.Trim() ?? string.Empty)
+                        .Where(endpoint => !rejectedEndpoints.Contains(endpoint) &&
+                            !candidates.Contains(endpoint, StringComparer.OrdinalIgnoreCase)));
                     DisconnectInternal();
                     if (candidates.Count == 0)
                     {
                         throw new DfsException(error.Code, error.Message, error.Details);
                     }
 
-                    await ConnectInternalAsync(token, candidates).ConfigureAwait(false);
+                    await ConnectInternalAsync(token, candidates, rejectedEndpoints).ConfigureAwait(false);
                     continue;
                 }
 

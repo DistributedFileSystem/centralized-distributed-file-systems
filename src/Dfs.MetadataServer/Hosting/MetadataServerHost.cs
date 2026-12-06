@@ -624,7 +624,9 @@ public sealed class MetadataServerHost : IAsyncDisposable
             PublicRaftEndPoint: publicRaftEndPoint,
             ClientAddress: clientAddress,
             Peers: peers,
-            WalDirectory: config.RaftWalDir);
+            WalDirectory: config.RaftWalDir,
+            SnapshotDirectory: config.SnapshotDir,
+            SnapshotIntervalOps: config.SnapshotIntervalOps);
     }
 
     private static RaftPeerConfig ParseRaftPeer(string entry)

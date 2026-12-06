@@ -36,7 +36,10 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
 
         Directory.CreateDirectory(_options.WalDirectory);
 
-        _stateMachine = new RaftMetadataStateMachine(_state);
+        var snapshotDirectory = string.IsNullOrWhiteSpace(_options.SnapshotDirectory)
+            ? Path.Combine(_options.WalDirectory, "snapshots")
+            : _options.SnapshotDirectory;
+        _stateMachine = new RaftMetadataStateMachine(_state, snapshotDirectory, _options.SnapshotIntervalOps);
 #pragma warning disable CS0618 // Explicitly set for ADR-0005 durability parity
         _wal = new WriteAheadLog(
             new WriteAheadLog.Options
@@ -114,6 +117,9 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
 
     /// <summary>Returns the current Raft term.</summary>
     public long CurrentTerm => _cluster.Term;
+
+    /// <summary>Returns the Raft log index of the latest persisted SQLite snapshot, or 0 if none exists.</summary>
+    public long LastSnapshotIndex => _stateMachine.LastSnapshotIndex;
 
     /// <summary>Returns the current view of all configured Metadata Server Raft peers.</summary>
     public IReadOnlyList<MetadataNodeInfo> GetMetadataNodes()

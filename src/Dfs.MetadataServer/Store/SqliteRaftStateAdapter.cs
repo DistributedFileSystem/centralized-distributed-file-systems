@@ -12,11 +12,18 @@ namespace Dfs.MetadataServer.Store;
 public sealed class SqliteRaftStateAdapter : IMetadataStateApplier
 {
     private readonly object _gate = new();
-    private readonly SqliteMetadataState _state;
+    private readonly string _sqlitePath;
+    private SqliteMetadataState _state;
     private bool _disposed;
 
     public SqliteRaftStateAdapter(string sqlitePath)
     {
+        if (string.IsNullOrWhiteSpace(sqlitePath))
+        {
+            throw new ArgumentException("SQLite path must be non-empty.", nameof(sqlitePath));
+        }
+
+        _sqlitePath = sqlitePath;
         _state = new SqliteMetadataState(sqlitePath);
     }
 
@@ -53,6 +60,53 @@ public sealed class SqliteRaftStateAdapter : IMetadataStateApplier
         lock (_gate)
         {
             _state.AdvanceAppliedSeq(seq);
+        }
+    }
+
+    /// <inheritdoc />
+    public void BackupTo(string destinationPath)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _state.BackupTo(destinationPath);
+        }
+    }
+
+    /// <inheritdoc />
+    public void RestoreFromSnapshot(string snapshotPath)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            if (string.IsNullOrWhiteSpace(snapshotPath) || SnapshotManager.TryReadSqliteSeq(snapshotPath) is null)
+            {
+                throw new InvalidDataException("Snapshot file is corrupt or not a valid SQLite metadata database.");
+            }
+
+            var restored = false;
+            _state.Dispose();
+            try
+            {
+                SnapshotManager.RestoreSnapshot(snapshotPath, _sqlitePath);
+                _state = new SqliteMetadataState(_sqlitePath);
+                restored = true;
+            }
+            finally
+            {
+                if (!restored)
+                {
+                    try
+                    {
+                        _state = new SqliteMetadataState(_sqlitePath);
+                    }
+                    catch
+                    {
+                        // Preserve original exception if reopening fails.
+                    }
+                }
+            }
         }
     }
 

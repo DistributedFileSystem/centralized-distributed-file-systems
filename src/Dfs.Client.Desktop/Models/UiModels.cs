@@ -613,3 +613,54 @@ public sealed class UiDataServerItem
         return $"{(int)elapsed.TotalDays}d trước";
     }
 }
+
+public sealed class UiMetadataNodeItem
+{
+    public MetadataNodeInfo Raw { get; }
+
+    public string NodeId => Raw.NodeId;
+    public string Address => Raw.Address;
+    public MetadataNodeRole Role => Raw.Role;
+    public bool IsLeader => Raw.IsLeader || Raw.Role == MetadataNodeRole.Leader;
+    public bool IsCandidate => !IsLeader && Raw.Role == MetadataNodeRole.Candidate;
+    public long Term => Raw.Term;
+
+    public string RoleText => IsLeader
+        ? "★ LEADER"
+        : IsCandidate
+            ? "CANDIDATE"
+            : "FOLLOWER";
+
+    public string TermText => $"Term {Term}";
+
+    public string RoleBadgeBackground => IsLeader
+        ? "#FEF3C7"
+        : IsCandidate
+            ? "#FFEDD5"
+            : "#F1F5F9";
+
+    public string RoleBadgeForeground => IsLeader
+        ? "#92400E"
+        : IsCandidate
+            ? "#C2410C"
+            : "#475569";
+
+    public string CardBackground => IsLeader
+        ? "#F0F9FF"
+        : IsCandidate
+            ? "#FFF7ED"
+            : "#F8FAFC";
+
+    public string CardBorderBrush => IsLeader
+        ? "#0284C7"
+        : IsCandidate
+            ? "#FDBA74"
+            : "#E2E8F0";
+
+    public string CardBorderThickness => IsLeader ? "2" : "1";
+
+    public UiMetadataNodeItem(MetadataNodeInfo raw)
+    {
+        Raw = raw ?? throw new ArgumentNullException(nameof(raw));
+    }
+}

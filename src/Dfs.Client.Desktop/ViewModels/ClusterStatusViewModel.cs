@@ -30,7 +30,11 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
     private bool _isLoading;
     private bool _isAutoRefreshEnabled = true;
     private string _errorMessage = "";
+    private string _leaderChangeMessage = "";
     private string _lastUpdatedText = "Chưa cập nhật";
+    private bool _hasObservedMetadataSnapshot;
+    private string? _lastKnownLeaderId;
+    private long _lastKnownTerm;
 
     private int _totalServersCount;
     private int _aliveServersCount;
@@ -42,6 +46,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
     private int _totalChunksCount;
 
     public ObservableCollection<UiDataServerItem> DataServers { get; } = [];
+    public ObservableCollection<UiMetadataNodeItem> MetadataNodes { get; } = [];
 
     public bool IsLoading
     {
@@ -91,6 +96,46 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
     }
 
     public bool HasError => !string.IsNullOrEmpty(_errorMessage);
+
+    public string LeaderChangeMessage
+    {
+        get => _leaderChangeMessage;
+        private set
+        {
+            if (SetProperty(ref _leaderChangeMessage, value))
+            {
+                OnPropertyChanged(nameof(HasLeaderChange));
+            }
+        }
+    }
+
+    public bool HasLeaderChange => !string.IsNullOrEmpty(_leaderChangeMessage);
+
+    public bool HasMetadataNodes => MetadataNodes.Count > 0;
+
+    public string MetadataClusterSummaryText
+    {
+        get
+        {
+            if (MetadataNodes.Count == 0)
+            {
+                return "1 Metadata Server";
+            }
+
+            var leader = MetadataNodes.FirstOrDefault(n => n.IsLeader);
+            return leader is not null
+                ? $"{MetadataNodes.Count} Nodes · Leader: {leader.NodeId} (Term {leader.Term})"
+                : $"{MetadataNodes.Count} Nodes · Chưa có Leader";
+        }
+    }
+
+    public string MetadataSectionSubtitle => MetadataNodes.Count > 0
+        ? $"Cụm Raft {MetadataNodes.Count} Metadata Nodes (Quorum {(MetadataNodes.Count / 2) + 1}/{MetadataNodes.Count})"
+        : "Chế độ Stage 1 (1 Metadata Server)";
+
+    // Backend MetadataNodeInfo currently reports configured peers without per-node liveness/health state,
+    // so quorum-loss warning stays false until per-node reachability is provided.
+    public bool HasQuorumWarning => false;
 
     public bool HasNoServers => !IsLoading && !HasError && DataServers.Count == 0;
 
@@ -211,6 +256,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
 
     public ICommand RefreshCommand { get; }
     public ICommand DismissErrorCommand { get; }
+    public ICommand DismissLeaderChangeCommand { get; }
 
     public ClusterStatusViewModel(IDfsClient client)
     {
@@ -236,6 +282,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
             }
         });
         DismissErrorCommand = new RelayCommand(() => ErrorMessage = "");
+        DismissLeaderChangeCommand = new RelayCommand(() => LeaderChangeMessage = "");
     }
 
     public async Task ActivateAsync()
@@ -301,11 +348,15 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
                 }
             });
 
-            var servers = await _client.ClusterStatusAsync(effectiveToken);
+            var details = await _client.ClusterStatusDetailsAsync(effectiveToken);
             var now = DateTime.UtcNow;
-            var items = servers
+            var items = (details.DataServers ?? [])
                 .OrderBy(s => s.NodeId, StringComparer.OrdinalIgnoreCase)
                 .Select(s => new UiDataServerItem(s, now))
+                .ToList();
+            var metadataItems = (details.MetadataNodes ?? [])
+                .OrderBy(n => n.NodeId, StringComparer.OrdinalIgnoreCase)
+                .Select(n => new UiMetadataNodeItem(n))
                 .ToList();
 
             if (IsStaleOrCancelled(sessionGeneration, effectiveToken)) return;
@@ -314,7 +365,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
             {
                 if (!IsStaleOrCancelled(sessionGeneration, effectiveToken))
                 {
-                    ApplySnapshot(items);
+                    ApplySnapshot(items, metadataItems);
                 }
             });
         }
@@ -375,13 +426,24 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
            || effectiveToken.IsCancellationRequested
            || sessionGeneration != Volatile.Read(ref _sessionGeneration);
 
-    private void ApplySnapshot(IReadOnlyList<UiDataServerItem> items)
+    private void ApplySnapshot(IReadOnlyList<UiDataServerItem> items, IReadOnlyList<UiMetadataNodeItem> metadataItems)
     {
         DataServers.Clear();
         foreach (var item in items)
         {
             DataServers.Add(item);
         }
+
+        MetadataNodes.Clear();
+        foreach (var node in metadataItems)
+        {
+            MetadataNodes.Add(node);
+        }
+
+        UpdateLeaderTracking(metadataItems);
+        OnPropertyChanged(nameof(HasMetadataNodes));
+        OnPropertyChanged(nameof(MetadataClusterSummaryText));
+        OnPropertyChanged(nameof(MetadataSectionSubtitle));
 
         TotalServersCount = items.Count;
         AliveServersCount = items.Count(i => i.IsAlive);
@@ -404,6 +466,46 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
         LastUpdatedText = $"Cập nhật lúc {DateTime.Now:HH:mm:ss}";
 
         OnPropertyChanged(nameof(HasNoServers));
+    }
+
+    private void UpdateLeaderTracking(IReadOnlyList<UiMetadataNodeItem> metadataItems)
+    {
+        if (metadataItems.Count == 0)
+        {
+            return;
+        }
+
+        var currentLeader = metadataItems.FirstOrDefault(n => n.IsLeader);
+        var currentLeaderId = currentLeader?.NodeId;
+        var currentTerm = currentLeader?.Term ?? metadataItems.Max(n => n.Term);
+
+        if (!_hasObservedMetadataSnapshot)
+        {
+            _hasObservedMetadataSnapshot = true;
+            _lastKnownLeaderId = currentLeaderId;
+            _lastKnownTerm = currentTerm;
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(currentLeaderId))
+        {
+            if (!string.IsNullOrWhiteSpace(_lastKnownLeaderId) &&
+                !string.Equals(_lastKnownLeaderId, currentLeaderId, StringComparison.OrdinalIgnoreCase))
+            {
+                LeaderChangeMessage = $"Đã chuyển Leader từ {_lastKnownLeaderId} sang {currentLeaderId} (Term {currentTerm}).";
+            }
+            else if (string.IsNullOrWhiteSpace(_lastKnownLeaderId))
+            {
+                LeaderChangeMessage = $"Đã bầu Leader mới: {currentLeaderId} (Term {currentTerm}).";
+            }
+
+            _lastKnownLeaderId = currentLeaderId;
+            _lastKnownTerm = currentTerm;
+        }
+        else if (currentTerm > _lastKnownTerm)
+        {
+            _lastKnownTerm = currentTerm;
+        }
     }
 
     private SessionScope ResetSessionScope()

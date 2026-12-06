@@ -450,17 +450,23 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     /// <inheritdoc />
     public async Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken cancellationToken = default)
     {
+        var res = await ClusterStatusDetailsAsync(cancellationToken).ConfigureAwait(false);
+        return res.DataServers;
+    }
+
+    /// <inheritdoc />
+    public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken cancellationToken = default)
+    {
         ThrowIfDisposed();
 
         var reqId = Guid.NewGuid().ToString("D");
-        var res = await SendAndReceiveAsync<ClusterStatus, ClusterStatusResponse>(
+        return SendAndReceiveAsync<ClusterStatus, ClusterStatusResponse>(
             reqId,
             MessageType.ClusterStatus,
             MessageType.ClusterStatusResponse,
             session => new ClusterStatus(reqId, session!),
             requiresSession: true,
-            cancellationToken).ConfigureAwait(false);
-        return res.DataServers;
+            cancellationToken);
     }
 
     /// <inheritdoc />

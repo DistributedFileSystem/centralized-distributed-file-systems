@@ -213,6 +213,40 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task UploadFileAsync_WhenDataServerClosesWithoutWriteResponse_ReturnsUnavailable()
+    {
+        await InitializeClusterAsync();
+        Assert.NotNull(_client);
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var fakeDataServer = Task.Run(async () =>
+            {
+                using var accepted = await listener.AcceptTcpClientAsync(timeout.Token);
+                await using var stream = accepted.GetStream();
+                await HandshakeHandler.ServerHandshakeAsync(stream, "fake-data-server", NodeType.Data, timeout.Token);
+                var write = await FrameCodec.ReadRawFrameAsync(stream, timeout.Token);
+                Assert.Equal(MessageType.WriteChunk, write?.Type);
+            });
+
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            await _store.SubmitAsync(new RegisterDataServer("ds-eof", $"127.0.0.1:{port}",
+                100L * 1024 * 1024 * 1024, 100L * 1024 * 1024 * 1024, DateTime.UtcNow));
+
+            using var source = new MemoryStream("content"u8.ToArray());
+            var ex = await Assert.ThrowsAsync<DfsException>(() => _client.UploadFileAsync("/eof.txt", source, 0));
+            Assert.Equal(ErrorCode.Unavailable, ex.Code);
+            await fakeDataServer;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
     public async Task StaleBaseVersion_ThrowsConflict_AndNewVersionSucceeds()
     {
         await InitializeClusterAsync();

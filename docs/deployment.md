@@ -54,7 +54,7 @@ docker compose -f deploy/docker-compose.ha.yml --env-file deploy/env/local.examp
 
 - Ba Metadata node chia sẻ mạng bridge `dfs-net`, sử dụng `RAFT_PORT=7100` và `RAFT_PEERS` để bầu chọn leader và replicate log; cổng client được publish ra máy host lần lượt là `127.0.0.1:7000`, `127.0.0.1:7010`, `127.0.0.1:7020`.
 - Mỗi Metadata node (`metadata-1-data`..`metadata-3-data`) và Data Server (`data-1-data`..`data-5-data`) gắn Docker volume riêng cho `/data`.
-- Khi thử upload có replication trên Docker Compose HA, đặt `DATA_ADVERTISE_HOST` thành IP của máy host và `BIND_HOST=0.0.0.0` trong file env. Cùng một địa chỉ phải truy cập được từ client native và từ các container Data Server; `127.0.0.1` bên trong container chỉ trỏ về chính container đó.
+- File `deploy/env/local.example.env` để `REPLICATION_FACTOR=1` khi dùng địa chỉ loopback. Để bật ba bản sao, sao chép file env rồi đặt `REPLICATION_FACTOR=3`, `DATA_ADVERTISE_HOST` thành IP LAN của máy host và `BIND_HOST=0.0.0.0`. Cùng một địa chỉ phải truy cập được từ client native và từ các container Data Server; `127.0.0.1` bên trong container chỉ trỏ về chính container đó.
 - Để chạy kiểm thử Raft failover tự động (giống job `raft-failover-tests` trên CI):
 
 ```bash

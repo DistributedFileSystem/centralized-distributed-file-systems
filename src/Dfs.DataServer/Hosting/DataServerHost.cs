@@ -266,6 +266,12 @@ public sealed class DataServerHost : IAsyncDisposable
 
                     _tokenVerifier.Verify(token, chunkId, "w");
 
+                    if (targets is not null)
+                    {
+                        foreach (var target in targets)
+                            _ = ParseReplicationTarget(target);
+                    }
+
                     var result = await _storage.WriteChunkAsync(chunkId, chunkBytes, cancellationToken).ConfigureAwait(false);
                     if (targets is { Count: > 0 })
                         await ForwardChunkAsync(requestId, chunkId, token, chunkBytes, targets, result.Sha256, cancellationToken).ConfigureAwait(false);
@@ -341,14 +347,7 @@ public sealed class DataServerHost : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         var target = targets[0];
-        var separator = target?.LastIndexOf(':') ?? -1;
-        if (separator <= 0 || separator == target!.Length - 1 ||
-            !int.TryParse(target[(separator + 1)..], out var port) || port is < 1 or > 65535)
-            throw new DfsException(ErrorCode.BadRequest, $"Invalid replication target '{target}'.");
-
-        var host = target[..separator].TrimStart('[').TrimEnd(']');
-        if (string.IsNullOrWhiteSpace(host) || host.Any(char.IsWhiteSpace))
-            throw new DfsException(ErrorCode.BadRequest, $"Invalid replication target '{target}'.");
+        var (host, port) = ParseReplicationTarget(target);
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(20));
@@ -366,14 +365,35 @@ public sealed class DataServerHost : IAsyncDisposable
             var header = new ForwardChunk(requestId, chunkId, token, chunkBytes.Length, remaining);
             await FrameCodec.WriteChunkFrameAsync(stream, MessageType.ForwardChunk, header, chunkBytes, timeoutCts.Token).ConfigureAwait(false);
             var response = await FrameCodec.ReadMessageAsync<ForwardChunkResponse>(stream, MessageType.ForwardChunkResponse, timeoutCts.Token).ConfigureAwait(false);
-            if (response is null || response.RequestId != requestId || response.ChunkId != chunkId ||
-                response.Size != chunkBytes.Length || !string.Equals(response.Sha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
-                throw new DfsException(ErrorCode.Internal, $"Replication target '{target}' returned a mismatched response.");
+            if (response is null)
+                throw new DfsException(ErrorCode.Unavailable, $"Replication target '{target}' closed the connection without a response.");
+            if (response.RequestId != requestId)
+                throw new DfsException(ErrorCode.Internal, $"Replication target '{target}' returned a mismatched requestId.");
+            if (response.ChunkId != chunkId)
+                throw new DfsException(ErrorCode.Internal, $"Replication target '{target}' returned a mismatched chunkId.");
+            if (response.Size != chunkBytes.Length)
+                throw new DfsException(ErrorCode.Internal, $"Replication target '{target}' returned a mismatched size.");
+            if (!string.Equals(response.Sha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                throw new DfsException(ErrorCode.Internal, $"Replication target '{target}' returned a mismatched sha256.");
         }
         catch (Exception ex) when ((ex is SocketException or IOException or OperationCanceledException) && !cancellationToken.IsCancellationRequested)
         {
             throw new DfsException(ErrorCode.Unavailable, $"Replication target '{target}' is unavailable: {ex.Message}");
         }
+    }
+
+    private static (string Host, int Port) ParseReplicationTarget(string? target)
+    {
+        var separator = target?.LastIndexOf(':') ?? -1;
+        if (separator <= 0 || separator == target!.Length - 1 ||
+            !int.TryParse(target[(separator + 1)..], out var port) || port is < 1 or > 65535)
+            throw new DfsException(ErrorCode.BadRequest, $"Invalid replication target '{target}'.");
+
+        var host = target[..separator].TrimStart('[').TrimEnd(']');
+        if (string.IsNullOrWhiteSpace(host) || host.Any(char.IsWhiteSpace))
+            throw new DfsException(ErrorCode.BadRequest, $"Invalid replication target '{target}'.");
+
+        return (host, port);
     }
 
     private static Task WriteErrorAsync(

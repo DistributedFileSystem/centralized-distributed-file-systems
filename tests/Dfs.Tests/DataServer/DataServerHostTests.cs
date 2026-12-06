@@ -165,6 +165,69 @@ public sealed class DataServerHostTests : IAsyncDisposable
         }
     }
 
+    [Theory]
+    [InlineData("missing-port")]
+    [InlineData("127.0.0.1:99999")]
+    public async Task WriteChunk_WithInvalidTarget_ReturnsBadRequestWithoutStoringChunk(string invalidTarget)
+    {
+        var host = await StartHostAsync();
+        var (client, stream) = await ConnectAndHandshakeAsync(host);
+        using (client)
+        await using (stream)
+        {
+            var chunkId = "c-invalid-target";
+            var data = "content"u8.ToArray();
+            var header = new WriteChunk(Guid.NewGuid().ToString("D"), chunkId,
+                _signer.Sign("user-1", chunkId, "w"), data.Length, new ValueList<string>([invalidTarget]));
+            await FrameCodec.WriteChunkFrameAsync(stream, MessageType.WriteChunk, header, data);
+
+            var ex = await Assert.ThrowsAsync<DfsException>(() => FrameCodec.ReadMessageAsync<WriteChunkResponse>(stream, MessageType.WriteChunkResponse));
+            Assert.Equal(ErrorCode.BadRequest, ex.Code);
+            Assert.Equal(0, await _storage.GetChunkCountAsync());
+        }
+    }
+
+    [Fact]
+    public async Task WriteChunk_WhenNextHopClosesWithoutResponse_ReturnsUnavailable()
+    {
+        var host = await StartHostAsync();
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var downstreamTask = Task.Run(async () =>
+            {
+                using var accepted = await listener.AcceptTcpClientAsync(timeout.Token);
+                await using var downstreamStream = accepted.GetStream();
+                await HandshakeHandler.ServerHandshakeAsync(downstreamStream, "fake-downstream", NodeType.Data, timeout.Token);
+                var forwarded = await FrameCodec.ReadRawFrameAsync(downstreamStream, timeout.Token);
+                Assert.Equal(MessageType.ForwardChunk, forwarded?.Type);
+            });
+
+            var (client, stream) = await ConnectAndHandshakeAsync(host);
+            using (client)
+            await using (stream)
+            {
+                var chunkId = "c-forward-eof";
+                var data = "content"u8.ToArray();
+                var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+                var header = new WriteChunk(Guid.NewGuid().ToString("D"), chunkId,
+                    _signer.Sign("user-1", chunkId, "w"), data.Length,
+                    new ValueList<string>([$"127.0.0.1:{port}"]));
+                await FrameCodec.WriteChunkFrameAsync(stream, MessageType.WriteChunk, header, data);
+
+                var ex = await Assert.ThrowsAsync<DfsException>(() => FrameCodec.ReadMessageAsync<WriteChunkResponse>(stream, MessageType.WriteChunkResponse));
+                Assert.Equal(ErrorCode.Unavailable, ex.Code);
+            }
+            await downstreamTask;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
     [Fact]
     public async Task WriteChunk_WithInvalidToken_FailsWithTokenInvalid()
     {

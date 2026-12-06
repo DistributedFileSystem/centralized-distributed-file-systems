@@ -242,25 +242,44 @@ public sealed class DataServerHost : IAsyncDisposable
             switch (frame.Type)
             {
                 case MessageType.WriteChunk:
+                case MessageType.ForwardChunk:
                 {
-                    var chunkFrame = FrameCodec.DecodeChunkPayload<WriteChunk>(frame.Payload);
-                    var header = chunkFrame.Header;
-                    currentRequestId = header.RequestId;
+                    var isForward = frame.Type == MessageType.ForwardChunk;
+                    var writeFrame = isForward ? null : FrameCodec.DecodeChunkPayload<WriteChunk>(frame.Payload);
+                    var forwardFrame = isForward ? FrameCodec.DecodeChunkPayload<ForwardChunk>(frame.Payload) : null;
+                    var requestId = isForward ? forwardFrame!.Header.RequestId : writeFrame!.Header.RequestId;
+                    var chunkId = isForward ? forwardFrame!.Header.ChunkId : writeFrame!.Header.ChunkId;
+                    var token = isForward ? forwardFrame!.Header.Token : writeFrame!.Header.Token;
+                    var size = isForward ? forwardFrame!.Header.Size : writeFrame!.Header.Size;
+                    var targets = isForward ? forwardFrame!.Header.Targets : writeFrame!.Header.Targets;
+                    var chunkBytes = isForward ? forwardFrame!.ChunkBytes : writeFrame!.ChunkBytes;
+                    currentRequestId = requestId;
 
-                    if (string.IsNullOrWhiteSpace(header.RequestId))
+                    if (string.IsNullOrWhiteSpace(requestId))
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
-                    if (string.IsNullOrWhiteSpace(header.ChunkId))
+                    if (string.IsNullOrWhiteSpace(chunkId))
                         throw new DfsException(ErrorCode.BadRequest, "ChunkId must not be empty.");
-                    if (header.Size < 0)
+                    if (size < 0)
                         throw new DfsException(ErrorCode.BadRequest, "Size cannot be negative.");
-                    if (header.Size != chunkFrame.ChunkBytes.Length)
-                        throw new DfsException(ErrorCode.BadRequest, $"Payload size ({chunkFrame.ChunkBytes.Length}) does not match declared size ({header.Size}).");
+                    if (size != chunkBytes.Length)
+                        throw new DfsException(ErrorCode.BadRequest, $"Payload size ({chunkBytes.Length}) does not match declared size ({size}).");
 
-                    _tokenVerifier.Verify(header.Token, header.ChunkId, "w");
+                    _tokenVerifier.Verify(token, chunkId, "w");
 
-                    var result = await _storage.WriteChunkAsync(header.ChunkId, chunkFrame.ChunkBytes, cancellationToken).ConfigureAwait(false);
-                    var response = new WriteChunkResponse(header.RequestId, header.ChunkId, result.Size, result.Sha256);
-                    await FrameCodec.WriteMessageAsync(stream, MessageType.WriteChunkResponse, response, cancellationToken).ConfigureAwait(false);
+                    var result = await _storage.WriteChunkAsync(chunkId, chunkBytes, cancellationToken).ConfigureAwait(false);
+                    if (targets is { Count: > 0 })
+                        await ForwardChunkAsync(requestId, chunkId, token, chunkBytes, targets, result.Sha256, cancellationToken).ConfigureAwait(false);
+
+                    if (isForward)
+                    {
+                        var response = new ForwardChunkResponse(requestId, chunkId, result.Size, result.Sha256);
+                        await FrameCodec.WriteMessageAsync(stream, MessageType.ForwardChunkResponse, response, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        var response = new WriteChunkResponse(requestId, chunkId, result.Size, result.Sha256);
+                        await FrameCodec.WriteMessageAsync(stream, MessageType.WriteChunkResponse, response, cancellationToken).ConfigureAwait(false);
+                    }
                     return;
                 }
 
@@ -312,6 +331,51 @@ public sealed class DataServerHost : IAsyncDisposable
         }
     }
 
+    private async Task ForwardChunkAsync(
+        string requestId,
+        string chunkId,
+        string token,
+        ReadOnlyMemory<byte> chunkBytes,
+        ValueList<string> targets,
+        string expectedSha256,
+        CancellationToken cancellationToken)
+    {
+        var target = targets[0];
+        var separator = target?.LastIndexOf(':') ?? -1;
+        if (separator <= 0 || separator == target!.Length - 1 ||
+            !int.TryParse(target[(separator + 1)..], out var port) || port is < 1 or > 65535)
+            throw new DfsException(ErrorCode.BadRequest, $"Invalid replication target '{target}'.");
+
+        var host = target[..separator].TrimStart('[').TrimEnd(']');
+        if (string.IsNullOrWhiteSpace(host) || host.Any(char.IsWhiteSpace))
+            throw new DfsException(ErrorCode.BadRequest, $"Invalid replication target '{target}'.");
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(20));
+        try
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
+            await using var stream = client.GetStream();
+            var hello = new Hello(Guid.NewGuid().ToString("D"), ProtocolConstants.CurrentProtocolVersion, NodeType.Data);
+            var helloResponse = await HandshakeHandler.ClientHandshakeAsync(stream, hello, timeoutCts.Token).ConfigureAwait(false);
+            if (helloResponse.NodeType != NodeType.Data)
+                throw new DfsException(ErrorCode.BadRequest, $"Replication target '{target}' is not a Data Server.");
+
+            var remaining = targets.Count > 1 ? new ValueList<string>(targets.Skip(1)) : null;
+            var header = new ForwardChunk(requestId, chunkId, token, chunkBytes.Length, remaining);
+            await FrameCodec.WriteChunkFrameAsync(stream, MessageType.ForwardChunk, header, chunkBytes, timeoutCts.Token).ConfigureAwait(false);
+            var response = await FrameCodec.ReadMessageAsync<ForwardChunkResponse>(stream, MessageType.ForwardChunkResponse, timeoutCts.Token).ConfigureAwait(false);
+            if (response is null || response.RequestId != requestId || response.ChunkId != chunkId ||
+                response.Size != chunkBytes.Length || !string.Equals(response.Sha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                throw new DfsException(ErrorCode.Internal, $"Replication target '{target}' returned a mismatched response.");
+        }
+        catch (Exception ex) when ((ex is SocketException or IOException or OperationCanceledException) && !cancellationToken.IsCancellationRequested)
+        {
+            throw new DfsException(ErrorCode.Unavailable, $"Replication target '{target}' is unavailable: {ex.Message}");
+        }
+    }
+
     private static Task WriteErrorAsync(
         Stream stream,
         string requestId,
@@ -330,7 +394,7 @@ public sealed class DataServerHost : IAsyncDisposable
     private static string ExtractRequestId(RawFrame frame)
     {
         var payload = frame.Payload.AsSpan();
-        if (frame.Type == MessageType.WriteChunk)
+        if (frame.Type is MessageType.WriteChunk or MessageType.ForwardChunk)
         {
             if (payload.Length < 4)
             {

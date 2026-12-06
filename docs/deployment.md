@@ -35,11 +35,14 @@ Mỗi laptop vừa là storage node vừa là user: mỗi thành viên đăng nh
 | `TOKEN_KEY` | Secret HMAC chung, lấy từ file env, không commit | — |
 | `ADMIN_USER`, `ADMIN_PASSWORD` | Admin đầu tiên, chỉ dùng lần khởi động đầu | — |
 | `KEEP_VERSIONS` | Số phiên bản file tối đa được giữ lại | `5` |
+| `REPLICATION_FACTOR` | Số Data Server khác nhau giữ mỗi chunk; mặc định `1` cho Stage 1, đặt `3` cho Stage 2 | `3` |
 | `SNAPSHOT_INTERVAL_OPS` | Số command giữa các lần snapshot định kỳ (`0` = tắt tự động; shutdown vẫn snapshot nếu có dữ liệu) | `100` |
 | `UPLOAD_TIMEOUT_MINUTES` | Thời gian chờ tối đa (phút) trước khi garbage collection huỷ upload dở (`0` = tắt tự động) | `60` |
 | `CAPACITY_BYTES` | Giới hạn dung lượng Data Server tính theo byte (`0` = tự động) | `0` |
 
 > **Lỗi hay gặp nhất:** Data Server đăng ký bằng IP nội bộ Docker (ví dụ `172.18.0.3`). Client ở laptop khác không kết nối được. Luôn đặt `ADVERTISE_HOST` = IP LAN của laptop.
+
+Khi bật `REPLICATION_FACTOR=3`, Metadata Server chỉ cấp phát upload nếu có ít nhất ba Data Server đang sống và đủ chỗ cho từng bản sao. Client ghi chunk vào địa chỉ đầu tiên; các Data Server chuyển tiếp theo danh sách `targets` và chỉ xác nhận khi toàn bộ pipeline trả cùng checksum.
 
 ## Chế độ High Availability (Stage 2 – 3 Metadata node)
 
@@ -51,6 +54,7 @@ docker compose -f deploy/docker-compose.ha.yml --env-file deploy/env/local.examp
 
 - Ba Metadata node chia sẻ mạng bridge `dfs-net`, sử dụng `RAFT_PORT=7100` và `RAFT_PEERS` để bầu chọn leader và replicate log; cổng client được publish ra máy host lần lượt là `127.0.0.1:7000`, `127.0.0.1:7010`, `127.0.0.1:7020`.
 - Mỗi Metadata node (`metadata-1-data`..`metadata-3-data`) và Data Server (`data-1-data`..`data-5-data`) gắn Docker volume riêng cho `/data`.
+- Khi thử upload có replication trên Docker Compose HA, đặt `DATA_ADVERTISE_HOST` thành IP của máy host và `BIND_HOST=0.0.0.0` trong file env. Cùng một địa chỉ phải truy cập được từ client native và từ các container Data Server; `127.0.0.1` bên trong container chỉ trỏ về chính container đó.
 - Để chạy kiểm thử Raft failover tự động (giống job `raft-failover-tests` trên CI):
 
 ```bash

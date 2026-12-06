@@ -104,6 +104,46 @@ public sealed class TransferHandlerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CreateUpload_WithReplicationFactorThree_SelectsThreeDistinctServers()
+    {
+        await _store.SubmitAsync(new RegisterDataServer("ds-1", "127.0.0.1:7001", 100_000_000, 30_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-2", "127.0.0.1:7002", 100_000_000, 20_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-3", "127.0.0.1:7003", 100_000_000, 10_000_000, DateTime.UtcNow));
+
+        _host = new MetadataServerHost(_config with { ReplicationFactor = 3 }, _store);
+        await _host.StartAsync();
+        var (client, stream, session) = await ConnectAndLoginAsync(_host);
+        using (client)
+        await using (stream)
+        {
+            var upload = await SendCreateUploadAsync(stream, session, "/replicated.bin", 100, 0);
+            var chunk = Assert.Single(upload.Chunks);
+            Assert.Equal(["127.0.0.1:7001", "127.0.0.1:7002", "127.0.0.1:7003"], chunk.Servers);
+
+            var planned = await _store.FindUploadAsync(upload.UploadId);
+            Assert.NotNull(planned);
+            Assert.Equal(chunk.Servers, Assert.Single(planned.Chunks).Servers);
+        }
+    }
+
+    [Fact]
+    public async Task CreateUpload_WithReplicationFactorThree_RejectsTooFewServers()
+    {
+        await _store.SubmitAsync(new RegisterDataServer("ds-1", "127.0.0.1:7001", 100_000_000, 30_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-2", "127.0.0.1:7002", 100_000_000, 20_000_000, DateTime.UtcNow));
+
+        _host = new MetadataServerHost(_config with { ReplicationFactor = 3 }, _store);
+        await _host.StartAsync();
+        var (client, stream, session) = await ConnectAndLoginAsync(_host);
+        using (client)
+        await using (stream)
+        {
+            var ex = await Assert.ThrowsAsync<DfsException>(() => SendCreateUploadAsync(stream, session, "/replicated.bin", 100, 0));
+            Assert.Equal(ErrorCode.Unavailable, ex.Code);
+        }
+    }
+
+    [Fact]
     public async Task CreateUpload_FailsUnavailable_WhenNoAliveDataServers()
     {
         var host = await StartHostAsync();

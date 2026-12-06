@@ -596,7 +596,10 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         CancellationToken cancellationToken)
     {
         Exception? lastEx = null;
-        foreach (var serverEndpoint in chunk.Servers)
+        // A replicated upload must use the ordered pipeline chosen by Metadata.
+        // Retrying a different entry as a standalone write would leave some planned replicas unwritten.
+        var candidates = chunk.Servers.Count > 1 ? chunk.Servers.Take(1) : chunk.Servers;
+        foreach (var serverEndpoint in candidates)
         {
             try
             {
@@ -617,11 +620,13 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 }
 
                 var writeReqId = Guid.NewGuid().ToString("D");
-                var header = new WriteChunk(writeReqId, chunk.ChunkId, chunk.Token, chunkData.Length);
+                var targets = chunk.Servers.Count > 1 ? new ValueList<string>(chunk.Servers.Skip(1)) : null;
+                var header = new WriteChunk(writeReqId, chunk.ChunkId, chunk.Token, chunkData.Length, targets);
                 await FrameCodec.WriteChunkFrameAsync(stream, MessageType.WriteChunk, header, chunkData, timeoutCts.Token).ConfigureAwait(false);
 
                 var writeRes = await FrameCodec.ReadMessageAsync<WriteChunkResponse>(stream, MessageType.WriteChunkResponse, timeoutCts.Token).ConfigureAwait(false);
-                if (writeRes is null || !string.Equals(writeRes.Sha256, expectedSha, StringComparison.OrdinalIgnoreCase))
+                if (writeRes is null || writeRes.RequestId != writeReqId || writeRes.ChunkId != chunk.ChunkId ||
+                    writeRes.Size != chunkData.Length || !string.Equals(writeRes.Sha256, expectedSha, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new DfsException(ErrorCode.Internal, $"Data server returned mismatched SHA-256: expected '{expectedSha}', got '{writeRes?.Sha256}'.");
                 }

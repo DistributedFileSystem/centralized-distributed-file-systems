@@ -60,9 +60,9 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
             CapacityBytes: 50L * 1024 * 1024 * 1024);
     }
 
-    private async Task InitializeClusterAsync(int keepVersions = MetadataServerConfig.DefaultKeepVersions)
+    private async Task InitializeClusterAsync(int keepVersions = MetadataServerConfig.DefaultKeepVersions, int replicationFactor = 1)
     {
-        var config = _metaConfig with { KeepVersions = keepVersions };
+        var config = _metaConfig with { KeepVersions = keepVersions, ReplicationFactor = replicationFactor };
         _metaHost = new MetadataServerHost(config, _store);
         await _metaHost.StartAsync();
 
@@ -87,6 +87,35 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
 
         _client = new DfsClient(clientOptions);
         await _client.LoginAsync(_metaConfig.AdminUser, _metaConfig.AdminPassword);
+    }
+
+    [Fact]
+    public async Task UploadFileAsync_WithReplicationFactorThree_WritesAllReplicasThroughPipeline()
+    {
+        await InitializeClusterAsync(replicationFactor: 3);
+        Assert.NotNull(_client);
+
+        using var secondStorage = new ChunkStorage(Path.Combine(_dataDir, "second"), configuredCapacity: 10L * 1024 * 1024);
+        using var thirdStorage = new ChunkStorage(Path.Combine(_dataDir, "third"), configuredCapacity: 10L * 1024 * 1024);
+        await using var second = new DataServerHost(_dataConfig with { NodeId = "ds-e2e-2" }, secondStorage);
+        await using var third = new DataServerHost(_dataConfig with { NodeId = "ds-e2e-3" }, thirdStorage);
+        await second.StartAsync();
+        await third.StartAsync();
+        await _store.SubmitAsync(new RegisterDataServer("ds-e2e-2", $"127.0.0.1:{second.BoundPort}",
+            _dataConfig.CapacityBytes, 30L * 1024 * 1024 * 1024, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-e2e-3", $"127.0.0.1:{third.BoundPort}",
+            _dataConfig.CapacityBytes, 20L * 1024 * 1024 * 1024, DateTime.UtcNow));
+
+        var payload = "client writes once to the first replica"u8.ToArray();
+        using var source = new MemoryStream(payload);
+        var committed = await _client.UploadFileAsync("/replicated.txt", source, 0);
+        Assert.Equal(1, committed.Version);
+        var chunks = await _store.GetVersionChunksAsync(committed.Item.Id, committed.Version);
+        var chunk = Assert.Single(chunks);
+        Assert.Equal(3, chunk.Servers.Count);
+        Assert.Equal(payload, (await _storage.ReadChunkAsync(chunk.ChunkId)).Data);
+        Assert.Equal(payload, (await secondStorage.ReadChunkAsync(chunk.ChunkId)).Data);
+        Assert.Equal(payload, (await thirdStorage.ReadChunkAsync(chunk.ChunkId)).Data);
     }
 
     [Fact]

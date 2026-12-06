@@ -18,7 +18,8 @@ public sealed record MetadataServerConfig(
     int SnapshotIntervalOps = MetadataServerConfig.DefaultSnapshotIntervalOps,
     int RaftPort = 0,
     IReadOnlyList<string>? RaftPeers = null,
-    int UploadTimeoutMinutes = MetadataServerConfig.DefaultUploadTimeoutMinutes)
+    int UploadTimeoutMinutes = MetadataServerConfig.DefaultUploadTimeoutMinutes,
+    int ReplicationFactor = MetadataServerConfig.DefaultReplicationFactor)
 {
     /// <summary>Default port for the Metadata Server.</summary>
     public const int DefaultPort = 7000;
@@ -31,6 +32,9 @@ public sealed record MetadataServerConfig(
 
     /// <summary>Default upload expiration timeout in minutes for garbage collection.</summary>
     public const int DefaultUploadTimeoutMinutes = 60;
+
+    /// <summary>Default number of distinct Data Servers per chunk.</summary>
+    public const int DefaultReplicationFactor = 1;
 
     /// <summary>Path to the SQLite database file inside <see cref="DataDir"/>.</summary>
     public string DatabasePath => Path.Combine(DataDir, "metadata.db");
@@ -96,6 +100,11 @@ public sealed record MetadataServerConfig(
             ? ut
             : DefaultUploadTimeoutMinutes;
 
+        var replicationFactorStr = Environment.GetEnvironmentVariable("REPLICATION_FACTOR");
+        var replicationFactor = int.TryParse(replicationFactorStr, out var rf) && rf > 0
+            ? rf
+            : DefaultReplicationFactor;
+
         return new MetadataServerConfig(
             nodeRole,
             nodeId,
@@ -110,6 +119,7 @@ public sealed record MetadataServerConfig(
             snapshotIntervalOps,
             raftPort,
             raftPeers,
-            uploadTimeoutMinutes);
+            uploadTimeoutMinutes,
+            replicationFactor);
     }
 }

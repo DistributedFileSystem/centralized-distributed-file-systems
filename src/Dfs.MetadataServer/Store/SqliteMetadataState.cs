@@ -799,7 +799,7 @@ internal sealed class SqliteMetadataState : IDisposable
         using var r = cmd.ExecuteReader();
         if (!r.Read()) return CommandResult.Fail(ErrorCode.NotFound, "Role not found.");
         if (c.RoleId is BuiltInRoles.AdminId or BuiltInRoles.AuditorId or BuiltInRoles.OwnerId or BuiltInRoles.EditorId or BuiltInRoles.ViewerId)
-            return CommandResult.Fail(ErrorCode.BadRequest, "Built-in roles cannot be changed.");
+            return CommandResult.Fail(ErrorCode.Forbidden, "Built-in roles cannot be changed.");
         return ValidatePermissions(Enum.Parse<RoleScope>(r.GetString(0)), c.Permissions);
     }
 

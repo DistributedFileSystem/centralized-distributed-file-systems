@@ -787,16 +787,42 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         throw new NotSupportedException("Admin operations are scheduled for M2-13.");
 
     /// <inheritdoc />
-    public Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(permissions);
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<CreateRole, CreateRoleResponse>(
+            requestId, MessageType.CreateRole, MessageType.CreateRoleResponse,
+            session => new CreateRole(requestId, session!, name, scope, new ValueList<string>(permissions)),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+        return response.Role;
+    }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<ListRoles, ListRolesResponse>(
+            requestId, MessageType.ListRoles, MessageType.ListRolesResponse,
+            session => new ListRoles(requestId, session!),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+        return response.Roles;
+    }
 
     /// <inheritdoc />
-    public Task<RoleInfo> UpdateRoleAsync(string roleId, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<RoleInfo> UpdateRoleAsync(string roleId, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(permissions);
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<UpdateRole, UpdateRoleResponse>(
+            requestId, MessageType.UpdateRole, MessageType.UpdateRoleResponse,
+            session => new UpdateRole(requestId, session!, roleId, new ValueList<string>(permissions)),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+        return response.Role;
+    }
 
     /// <inheritdoc />
     public Task<GrantInfo> CreateGrantAsync(string roleId, SubjectType subjectType, string subjectId, string? path = null, CancellationToken cancellationToken = default) =>

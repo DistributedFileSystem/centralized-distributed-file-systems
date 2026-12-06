@@ -107,7 +107,7 @@ public sealed class RbacAuthorizerTests : IDisposable
         var update = await store.SubmitAsync(new UpdateRoleCommand(BuiltInRoles.ViewerId,
             new ValueList<string>([Permission.FileWrite]), At));
         Assert.False(update.Success);
-        Assert.Equal(ErrorCode.BadRequest, update.Error);
+        Assert.Equal(ErrorCode.Forbidden, update.Error);
     }
 
     [Fact]

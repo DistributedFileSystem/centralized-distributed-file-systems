@@ -20,6 +20,7 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _pending =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _signal = new(0, 1);
+    private readonly SemaphoreSlim _flushGate = new(1, 1);
     private readonly object _signalLock = new();
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
@@ -120,48 +121,56 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
             return 0;
         }
 
-        var batches = new List<(string ServerAddress, List<string> ChunkIds)>();
-        foreach (var serverAddress in _pending.Keys.ToArray())
+        await _flushGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            if (!_pending.TryRemove(serverAddress, out var chunkSet) || chunkSet.IsEmpty)
+            var batches = new List<(string ServerAddress, List<string> ChunkIds)>();
+            foreach (var serverAddress in _pending.Keys.ToArray())
             {
-                continue;
-            }
-
-            var chunkIds = new List<string>(chunkSet.Count);
-            foreach (var chunkId in chunkSet.Keys)
-            {
-                if (_isChunkLive?.Invoke(chunkId) != true)
+                if (!_pending.TryRemove(serverAddress, out var chunkSet) || chunkSet.IsEmpty)
                 {
-                    chunkIds.Add(chunkId);
+                    continue;
+                }
+
+                var chunkIds = new List<string>(chunkSet.Count);
+                foreach (var chunkId in chunkSet.Keys)
+                {
+                    if (_isChunkLive?.Invoke(chunkId) != true)
+                    {
+                        chunkIds.Add(chunkId);
+                    }
+                }
+
+                if (chunkIds.Count > 0)
+                {
+                    batches.Add((serverAddress, chunkIds));
                 }
             }
 
-            if (chunkIds.Count > 0)
+            var totalDeleted = 0;
+            foreach (var (serverAddress, chunkIds) in batches)
             {
-                batches.Add((serverAddress, chunkIds));
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    totalDeleted += await SendDeleteChunkAsync(serverAddress, chunkIds, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    // Data Server may be temporarily offline; ChunkReport on reconnect/restart will clean up remaining chunks.
+                }
             }
-        }
 
-        var totalDeleted = 0;
-        foreach (var (serverAddress, chunkIds) in batches)
+            return totalDeleted;
+        }
+        finally
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                totalDeleted += await SendDeleteChunkAsync(serverAddress, chunkIds, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                // Data Server may be temporarily offline; ChunkReport on reconnect/restart will clean up remaining chunks.
-            }
+            _flushGate.Release();
         }
-
-        return totalDeleted;
     }
 
     private void Signal()
@@ -254,5 +263,6 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
         await StopAsync().ConfigureAwait(false);
         _cts?.Dispose();
         _signal.Dispose();
+        _flushGate.Dispose();
     }
 }

@@ -278,6 +278,7 @@ internal sealed class SqliteMetadataState : IDisposable
                 {
                     Exec("DELETE FROM file_versions WHERE item_id = $id AND version <= ($v - $keep)", ("$id", upload.ItemId), ("$v", newVersion), ("$keep", c.KeepVersions));
                     Exec("DELETE FROM version_chunks WHERE item_id = $id AND version <= ($v - $keep)", ("$id", upload.ItemId), ("$v", newVersion), ("$keep", c.KeepVersions));
+                    DeleteOrphanedChunks();
                 }
 
                 Exec("DELETE FROM uploads WHERE id = $id", ("$id", c.UploadId));
@@ -501,6 +502,79 @@ internal sealed class SqliteMetadataState : IDisposable
         return grants;
     }
 
+    public IReadOnlyList<string> GetUnknownChunkIds(IEnumerable<string> chunkIds)
+    {
+        var unknown = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var inFlight = GetInFlightUploadChunkIds();
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM chunks WHERE id = $id";
+        var idParam = cmd.Parameters.Add("$id", SqliteType.Text);
+
+        foreach (var chunkId in chunkIds)
+        {
+            if (string.IsNullOrWhiteSpace(chunkId) || !seen.Add(chunkId)) continue;
+            if (inFlight.Contains(chunkId)) continue;
+            idParam.Value = chunkId;
+            if (cmd.ExecuteScalar() is null)
+            {
+                unknown.Add(chunkId);
+            }
+        }
+        return unknown;
+    }
+
+    public bool IsChunkLive(string chunkId) =>
+        Scalar("SELECT 1 FROM chunks WHERE id = $id", ("$id", chunkId)) is not null ||
+        GetInFlightUploadChunkIds().Contains(chunkId);
+
+    private HashSet<string> GetInFlightUploadChunkIds()
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        using var cmd = Command("SELECT chunks_json FROM uploads");
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var chunksJson = r.GetString(0);
+            var chunks = JsonSerializer.Deserialize<List<PlannedChunk>>(chunksJson, FrameSerialization.JsonOptions);
+            if (chunks is null) continue;
+            foreach (var chunk in chunks)
+            {
+                if (!string.IsNullOrWhiteSpace(chunk.ChunkId))
+                {
+                    set.Add(chunk.ChunkId);
+                }
+            }
+        }
+        return set;
+    }
+
+    public IReadOnlyList<UploadRecord> ListExpiredUploads(DateTime cutoffUtc)
+    {
+        var utcCutoff = cutoffUtc.ToUniversalTime();
+        using var cmd = Command("SELECT id, item_id, parent_id, name, created_by, size, base_version, chunk_size, chunks_json, created_at FROM uploads");
+        using var r = cmd.ExecuteReader();
+        var list = new List<UploadRecord>();
+        while (r.Read())
+        {
+            var createdAt = Parse(r.GetString(9));
+            if (createdAt > utcCutoff) continue;
+
+            var id = r.GetString(0);
+            var itemId = r.GetString(1);
+            var parentId = r.GetString(2);
+            var name = r.GetString(3);
+            var createdBy = r.GetString(4);
+            var size = r.GetInt64(5);
+            var baseVersion = r.GetInt32(6);
+            var chunkSize = r.GetInt32(7);
+            var chunksJson = r.GetString(8);
+            var chunks = JsonSerializer.Deserialize<List<PlannedChunk>>(chunksJson, FrameSerialization.JsonOptions) ?? new List<PlannedChunk>();
+            list.Add(new UploadRecord(id, itemId, parentId, name, createdBy, size, baseVersion, chunkSize, new ValueList<PlannedChunk>(chunks)));
+        }
+        return list;
+    }
+
     public int MarkDeadServers(DateTime cutoff)
     {
         var utcCutoff = cutoff.ToUniversalTime();
@@ -712,7 +786,11 @@ internal sealed class SqliteMetadataState : IDisposable
         DeleteFromSubtreeTable("DELETE FROM grants WHERE item_id IN (SELECT id FROM subtree);", itemId);
         DeleteFromSubtreeTable("DELETE FROM uploads WHERE item_id IN (SELECT id FROM subtree);", itemId);
         DeleteFromSubtreeTable("DELETE FROM items WHERE id IN (SELECT id FROM subtree);", itemId);
+        DeleteOrphanedChunks();
     }
+
+    private void DeleteOrphanedChunks() =>
+        Exec("DELETE FROM chunks WHERE id NOT IN (SELECT DISTINCT chunk_id FROM version_chunks)");
 
     private void DeleteFromSubtreeTable(string sqlDeleteStatement, string itemId) =>
         Exec(

@@ -119,6 +119,33 @@ public sealed class SqliteRaftStateAdapter : IMetadataStateApplier
         }
     }
 
+    /// <summary>Returns the subset of <paramref name="chunkIds"/> that are not known in the metadata store.</summary>
+    public IReadOnlyList<string> GetUnknownChunkIds(IEnumerable<string> chunkIds)
+    {
+        lock (_gate)
+        {
+            return _state.GetUnknownChunkIds(chunkIds);
+        }
+    }
+
+    /// <summary>Returns true if the chunk is still live in the metadata store.</summary>
+    public bool IsChunkLive(string chunkId)
+    {
+        lock (_gate)
+        {
+            return _state.IsChunkLive(chunkId);
+        }
+    }
+
+    /// <summary>Lists in-flight uploads created at or before <paramref name="cutoffUtc"/>.</summary>
+    public IReadOnlyList<UploadRecord> ListExpiredUploads(DateTime cutoffUtc)
+    {
+        lock (_gate)
+        {
+            return _state.ListExpiredUploads(cutoffUtc);
+        }
+    }
+
     /// <inheritdoc />
     public Task<ItemInfo?> FindItemByPathAsync(string path, CancellationToken cancellationToken = default) =>
         Read(() => _state.FindItemByPath(path), cancellationToken);

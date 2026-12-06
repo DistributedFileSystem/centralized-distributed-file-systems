@@ -36,6 +36,7 @@ Mỗi laptop vừa là storage node vừa là user: mỗi thành viên đăng nh
 | `ADMIN_USER`, `ADMIN_PASSWORD` | Admin đầu tiên, chỉ dùng lần khởi động đầu | — |
 | `KEEP_VERSIONS` | Số phiên bản file tối đa được giữ lại | `5` |
 | `SNAPSHOT_INTERVAL_OPS` | Số command giữa các lần snapshot định kỳ (`0` = tắt tự động; shutdown vẫn snapshot nếu có dữ liệu) | `100` |
+| `UPLOAD_TIMEOUT_MINUTES` | Thời gian chờ tối đa (phút) trước khi garbage collection huỷ upload dở (`0` = tắt tự động) | `60` |
 | `CAPACITY_BYTES` | Giới hạn dung lượng Data Server tính theo byte (`0` = tự động) | `0` |
 
 > **Lỗi hay gặp nhất:** Data Server đăng ký bằng IP nội bộ Docker (ví dụ `172.18.0.3`). Client ở laptop khác không kết nối được. Luôn đặt `ADVERTISE_HOST` = IP LAN của laptop.

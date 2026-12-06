@@ -46,6 +46,9 @@ public sealed class MetadataServerHost : IAsyncDisposable
     /// <summary>The metadata store backing this server instance.</summary>
     public IMetadataStore Store { get; }
 
+    /// <summary>Background garbage collector sending DeleteChunk requests for orphaned chunks.</summary>
+    public ChunkGarbageCollector GarbageCollector { get; }
+
     /// <summary>Actual TCP port bound by the listener.</summary>
     public int BoundPort { get; private set; }
 
@@ -92,9 +95,12 @@ public sealed class MetadataServerHost : IAsyncDisposable
         }
 
         _authorizer = authorizer ?? new RbacAuthorizer(Store);
-        _namespaceHandler = new NamespaceHandler(Store, _authorizer);
+        GarbageCollector = new ChunkGarbageCollector(
+            isLeader: () => Store is not RaftMetadataStore raft || raft.IsLeader,
+            isChunkLive: IsChunkLive);
+        _namespaceHandler = new NamespaceHandler(Store, _authorizer, GarbageCollector);
         var tokenSigner = new DataTokenSigner(Config.TokenKey, _timeProvider);
-        _transferHandler = new TransferHandler(Store, tokenSigner, _authorizer, _timeProvider, keepVersions: Config.KeepVersions);
+        _transferHandler = new TransferHandler(Store, tokenSigner, _authorizer, _timeProvider, keepVersions: Config.KeepVersions, garbageCollector: GarbageCollector);
         _sessions = new SessionService(Store, _timeProvider);
     }
 
@@ -128,6 +134,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
         BoundPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _acceptLoopTask = Task.Run(() => AcceptLoopAsync(_cts.Token), CancellationToken.None);
         _heartbeatMonitorTask = Task.Run(() => HeartbeatMonitorLoopAsync(_cts.Token), CancellationToken.None);
+        GarbageCollector.Start(_cts.Token);
         if (raftStore is not null)
         {
             _raftSeedTask = Task.Run(() => SeedRaftClusterWhenLeaderAsync(raftStore, _cts.Token), CancellationToken.None);
@@ -208,6 +215,8 @@ public sealed class MetadataServerHost : IAsyncDisposable
             }
         }
 
+        await GarbageCollector.StopAsync().ConfigureAwait(false);
+
         if (_raftSeedTask is not null)
         {
             try
@@ -269,6 +278,54 @@ public sealed class MetadataServerHost : IAsyncDisposable
         return 0;
     }
 
+    /// <summary>
+    /// Expires in-flight uploads older than <see cref="MetadataServerConfig.UploadTimeoutMinutes"/>
+    /// and queues their chunks for garbage collection.
+    /// </summary>
+    /// <returns>The number of expired uploads aborted.</returns>
+    public async Task<int> CollectExpiredUploadsAsync(CancellationToken cancellationToken = default)
+    {
+        if (Config.UploadTimeoutMinutes <= 0)
+        {
+            return 0;
+        }
+
+        if (Store is RaftMetadataStore { IsLeader: false })
+        {
+            return 0;
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var cutoff = now - TimeSpan.FromMinutes(Config.UploadTimeoutMinutes);
+
+        IReadOnlyList<UploadRecord> expired;
+        if (Store is MetadataStore concreteStore)
+        {
+            expired = concreteStore.ListExpiredUploads(cutoff);
+        }
+        else if (_raftStateAdapter is not null && Store is RaftMetadataStore { IsLeader: true })
+        {
+            expired = _raftStateAdapter.ListExpiredUploads(cutoff);
+        }
+        else
+        {
+            return 0;
+        }
+
+        var aborted = 0;
+        foreach (var upload in expired)
+        {
+            var res = await Store.SubmitAsync(new Dfs.Shared.Commands.AbortUpload(upload.UploadId, now), cancellationToken).ConfigureAwait(false);
+            if (res.Success)
+            {
+                GarbageCollector.EnqueuePlannedChunks(upload.Chunks);
+                aborted++;
+            }
+        }
+
+        return aborted;
+    }
+
     private async Task HeartbeatMonitorLoopAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
@@ -277,6 +334,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
             {
                 await Task.Delay(TimeSpan.FromSeconds(1), _timeProvider, cancellationToken).ConfigureAwait(false);
                 CheckDeadServers();
+                await CollectExpiredUploadsAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -287,6 +345,32 @@ public sealed class MetadataServerHost : IAsyncDisposable
                 // Keep monitor loop alive
             }
         }
+    }
+
+    private bool IsChunkLive(string chunkId)
+    {
+        if (Store is MetadataStore concreteStore)
+        {
+            return concreteStore.IsChunkLive(chunkId);
+        }
+        if (_raftStateAdapter is not null)
+        {
+            return _raftStateAdapter.IsChunkLive(chunkId);
+        }
+        return false;
+    }
+
+    private IReadOnlyList<string> GetUnknownChunkIds(IEnumerable<string> chunkIds)
+    {
+        if (Store is MetadataStore concreteStore)
+        {
+            return concreteStore.GetUnknownChunkIds(chunkIds);
+        }
+        if (_raftStateAdapter is not null)
+        {
+            return _raftStateAdapter.GetUnknownChunkIds(chunkIds);
+        }
+        return Array.Empty<string>();
     }
 
     private async Task AcceptLoopAsync(CancellationToken cancellationToken)
@@ -444,6 +528,31 @@ public sealed class MetadataServerHost : IAsyncDisposable
 
                     var response = new HeartbeatResponse(request.RequestId);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.HeartbeatResponse, response, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ChunkReport:
+                {
+                    var request = FrameSerialization.DeserializeJson<ChunkReport>(frame.Payload);
+                    if (string.IsNullOrWhiteSpace(request.RequestId))
+                        throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+                    if (string.IsNullOrWhiteSpace(request.NodeId))
+                        throw new DfsException(ErrorCode.BadRequest, "NodeId must not be empty.");
+                    if (request.Chunks is null)
+                        throw new DfsException(ErrorCode.BadRequest, "Chunks must not be null.");
+
+                    foreach (var reported in request.Chunks)
+                    {
+                        if (reported is null || string.IsNullOrWhiteSpace(reported.ChunkId))
+                            throw new DfsException(ErrorCode.BadRequest, "Reported chunk entries must have a non-empty ChunkId.");
+                    }
+
+                    var servers = await Store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
+                    if (!servers.Any(s => string.Equals(s.NodeId, request.NodeId, StringComparison.Ordinal)))
+                        throw new DfsException(ErrorCode.NotFound, $"Data server '{request.NodeId}' is not registered.");
+
+                    var unknownChunkIds = GetUnknownChunkIds(request.Chunks.Select(c => c.ChunkId));
+                    var response = new ChunkReportResponse(request.RequestId, new ValueList<string>(unknownChunkIds));
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ChunkReportResponse, response, cancellationToken).ConfigureAwait(false);
                     return;
                 }
                 case MessageType.ClusterStatus:
@@ -645,6 +754,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await StopAsync().ConfigureAwait(false);
+        await GarbageCollector.DisposeAsync().ConfigureAwait(false);
         _cts?.Dispose();
         if (_ownsStore && Store is MetadataStore ms)
         {

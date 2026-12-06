@@ -238,6 +238,8 @@ public sealed class HeartbeatClient : IAsyncDisposable
         IsRegistered = true;
         onRegistered();
 
+        await SendChunkReportAsync(stream, cancellationToken).ConfigureAwait(false);
+
         var intervalSeconds = registerResponse.HeartbeatIntervalSeconds > 0
             ? registerResponse.HeartbeatIntervalSeconds
             : 3;
@@ -269,7 +271,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
             }
             catch (DfsException ex) when (ex.Code == ErrorCode.NotFound)
             {
-                // Metadata Server forgot our registration (e.g. restarted); re-register
+                // Metadata Server forgot our registration (e.g. restarted); re-register and reconcile chunks
                 IsRegistered = false;
                 var reRegisterResponse = await RegisterAsync(stream, hbCts.Token).ConfigureAwait(false);
                 IsRegistered = true;
@@ -277,7 +279,31 @@ public sealed class HeartbeatClient : IAsyncDisposable
                     ? reRegisterResponse.HeartbeatIntervalSeconds
                     : 3;
                 interval = TimeSpan.FromSeconds(updatedIntervalSeconds);
+                await SendChunkReportAsync(stream, cancellationToken).ConfigureAwait(false);
             }
+        }
+    }
+
+    private async Task SendChunkReportAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        using var reportCts = CreateTimeoutCts(cancellationToken);
+        var storedChunks = await _storage.ListChunksAsync(reportCts.Token).ConfigureAwait(false);
+        var reported = storedChunks
+            .Select(c => new ChunkInfo(c.ChunkId, c.Size, c.Sha256))
+            .ToList();
+
+        var report = new ChunkReport(
+            Guid.NewGuid().ToString("D"),
+            _config.NodeId,
+            new ValueList<ChunkInfo>(reported));
+
+        await FrameCodec.WriteMessageAsync(stream, MessageType.ChunkReport, report, reportCts.Token).ConfigureAwait(false);
+        var response = await FrameCodec.ReadMessageAsync<ChunkReportResponse>(stream, MessageType.ChunkReportResponse, reportCts.Token).ConfigureAwait(false)
+            ?? throw new DfsException(ErrorCode.Unavailable, "Connection closed while awaiting ChunkReportResponse.");
+
+        if (response.UnknownChunkIds.Count > 0)
+        {
+            await _storage.DeleteChunksAsync(response.UnknownChunkIds, reportCts.Token).ConfigureAwait(false);
         }
     }
 

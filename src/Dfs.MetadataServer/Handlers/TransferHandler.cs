@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Dfs.MetadataServer.Hosting;
 using Dfs.MetadataServer.Security;
 using Dfs.MetadataServer.Store;
 using Dfs.Shared.Commands;
@@ -27,6 +28,7 @@ public sealed class TransferHandler
     private readonly int _defaultChunkSize;
     private readonly long _maxFileSize;
     private readonly int _keepVersions;
+    private readonly ChunkGarbageCollector? _garbageCollector;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TransferHandler"/>.
@@ -38,7 +40,8 @@ public sealed class TransferHandler
         TimeProvider? timeProvider = null,
         int defaultChunkSize = 4 * 1024 * 1024,
         long maxFileSize = 2L * 1024 * 1024 * 1024,
-        int keepVersions = 5)
+        int keepVersions = 5,
+        ChunkGarbageCollector? garbageCollector = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _tokenSigner = tokenSigner ?? throw new ArgumentNullException(nameof(tokenSigner));
@@ -47,6 +50,7 @@ public sealed class TransferHandler
         _defaultChunkSize = defaultChunkSize;
         _maxFileSize = maxFileSize;
         _keepVersions = keepVersions;
+        _garbageCollector = garbageCollector;
     }
 
     /// <summary>Returns true when the message type is handled by this handler.</summary>
@@ -272,6 +276,25 @@ public sealed class TransferHandler
             await AuthorizeAsync(userId, Permission.ItemCreate, upload.ParentId, cancellationToken).ConfigureAwait(false);
         }
 
+        List<ChunkRecord>? prunableChunks = null;
+        var maxPruneVersion = _keepVersions > 0 ? (upload.BaseVersion + 1) - _keepVersions : 0;
+        if (_garbageCollector is not null && existingItem is not null && maxPruneVersion >= 1)
+        {
+            var versions = await _store.ListVersionsAsync(upload.ItemId, cancellationToken).ConfigureAwait(false);
+            foreach (var ver in versions)
+            {
+                if (ver.Version <= maxPruneVersion)
+                {
+                    var chunks = await _store.GetVersionChunksAsync(upload.ItemId, ver.Version, cancellationToken).ConfigureAwait(false);
+                    if (chunks.Count > 0)
+                    {
+                        prunableChunks ??= new List<ChunkRecord>();
+                        prunableChunks.AddRange(chunks);
+                    }
+                }
+            }
+        }
+
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var cmd = new CommandCommitUpload(request.UploadId, request.Checksums, KeepVersions: _keepVersions, now);
 
@@ -279,6 +302,11 @@ public sealed class TransferHandler
         if (!result.Success)
         {
             throw new DfsException(result.Error ?? ErrorCode.BadRequest, result.Message ?? "Failed to commit upload.", result.Details);
+        }
+
+        if (prunableChunks is { Count: > 0 })
+        {
+            _garbageCollector!.EnqueueChunks(prunableChunks);
         }
 
         var item = await _store.FindItemByIdAsync(upload.ItemId, cancellationToken).ConfigureAwait(false)
@@ -316,6 +344,8 @@ public sealed class TransferHandler
         {
             throw new DfsException(result.Error ?? ErrorCode.BadRequest, result.Message ?? "Failed to abort upload.", result.Details);
         }
+
+        _garbageCollector?.EnqueuePlannedChunks(upload.Chunks);
 
         return new AbortUploadResponse(request.RequestId);
     }

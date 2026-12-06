@@ -1,3 +1,4 @@
+using Dfs.MetadataServer.Hosting;
 using Dfs.MetadataServer.Store;
 using Dfs.Shared.Commands;
 using Dfs.Shared.Framing;
@@ -28,14 +29,17 @@ public sealed class NamespaceHandler
 
     private readonly IMetadataStore _store;
     private readonly IAuthorizer _authorizer;
+    private readonly ChunkGarbageCollector? _garbageCollector;
 
     /// <summary>Initializes a new instance of <see cref="NamespaceHandler"/>.</summary>
     /// <param name="store">The metadata store backing all queries and deterministic commands.</param>
     /// <param name="authorizer">Authorizer required for every namespace operation.</param>
-    public NamespaceHandler(IMetadataStore store, IAuthorizer authorizer)
+    /// <param name="garbageCollector">Optional garbage collector for deleted chunk reclamation.</param>
+    public NamespaceHandler(IMetadataStore store, IAuthorizer authorizer, ChunkGarbageCollector? garbageCollector = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _authorizer = authorizer ?? throw new ArgumentNullException(nameof(authorizer));
+        _garbageCollector = garbageCollector;
     }
 
     /// <summary>Returns true when <paramref name="type"/> is a supported namespace message type.</summary>
@@ -272,10 +276,53 @@ public sealed class NamespaceHandler
         var item = await FindRequiredItemAsync(request.Path, cancellationToken).ConfigureAwait(false);
         await AuthorizeAsync(userId, Permission.ItemDelete, item.Id, cancellationToken).ConfigureAwait(false);
 
+        var chunksToCollect = _garbageCollector is not null
+            ? await CollectSubtreeChunksAsync(item, cancellationToken).ConfigureAwait(false)
+            : null;
+
         var cmd = new CommandDeleteItem(item.Id, DateTime.UtcNow);
         await SubmitOrThrowAsync(cmd, "Failed to delete item.", cancellationToken).ConfigureAwait(false);
 
+        if (chunksToCollect is { Count: > 0 })
+        {
+            _garbageCollector!.EnqueueChunks(chunksToCollect);
+        }
+
         return new DeleteItemResponse(request.RequestId);
+    }
+
+    private async Task<List<ChunkRecord>> CollectSubtreeChunksAsync(ItemInfo root, CancellationToken cancellationToken)
+    {
+        var collected = new List<ChunkRecord>();
+        var stack = new Stack<ItemInfo>();
+        stack.Push(root);
+
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (current.Kind == ItemKind.File)
+            {
+                var versions = await _store.ListVersionsAsync(current.Id, cancellationToken).ConfigureAwait(false);
+                foreach (var version in versions)
+                {
+                    var chunks = await _store.GetVersionChunksAsync(current.Id, version.Version, cancellationToken).ConfigureAwait(false);
+                    if (chunks.Count > 0)
+                    {
+                        collected.AddRange(chunks);
+                    }
+                }
+            }
+            else if (current.Kind == ItemKind.Folder)
+            {
+                var children = await _store.ListChildrenAsync(current.Id, cancellationToken).ConfigureAwait(false);
+                foreach (var child in children)
+                {
+                    stack.Push(child);
+                }
+            }
+        }
+
+        return collected;
     }
 
     private async Task<string> ResolveUserAsync(string? requestId, string? session, CancellationToken cancellationToken)

@@ -28,6 +28,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       KEEP_VERSIONS: ${KEEP_VERSIONS:-5}
       SNAPSHOT_INTERVAL_OPS: ${SNAPSHOT_INTERVAL_OPS:-100}
+      UPLOAD_TIMEOUT_MINUTES: ${UPLOAD_TIMEOUT_MINUTES:-60}
     healthcheck:
       test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/7000'"]
       interval: 5s
@@ -57,6 +58,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       KEEP_VERSIONS: ${KEEP_VERSIONS:-5}
       SNAPSHOT_INTERVAL_OPS: ${SNAPSHOT_INTERVAL_OPS:-100}
+      UPLOAD_TIMEOUT_MINUTES: ${UPLOAD_TIMEOUT_MINUTES:-60}
     healthcheck:
       test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/7000'"]
       interval: 5s
@@ -86,6 +88,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       KEEP_VERSIONS: ${KEEP_VERSIONS:-5}
       SNAPSHOT_INTERVAL_OPS: ${SNAPSHOT_INTERVAL_OPS:-100}
+      UPLOAD_TIMEOUT_MINUTES: ${UPLOAD_TIMEOUT_MINUTES:-60}
     healthcheck:
       test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/7000'"]
       interval: 5s

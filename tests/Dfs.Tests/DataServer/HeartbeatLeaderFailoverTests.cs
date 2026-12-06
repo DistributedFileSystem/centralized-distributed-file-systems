@@ -393,6 +393,12 @@ public sealed class HeartbeatLeaderFailoverTests : IAsyncDisposable
                         var reply = OnHeartbeat?.Invoke(req) ?? new HeartbeatResponse(req.RequestId);
                         await WriteReplyAsync(stream, MessageType.HeartbeatResponse, reply, ct).ConfigureAwait(false);
                     }
+                    else if (frame.Type == MessageType.ChunkReport)
+                    {
+                        var req = FrameSerialization.DeserializeJson<ChunkReport>(frame.Payload);
+                        var reply = new ChunkReportResponse(req.RequestId, new ValueList<string>());
+                        await WriteReplyAsync(stream, MessageType.ChunkReportResponse, reply, ct).ConfigureAwait(false);
+                    }
                 }
             }
             catch

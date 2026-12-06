@@ -196,6 +196,28 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
         {
         }
 
+        var acquired = false;
+        try
+        {
+            acquired = await _writeGate.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            if (acquired)
+            {
+                try
+                {
+                    _writeGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+        }
+
         _writeGate.Dispose();
         _state.Dispose();
     }
@@ -216,11 +238,24 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
             return CommandResult.Fail(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
         }
 
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return CommandResult.Fail(ErrorCode.Unavailable, "RaftMetadataStore is disposed.");
+        }
+
         var payload = CommandCodec.Serialize(command);
 
-        await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gateAcquired = false;
         try
         {
+            await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            gateAcquired = true;
+
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return CommandResult.Fail(ErrorCode.Unavailable, "RaftMetadataStore is disposed.");
+            }
+
             if (!IsLeader)
             {
                 return CommandResult.Fail(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
@@ -239,14 +274,24 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
                 return rejected;
             }
 
+            var applyTcs = new TaskCompletionSource<CommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             await _cluster.ReplicateAsync(
                 new ReadOnlyMemory<byte>(payload),
-                context: null,
+                context: applyTcs,
                 linkedCts.Token).ConfigureAwait(false);
 
             var commitIndex = _wal.LastCommittedEntryIndex;
             await _wal.WaitForApplyAsync(commitIndex, linkedCts.Token).ConfigureAwait(false);
+            if (applyTcs.Task.IsCompleted)
+            {
+                return await applyTcs.Task.ConfigureAwait(false);
+            }
+
             return CommandResult.Ok(_state.AppliedSeq());
+        }
+        catch (ObjectDisposedException)
+        {
+            return CommandResult.Fail(ErrorCode.Unavailable, "RaftMetadataStore is disposed.");
         }
         catch (NotLeaderException)
         {
@@ -262,113 +307,149 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
         }
         finally
         {
-            _writeGate.Release();
+            if (gateAcquired)
+            {
+                try
+                {
+                    _writeGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
         }
     }
 
     /// <inheritdoc />
-    public Task<ItemInfo?> FindItemByPathAsync(string path, CancellationToken cancellationToken = default)
+    public async Task<ItemInfo?> FindItemByPathAsync(string path, CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.FindItemByPathAsync(path, cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindItemByPathAsync(path, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<ItemInfo?> FindItemByIdAsync(string itemId, CancellationToken cancellationToken = default)
+    public async Task<ItemInfo?> FindItemByIdAsync(string itemId, CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.FindItemByIdAsync(itemId, cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindItemByIdAsync(itemId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<ItemInfo>> ListChildrenAsync(string folderId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ItemInfo>> ListChildrenAsync(string folderId, CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.ListChildrenAsync(folderId, cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.ListChildrenAsync(folderId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<VersionInfo>> ListVersionsAsync(string itemId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<VersionInfo>> ListVersionsAsync(string itemId, CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.ListVersionsAsync(itemId, cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.ListVersionsAsync(itemId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<ChunkRecord>> GetVersionChunksAsync(string itemId, int version, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ChunkRecord>> GetVersionChunksAsync(string itemId, int version, CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.GetVersionChunksAsync(itemId, version, cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.GetVersionChunksAsync(itemId, version, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<UploadRecord?> FindUploadAsync(string uploadId, CancellationToken cancellationToken = default)
+    public async Task<UploadRecord?> FindUploadAsync(string uploadId, CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.FindUploadAsync(uploadId, cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindUploadAsync(uploadId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<UserCredentials?> FindUserByNameAsync(string username, CancellationToken cancellationToken = default)
+    public async Task<UserCredentials?> FindUserByNameAsync(string username, CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.FindUserByNameAsync(username, cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindUserByNameAsync(username, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<UserCredentials?> FindUserByIdAsync(string userId, CancellationToken cancellationToken = default)
+    public async Task<UserCredentials?> FindUserByIdAsync(string userId, CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.FindUserByIdAsync(userId, cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindUserByIdAsync(userId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.ListUsersAsync(cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.ListUsersAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.ListGroupsAsync(cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.ListRolesAsync(cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.ListRolesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? itemId, string? subjectId, bool systemOnly, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? itemId, string? subjectId, bool systemOnly, CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.ListGrantsAsync(itemId, subjectId, systemOnly, cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.ListGrantsAsync(itemId, subjectId, systemOnly, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<SessionRecord?> FindSessionAsync(string token, CancellationToken cancellationToken = default)
+    public async Task<SessionRecord?> FindSessionAsync(string token, CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.FindSessionAsync(token, cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindSessionAsync(token, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<DataServerInfo>> ListDataServersAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<DataServerInfo>> ListDataServersAsync(CancellationToken cancellationToken = default)
     {
-        EnsureLeader();
-        return _state.ListDataServersAsync(cancellationToken);
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from, DateTime? to, string? userId, int limit, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from, DateTime? to, string? userId, int limit, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.ListAuditAsync(from, to, userId, limit, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task EnsureLinearizableLeaderReadAsync(CancellationToken cancellationToken)
     {
         EnsureLeader();
-        return _state.ListAuditAsync(from, to, userId, limit, cancellationToken);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cluster.LeadershipToken);
+        try
+        {
+            await _cluster.ApplyReadBarrierAsync(linkedCts.Token).ConfigureAwait(false);
+            var committedIndex = _wal.LastCommittedEntryIndex;
+            if (committedIndex > _state.AppliedSeq())
+            {
+                await _wal.WaitForApplyAsync(committedIndex, linkedCts.Token).ConfigureAwait(false);
+            }
+        }
+        catch (NotLeaderException)
+        {
+            throw new DfsException(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new DfsException(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
+        }
+        catch (InvalidOperationException) when (!IsLeader)
+        {
+            throw new DfsException(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
+        }
     }
 
     private void EnsureLeader()

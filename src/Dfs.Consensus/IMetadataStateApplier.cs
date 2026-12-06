@@ -19,6 +19,9 @@ public interface IMetadataStateApplier : IDisposable
     /// <summary>Applies a committed command at the given monotonic log sequence number.</summary>
     void Apply(long seq, IMetadataCommand command);
 
+    /// <summary>Atomically advances <c>applied_seq</c> when a committed log entry is deterministically rejected.</summary>
+    void AdvanceAppliedSeq(long seq);
+
     Task<ItemInfo?> FindItemByPathAsync(string path, CancellationToken cancellationToken = default);
     Task<ItemInfo?> FindItemByIdAsync(string itemId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ItemInfo>> ListChildrenAsync(string folderId, CancellationToken cancellationToken = default);

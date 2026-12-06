@@ -138,7 +138,7 @@ public sealed class NamespaceHandler
                 var audit = await _store.SubmitAsync(new RecordAudit(userId, nameof(MessageType.ListDir), child.Path,
                     false, DateTime.UtcNow), cancellationToken).ConfigureAwait(false);
                 if (!audit.Success)
-                    throw new DfsException(audit.Error ?? ErrorCode.Internal, audit.Message ?? "Failed to record audit.");
+                    throw new DfsException(audit.Error ?? ErrorCode.Internal, audit.Message ?? "Failed to record audit.", audit.Details);
             }
         }
         return new ListDirResponse(request.RequestId, new ValueList<ItemInfo>(visible));
@@ -331,7 +331,7 @@ public sealed class NamespaceHandler
         var result = await _store.SubmitAsync(command, cancellationToken).ConfigureAwait(false);
         if (!result.Success)
         {
-            throw new DfsException(result.Error ?? ErrorCode.BadRequest, result.Message ?? defaultMessage);
+            throw new DfsException(result.Error ?? ErrorCode.BadRequest, result.Message ?? defaultMessage, result.Details);
         }
     }
 
@@ -339,4 +339,3 @@ public sealed class NamespaceHandler
         await _store.FindItemByIdAsync(itemId, cancellationToken).ConfigureAwait(false)
         ?? throw new DfsException(ErrorCode.Internal, $"Item '{itemId}' was not found after commit.");
 }
-

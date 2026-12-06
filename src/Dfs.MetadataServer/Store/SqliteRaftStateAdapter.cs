@@ -47,6 +47,15 @@ public sealed class SqliteRaftStateAdapter : IMetadataStateApplier
         }
     }
 
+    /// <inheritdoc />
+    public void AdvanceAppliedSeq(long seq)
+    {
+        lock (_gate)
+        {
+            _state.AdvanceAppliedSeq(seq);
+        }
+    }
+
     /// <summary>Marks alive data servers whose last heartbeat is older than <paramref name="cutoff"/> as Dead.</summary>
     public int MarkDeadServers(DateTime cutoff)
     {

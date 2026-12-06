@@ -1,4 +1,5 @@
 using System.Buffers;
+using Dfs.Shared.Metadata;
 using DotNext.IO;
 using DotNext.Net.Cluster.Consensus.Raft.StateMachine;
 
@@ -51,9 +52,22 @@ internal sealed class RaftMetadataStateMachine : IStateMachine
         }
 
         var command = CommandCodec.Deserialize(payload);
-        if (_applier.Validate(command) is null)
+        var rejected = _applier.Validate(command);
+        CommandResult result;
+        if (rejected is null)
         {
             _applier.Apply(entry.Index, command);
+            result = CommandResult.Ok(entry.Index);
+        }
+        else
+        {
+            _applier.AdvanceAppliedSeq(entry.Index);
+            result = rejected;
+        }
+
+        if (entry.Context is TaskCompletionSource<CommandResult> tcs)
+        {
+            tcs.TrySetResult(result);
         }
 
         return 0L;

@@ -12,6 +12,10 @@ using CreateFolder = Dfs.Shared.Commands.CreateFolder;
 using CreateUser = Dfs.Shared.Commands.CreateUser;
 using DeleteItem = Dfs.Shared.Commands.DeleteItem;
 using RenameItem = Dfs.Shared.Commands.RenameItem;
+using CommandBeginUpload = Dfs.Shared.Commands.BeginUpload;
+using CommandCommitUpload = Dfs.Shared.Commands.CommitUpload;
+using CreateRole = Dfs.Shared.Commands.CreateRole;
+using UpdateRole = Dfs.Shared.Commands.UpdateRole;
 
 namespace Dfs.Tests.Consensus;
 
@@ -61,6 +65,40 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
             new UpdateHeartbeat("ds-1", 4L * 1024 * 1024 * 1024, 12, T0.AddSeconds(5)),
             new RenameItem("f-1", "projects-renamed", T0.AddSeconds(10)),
             new DeleteItem("f-1", T0.AddSeconds(15)),
+            new CommandBeginUpload(
+                "up-1",
+                "file-1",
+                RootId,
+                "report.pdf",
+                "u-1",
+                4096,
+                0,
+                2048,
+                new ValueList<PlannedChunk>([new PlannedChunk(0, "c-0", new ValueList<string>(["ds-1", "ds-2"]))]),
+                T0.AddSeconds(20)),
+            new CommandCommitUpload(
+                "up-1",
+                new ValueList<ChecksumInfo>([new ChecksumInfo("c-0", 2048, "abc123")]),
+                5,
+                T0.AddSeconds(25)),
+            new CreateRole(
+                "role-custom",
+                "Auditor",
+                RoleScope.System,
+                new ValueList<string>(["audit.view", "cluster.view"]),
+                T0.AddSeconds(30)),
+            new UpdateRole(
+                "role-custom",
+                new ValueList<string>(["audit.view"]),
+                T0.AddSeconds(35)),
+            new SetGrant(
+                "grant-1",
+                "role-custom",
+                SubjectType.User,
+                "u-1",
+                null,
+                T0.AddSeconds(40)),
+            new RecordAudit("u-1", "CreateFolder", "/projects", true, T0.AddSeconds(45)),
         ];
 
         foreach (var command in commands)
@@ -236,12 +274,10 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
         Assert.NotEqual(initialLeader.NodeId, newLeader!.NodeId);
         Assert.True(newLeader.Store.CurrentTerm >= initialTerm);
 
-        // Committed data from before failover must be preserved on the new leader.
-        await WaitUntilAsync(async () =>
-        {
-            var item = await newLeader.Store.FindItemByPathAsync("/before-failover");
-            return item is not null && item.Id == "f-before";
-        }, ReplicationTimeout, "Pre-failover committed folder must be readable on the new leader.");
+        // Committed data from before failover must be immediately readable via linearizable read on the new leader.
+        var beforeItem = await newLeader.Store.FindItemByPathAsync("/before-failover");
+        Assert.NotNull(beforeItem);
+        Assert.Equal("f-before", beforeItem!.Id);
 
         // New writes must succeed on the new leader.
         var postFailoverResult = await newLeader.Store.SubmitAsync(
@@ -269,6 +305,123 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
 
         var readmeContent = File.ReadAllText(readmePath);
         Assert.Contains("0005-raft-library-dotnext.md", readmeContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ThreeNodeCluster_RestartFollowerWithExistingWalAndSqlite_ReplaysIdempotentlyAndCommitsNewData()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "dfs-raft-restart-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(baseDir);
+        _tempDirs.Add(baseDir);
+
+        var raftPorts = AllocateDistinctFreePorts(3);
+        var clientPorts = AllocateDistinctFreePorts(3);
+
+        var peers = Enumerable.Range(0, 3)
+            .Select(i => new RaftPeerConfig(
+                NodeId: $"meta-{i + 1}",
+                RaftEndPoint: new IPEndPoint(IPAddress.Loopback, raftPorts[i]),
+                ClientAddress: $"127.0.0.1:{clientPorts[i]}"))
+            .ToList();
+
+        var optionsList = new RaftClusterOptions[3];
+        var dbPaths = new string[3];
+        var nodes = new List<TestNode>(3);
+
+        for (var i = 0; i < 3; i++)
+        {
+            var nodeDir = Path.Combine(baseDir, $"node-{i + 1}");
+            var walDir = Path.Combine(nodeDir, "wal");
+            Directory.CreateDirectory(walDir);
+            dbPaths[i] = Path.Combine(nodeDir, "metadata.db");
+
+            var endpoint = new IPEndPoint(IPAddress.Loopback, raftPorts[i]);
+            optionsList[i] = new RaftClusterOptions(
+                NodeId: peers[i].NodeId,
+                ListenEndPoint: endpoint,
+                PublicRaftEndPoint: endpoint,
+                ClientAddress: peers[i].ClientAddress,
+                Peers: peers,
+                WalDirectory: walDir,
+                LowerElectionTimeoutMs: 150,
+                UpperElectionTimeoutMs: 300,
+                HeartbeatThreshold: 0.5);
+
+            var state = new SqliteRaftStateAdapter(dbPaths[i]);
+            var store = new RaftMetadataStore(optionsList[i], state);
+            nodes.Add(new TestNode(peers[i].NodeId, peers[i].ClientAddress, state, store));
+        }
+
+        TestNode? restartedNode = null;
+        try
+        {
+            await Task.WhenAll(nodes.Select(n => n.Store.StartAsync()));
+
+            TestNode? leader = null;
+            await WaitUntilAsync(() =>
+            {
+                leader = nodes.FirstOrDefault(n => n.Store.IsLeader);
+                return Task.FromResult(leader is not null);
+            }, ElectionTimeout, "Cluster failed to elect a leader.");
+
+            var preRestart = await leader!.Store.SubmitAsync(
+                new CreateFolder("f-pre-restart", RootId, "pre-restart", "u-owner", T0));
+            Assert.True(preRestart.Success, $"Expected pre-restart commit to succeed, got {preRestart.Error}: {preRestart.Message}");
+
+            var followerIndex = nodes.FindIndex(n => !n.Store.IsLeader);
+            Assert.True(followerIndex >= 0);
+            var follower = nodes[followerIndex];
+
+            await WaitUntilAsync(async () =>
+            {
+                var item = await follower.State.FindItemByPathAsync("/pre-restart");
+                return item is not null && item.Id == "f-pre-restart";
+            }, ReplicationTimeout, "Follower should receive /pre-restart before stopping.");
+
+            // Stop and dispose follower while keeping its WAL directory and metadata.db intact.
+            await follower.StopAsync();
+            await follower.Store.DisposeAsync();
+            follower.State.Dispose();
+
+            // Restart follower reusing the exact same WalDirectory and metadata.db.
+            var restartedState = new SqliteRaftStateAdapter(dbPaths[followerIndex]);
+            var restartedStore = new RaftMetadataStore(optionsList[followerIndex], restartedState);
+            restartedNode = new TestNode(peers[followerIndex].NodeId, peers[followerIndex].ClientAddress, restartedState, restartedStore);
+            nodes[followerIndex] = restartedNode;
+            await restartedStore.StartAsync();
+
+            // Commit a new folder after follower restart and verify consistent replication without duplicate-key errors.
+            var activeLeader = nodes.FirstOrDefault(n => n.Store.IsLeader);
+            if (activeLeader is null)
+            {
+                await WaitUntilAsync(() =>
+                {
+                    activeLeader = nodes.FirstOrDefault(n => n.Store.IsLeader);
+                    return Task.FromResult(activeLeader is not null);
+                }, ElectionTimeout, "Cluster should have an active leader after follower restart.");
+            }
+
+            var postRestart = await activeLeader!.Store.SubmitAsync(
+                new CreateFolder("f-post-restart", RootId, "post-restart", "u-owner", T0.AddSeconds(5)));
+            Assert.True(postRestart.Success, $"Expected post-restart commit to succeed, got {postRestart.Error}: {postRestart.Message}");
+
+            await WaitUntilAsync(async () =>
+            {
+                var pre = await restartedNode.State.FindItemByPathAsync("/pre-restart");
+                var post = await restartedNode.State.FindItemByPathAsync("/post-restart");
+                return pre is not null && pre.Id == "f-pre-restart" &&
+                       post is not null && post.Id == "f-post-restart";
+            }, ReplicationTimeout, "Restarted follower should preserve /pre-restart and replicate /post-restart.");
+        }
+        finally
+        {
+            foreach (var node in nodes)
+            {
+                try { await node.StopAsync(); } catch { }
+                try { await node.Store.DisposeAsync(); } catch { }
+                try { node.State.Dispose(); } catch { }
+            }
+        }
     }
 
     [Fact]

@@ -68,7 +68,7 @@ public sealed class SessionService(IMetadataStore store, TimeProvider? timeProvi
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var result = await store.SubmitAsync(new CreateSession(token, user.Id, expiry, now), cancellationToken);
         if (!result.Success)
-            throw new DfsException(result.Error ?? ErrorCode.BadRequest, result.Message ?? "Session could not be created.");
+            throw new DfsException(result.Error ?? ErrorCode.BadRequest, result.Message ?? "Session could not be created.", result.Details);
 
         var groups = await store.ListGroupsAsync(cancellationToken);
         var groupIds = groups.Where(group => group.MemberIds.Contains(user.Id))
@@ -102,7 +102,7 @@ public sealed class SessionService(IMetadataStore store, TimeProvider? timeProvi
         await RequireActiveUserAsync(request.Session, cancellationToken);
         var result = await store.SubmitAsync(new DeleteSession(request.Session, Now()), cancellationToken);
         if (!result.Success)
-            throw new DfsException(result.Error ?? ErrorCode.BadRequest, result.Message ?? "Session could not be deleted.");
+            throw new DfsException(result.Error ?? ErrorCode.BadRequest, result.Message ?? "Session could not be deleted.", result.Details);
         return new LogoutResponse(request.RequestId);
     }
 

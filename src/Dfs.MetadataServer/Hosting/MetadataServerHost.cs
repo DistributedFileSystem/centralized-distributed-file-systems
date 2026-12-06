@@ -67,7 +67,14 @@ public sealed class MetadataServerHost : IAsyncDisposable
         else
         {
             Directory.CreateDirectory(config.DataDir);
-            if (config.RaftPort > 0 && config.RaftPeers is { Count: > 0 })
+            var hasRaftPort = config.RaftPort > 0;
+            var hasRaftPeers = config.RaftPeers is { Count: > 0 };
+            if (hasRaftPort != hasRaftPeers)
+            {
+                throw new InvalidOperationException("Both RAFT_PORT (> 0) and RAFT_PEERS (non-empty) must be configured together to enable Raft mode.");
+            }
+
+            if (hasRaftPort && hasRaftPeers)
             {
                 var raftOptions = BuildRaftOptions(config);
                 _raftStateAdapter = new SqliteRaftStateAdapter(config.DatabasePath);
@@ -529,7 +536,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
         var result = await Store.SubmitAsync(new RecordAudit(record.UserId, frame.Type.ToString(), target,
             allowed, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
         if (!result.Success)
-            throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Failed to record audit.");
+            throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Failed to record audit.", result.Details);
     }
 
     private static Task WriteErrorAsync(
@@ -637,6 +644,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
             throw new FormatException($"Invalid RAFT_PEERS entry '{entry}'. NodeId, Raft endpoint, and client address must be non-empty.");
         }
 
+        _ = ParseEndPoint(clientAddr);
         return new RaftPeerConfig(nodeId, ParseEndPoint(raftAddr), clientAddr);
     }
 
@@ -689,8 +697,14 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     return;
                 }
             }
-            catch (InvalidOperationException) when (!cancellationToken.IsCancellationRequested)
+            catch (InvalidOperationException ex) when (!cancellationToken.IsCancellationRequested)
             {
+                if (raftStore.IsLeader)
+                {
+                    Console.Error.WriteLine($"[MetadataServerHost] Permanent error during Raft startup seeding: {ex.Message}");
+                    return;
+                }
+
                 try
                 {
                     await Task.Delay(100, cancellationToken).ConfigureAwait(false);
@@ -706,7 +720,15 @@ public sealed class MetadataServerHost : IAsyncDisposable
             }
             catch (OperationCanceledException)
             {
-                // Transient leadership cancellation while seeding; retry if still running.
+                // Transient leadership cancellation while seeding; delay and retry if still running.
+                try
+                {
+                    await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
             }
         }
     }

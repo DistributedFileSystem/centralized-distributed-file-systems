@@ -29,6 +29,7 @@ public sealed class TransferHandler
     private readonly long _maxFileSize;
     private readonly int _keepVersions;
     private readonly int _replicationFactor;
+    private readonly bool _allowSameHostReplicas;
     private readonly ChunkGarbageCollector? _garbageCollector;
 
     /// <summary>
@@ -43,7 +44,8 @@ public sealed class TransferHandler
         long maxFileSize = 2L * 1024 * 1024 * 1024,
         int keepVersions = 5,
         ChunkGarbageCollector? garbageCollector = null,
-        int replicationFactor = Dfs.MetadataServer.Config.MetadataServerConfig.DefaultReplicationFactor)
+        int replicationFactor = Dfs.MetadataServer.Config.MetadataServerConfig.DefaultReplicationFactor,
+        bool allowSameHostReplicas = Dfs.MetadataServer.Config.MetadataServerConfig.DefaultAllowSameHostReplicas)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _tokenSigner = tokenSigner ?? throw new ArgumentNullException(nameof(tokenSigner));
@@ -54,6 +56,7 @@ public sealed class TransferHandler
         _keepVersions = keepVersions;
         if (replicationFactor < 1) throw new ArgumentOutOfRangeException(nameof(replicationFactor));
         _replicationFactor = replicationFactor;
+        _allowSameHostReplicas = allowSameHostReplicas;
         _garbageCollector = garbageCollector;
     }
 
@@ -180,20 +183,18 @@ public sealed class TransferHandler
             itemId = Guid.NewGuid().ToString("D");
         }
 
-        // Data Server Allocation ("Chọn Data Server theo chỗ trống")
+        // Data Server Allocation ("Chọn Data Server theo chỗ trống", tối đa 1 bản sao / laptop)
         var allServers = await _store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
-        var aliveServers = allServers
-            .Where(s => s.Status == DataServerStatus.Alive)
-            .GroupBy(s => s.Address, StringComparer.OrdinalIgnoreCase)
-            .Select(group => group.OrderByDescending(s => s.FreeBytes).First())
-            .ToList();
-        if (aliveServers.Count < _replicationFactor)
+        var aliveServers = ChunkPlacement.GetAliveServers(allServers);
+        if (ChunkPlacement.CountDistinctDomains(aliveServers, _allowSameHostReplicas) < _replicationFactor)
         {
-            throw new DfsException(ErrorCode.Unavailable, $"Replication factor {_replicationFactor} requires {_replicationFactor} alive data servers.");
+            throw new DfsException(
+                ErrorCode.Unavailable,
+                $"Replication factor {_replicationFactor} requires {_replicationFactor} alive data servers on distinct hosts.");
         }
 
         var chunkCount = request.Size == 0 ? 0 : (int)Math.Ceiling((double)request.Size / _defaultChunkSize);
-        var serverFreeMap = aliveServers.ToDictionary(s => s.Address, s => s.FreeBytes);
+        var serverFreeMap = aliveServers.ToDictionary(s => s.Address, s => s.FreeBytes, StringComparer.OrdinalIgnoreCase);
 
         var plannedChunks = new List<PlannedChunk>(chunkCount);
         var uploadChunks = new List<UploadChunk>(chunkCount);
@@ -201,16 +202,15 @@ public sealed class TransferHandler
         for (var i = 0; i < chunkCount; i++)
         {
             var chunkBytes = (int)Math.Min((long)_defaultChunkSize, request.Size - (long)i * _defaultChunkSize);
-            var selectedServers = serverFreeMap
-                .Where(kv => kv.Value >= chunkBytes)
-                .OrderByDescending(kv => kv.Value)
-                .ThenBy(kv => kv.Key, StringComparer.Ordinal)
-                .Take(_replicationFactor)
-                .Select(kv => kv.Key)
-                .ToArray();
+            var selectedServers = ChunkPlacement.SelectReplicas(
+                aliveServers,
+                serverFreeMap,
+                chunkBytes,
+                _replicationFactor,
+                _allowSameHostReplicas);
             if (selectedServers.Length < _replicationFactor)
             {
-                throw new DfsException(ErrorCode.Unavailable, "Insufficient storage capacity on data servers.");
+                throw new DfsException(ErrorCode.Unavailable, "Insufficient storage capacity on distinct hosts for replication.");
             }
 
             foreach (var server in selectedServers)

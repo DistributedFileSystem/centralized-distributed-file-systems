@@ -746,14 +746,19 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 var frame = await FrameCodec.ReadChunkFrameAsync<ReadChunkResponse>(stream, MessageType.ReadChunkResponse, timeoutCts.Token).ConfigureAwait(false);
                 if (frame is null)
                 {
-                    throw new DfsException(ErrorCode.Internal, $"Failed to receive chunk frame for '{chunk.ChunkId}'.");
+                    throw new DfsException(ErrorCode.Unavailable, $"Data server '{serverEndpoint}' closed the connection while reading chunk '{chunk.ChunkId}'.");
                 }
+                if (frame.Header.RequestId != readReqId || frame.Header.ChunkId != chunk.ChunkId ||
+                    frame.Header.Size != chunk.Size || frame.ChunkBytes.Length != chunk.Size)
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned invalid metadata for chunk '{chunk.ChunkId}'.");
+
                 var bytes = frame.ChunkBytes.ToArray();
 
                 var actualSha = Convert.ToHexStringLower(SHA256.HashData(bytes));
-                if (!string.Equals(actualSha, chunk.Sha256, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(actualSha, chunk.Sha256, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(frame.Header.Sha256, chunk.Sha256, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new DfsException(ErrorCode.Internal, $"Downloaded chunk '{chunk.ChunkId}' checksum mismatch: expected '{chunk.Sha256}', got '{actualSha}'.");
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned a checksum mismatch for chunk '{chunk.ChunkId}'.");
                 }
 
                 return bytes;

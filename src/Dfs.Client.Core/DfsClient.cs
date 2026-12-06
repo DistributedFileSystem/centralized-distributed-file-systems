@@ -181,7 +181,10 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         }
     }
 
-    private async Task ConnectInternalAsync(CancellationToken cancellationToken)
+    private async Task ConnectInternalAsync(
+        CancellationToken cancellationToken,
+        IEnumerable<string>? candidates = null,
+        ISet<string>? failedEndpoints = null)
     {
         if (IsConnected)
         {
@@ -194,14 +197,20 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         DfsException? versionMismatchError = null;
         DfsException? badRequestError = null;
 
-        foreach (var endpoint in _endpoints)
+        var endpoints = candidates?.ToArray() ?? _endpoints;
+        foreach (var endpoint in endpoints)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var endpointKey = endpoint?.Trim() ?? string.Empty;
+            if (failedEndpoints?.Contains(endpointKey) == true)
+            {
+                continue;
+            }
 
             TcpClient? tcpClient = null;
             try
             {
-                var (host, port) = ParseEndpoint(endpoint);
+                var (host, port) = ParseEndpoint(endpointKey);
 
                 tcpClient = new TcpClient();
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -237,7 +246,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
 
                 _tcpClient = tcpClient;
                 _stream = stream;
-                _connectedEndpoint = endpoint;
+                _connectedEndpoint = endpointKey;
                 _connectedNodeId = response.NodeId;
                 return;
             }
@@ -249,18 +258,21 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             catch (DfsException ex) when (ex.Code == ErrorCode.VersionMismatch)
             {
                 tcpClient?.Dispose();
+                failedEndpoints?.Add(endpointKey);
                 versionMismatchError ??= ex;
                 errors.Add(ex);
             }
             catch (DfsException ex) when (ex.Code == ErrorCode.BadRequest)
             {
                 tcpClient?.Dispose();
+                failedEndpoints?.Add(endpointKey);
                 badRequestError ??= ex;
                 errors.Add(ex);
             }
             catch (Exception ex)
             {
                 tcpClient?.Dispose();
+                failedEndpoints?.Add(endpointKey);
                 errors.Add(new InvalidOperationException($"Endpoint '{endpoint}' failed: {ex.Message}", ex));
             }
         }
@@ -277,7 +289,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
 
         throw new DfsException(
             ErrorCode.Unavailable,
-            $"Could not connect to any metadata server endpoint ({string.Join(", ", _endpoints)}).");
+            $"Could not connect to any metadata server endpoint ({string.Join(", ", endpoints)}).");
     }
 
     /// <inheritdoc />
@@ -304,68 +316,23 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     public async Task LogoutAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        linkedCts.CancelAfter(_options.RequestTimeout);
-        var token = linkedCts.Token;
-
-        await _streamLock.WaitAsync(token).ConfigureAwait(false);
+        var requestId = Guid.NewGuid().ToString("D");
         try
         {
-            string? sessionToRevoke;
-            lock (_sessionLock)
-            {
-                sessionToRevoke = _session;
-            }
-
-            if (sessionToRevoke is null)
-            {
-                return;
-            }
-
-            try
-            {
-                await EnsureConnectedInternalAsync(token).ConfigureAwait(false);
-
-                var reqId = Guid.NewGuid().ToString("D");
-                var req = new Logout(reqId, sessionToRevoke);
-
-                await FrameCodec.WriteMessageAsync(_stream!, MessageType.Logout, req, token).ConfigureAwait(false);
-                var rawFrame = await FrameCodec.ReadRawFrameAsync(_stream!, token).ConfigureAwait(false);
-                if (rawFrame is null)
-                {
-                    DisconnectInternal();
-                }
-                else if (rawFrame.Type != MessageType.LogoutResponse && rawFrame.Type != MessageType.Error)
-                {
-                    DisconnectInternal();
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                DisconnectInternal();
-                throw;
-            }
-            catch (Exception)
-            {
-                // Disconnect on any failure/timeout during logout to ensure no dirty bytes remain on the socket
-                DisconnectInternal();
-            }
-            finally
-            {
-                lock (_sessionLock)
-                {
-                    ClearSessionLocked(expired: false);
-                }
-            }
+            await SendAndReceiveAsync<Logout, LogoutResponse>(
+                requestId, MessageType.Logout, MessageType.LogoutResponse,
+                session => new Logout(requestId, session!),
+                requiresSession: false, cancellationToken,
+                responseWhenSessionMissing: new LogoutResponse(requestId)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        finally
+        catch (Exception)
         {
-            _streamLock.Release();
+            // A failed logout still drops the local session. The shared request path
+            // disconnects if the socket may contain an incomplete response.
         }
     }
 
@@ -907,7 +874,8 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         MessageType expectedResponseType,
         Func<string?, TReq> requestFactory,
         bool requiresSession,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TRes? responseWhenSessionMissing = null)
         where TReq : class
         where TRes : class
     {
@@ -926,51 +894,106 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             string? session;
             lock (_sessionLock)
             {
+                CheckSessionExpiryLocked();
                 session = _session;
             }
 
+            if (session is null && responseWhenSessionMissing is not null)
+            {
+                return responseWhenSessionMissing;
+            }
+
             var request = requestFactory(session);
+            var rejectedEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            RawFrame rawFrame;
+            while (true)
+            {
+                await EnsureConnectedInternalAsync(token).ConfigureAwait(false);
 
-            await EnsureConnectedInternalAsync(token).ConfigureAwait(false);
-
-            try
-            {
-                await FrameCodec.WriteMessageAsync(_stream!, requestType, request, token).ConfigureAwait(false);
-            }
-            catch
-            {
-                DisconnectInternal();
-                throw;
-            }
-
-            RawFrame? rawFrame;
-            try
-            {
-                rawFrame = await FrameCodec.ReadRawFrameAsync(_stream!, token).ConfigureAwait(false);
-            }
-            catch
-            {
-                DisconnectInternal();
-                throw;
-            }
-
-            if (rawFrame is null)
-            {
-                DisconnectInternal();
-                throw new DfsException(ErrorCode.Unavailable, "Connection closed by metadata server (EOF).");
-            }
-
-            if (rawFrame.Type == MessageType.Error)
-            {
-                ErrorResponse error;
                 try
                 {
-                    error = FrameSerialization.DeserializeJson<ErrorResponse>(rawFrame.Payload);
+                    await FrameCodec.WriteMessageAsync(_stream!, requestType, request, token).ConfigureAwait(false);
                 }
                 catch
                 {
                     DisconnectInternal();
                     throw;
+                }
+
+                RawFrame? receivedFrame;
+                try
+                {
+                    receivedFrame = await FrameCodec.ReadRawFrameAsync(_stream!, token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    DisconnectInternal();
+                    throw;
+                }
+
+                if (receivedFrame is null)
+                {
+                    DisconnectInternal();
+                    throw new DfsException(ErrorCode.Unavailable, "Connection closed by metadata server (EOF).");
+                }
+
+                if (receivedFrame.Type != MessageType.Error)
+                {
+                    rawFrame = receivedFrame;
+                    break;
+                }
+
+                ErrorResponse error;
+                try
+                {
+                    error = FrameSerialization.DeserializeJson<ErrorResponse>(receivedFrame.Payload);
+                }
+                catch
+                {
+                    DisconnectInternal();
+                    throw;
+                }
+
+                if (error.Code == ErrorCode.NotLeader)
+                {
+                    rejectedEndpoints.Add(_connectedEndpoint!);
+                    if (rejectedEndpoints.Count >= Math.Max(3, _endpoints.Count * 2))
+                    {
+                        DisconnectInternal();
+                        throw new DfsException(error.Code, error.Message, error.Details);
+                    }
+
+                    var candidates = new List<string>();
+                    if (error.Details is not null &&
+                        error.Details.TryGetValue("leader", out var leaderValue) &&
+                        leaderValue.ValueKind == JsonValueKind.String)
+                    {
+                        var leader = leaderValue.GetString()?.Trim();
+                        if (!string.IsNullOrWhiteSpace(leader) && !rejectedEndpoints.Contains(leader))
+                        {
+                            try
+                            {
+                                ParseEndpoint(leader);
+                                candidates.Add(leader);
+                            }
+                            catch (ArgumentException)
+                            {
+                                // An invalid hint must not prevent trying configured endpoints.
+                            }
+                        }
+                    }
+
+                    candidates.AddRange(_endpoints.Select(endpoint => endpoint?.Trim() ?? string.Empty)
+                        .Where(endpoint => !rejectedEndpoints.Contains(endpoint) &&
+                            !candidates.Contains(endpoint, StringComparer.OrdinalIgnoreCase)));
+                    DisconnectInternal();
+                    if (candidates.Count == 0)
+                    {
+                        throw new DfsException(error.Code, error.Message, error.Details);
+                    }
+
+                    await ConnectInternalAsync(token, candidates, rejectedEndpoints).ConfigureAwait(false);
+                    continue;
                 }
 
                 if (requiresSession && error.Code == ErrorCode.Unauthorized)
@@ -1047,6 +1070,14 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         }
         finally
         {
+            if (requestType == MessageType.Logout)
+            {
+                lock (_sessionLock)
+                {
+                    ClearSessionLocked(expired: false);
+                }
+            }
+
             _streamLock.Release();
         }
     }

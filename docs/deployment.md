@@ -4,7 +4,8 @@ Cùng một Dockerfile cho cả hai mode; chỉ khác file env. Không có CD: m
 
 | Mode | Ở đâu | Cách chạy | Dùng cho |
 | --- | --- | --- | --- |
-| Single machine | 1 laptop | `docker compose -f deploy/docker-compose.yml up --build`: 1 Metadata Server + 5 Data Server, mỗi cái một volume và port | Phát triển, demo nhanh |
+| Single machine (Stage 1) | 1 laptop | `docker compose -f deploy/docker-compose.yml up --build`: 1 Metadata Server + 5 Data Server, mỗi cái một volume và port | Phát triển, demo nhanh |
+| Single machine (Stage 2 HA) | 1 laptop | `docker compose -f deploy/docker-compose.ha.yml --env-file deploy/env/local.example.env up --build`: 3 Metadata node (Raft) + 5 Data Server | Kiểm thử HA, Raft failover, CI |
 | LAN cluster | 5 laptop | Mỗi laptop: `docker compose -f deploy/node.yml --env-file deploy/env/laptopN.env up --build` | Integration test, demo cuối |
 
 ## Bố trí laptop
@@ -28,6 +29,8 @@ Mỗi laptop vừa là storage node vừa là user: mỗi thành viên đăng nh
 | `LISTEN_PORT` | Port node lắng nghe | `7001` |
 | `ADVERTISE_HOST` | Địa chỉ laptop khác dùng để kết nối tới node (IP LAN của laptop) | `192.168.10.13` |
 | `METADATA_ENDPOINTS` | Địa chỉ metadata: stage 1 một, stage 2 ba (phân cách bằng dấu phẩy) | `192.168.10.11:7000` |
+| `RAFT_PORT` | Port TCP nội bộ dùng cho Raft RPC giữa các Metadata node (Stage 2) | `7100` |
+| `RAFT_PEERS` | Danh sách toàn bộ Metadata peer trong cụm Raft dạng `nodeId=raftHost:raftPort\|clientHost:clientPort`, phân cách bằng dấu phẩy | `m1=metadata-1:7100\|metadata-1:7000,m2=metadata-2:7100\|metadata-2:7000,m3=metadata-3:7100\|metadata-3:7000` |
 | `DATA_DIR` | Thư mục (Docker volume) cho SQLite hoặc chunk | `/data` |
 | `TOKEN_KEY` | Secret HMAC chung, lấy từ file env, không commit | — |
 | `ADMIN_USER`, `ADMIN_PASSWORD` | Admin đầu tiên, chỉ dùng lần khởi động đầu | — |
@@ -36,6 +39,23 @@ Mỗi laptop vừa là storage node vừa là user: mỗi thành viên đăng nh
 | `CAPACITY_BYTES` | Giới hạn dung lượng Data Server tính theo byte (`0` = tự động) | `0` |
 
 > **Lỗi hay gặp nhất:** Data Server đăng ký bằng IP nội bộ Docker (ví dụ `172.18.0.3`). Client ở laptop khác không kết nối được. Luôn đặt `ADVERTISE_HOST` = IP LAN của laptop.
+
+## Chế độ High Availability (Stage 2 – 3 Metadata node)
+
+Để chạy cụm HA cục bộ gồm **3 Metadata node** (`metadata-1`, `metadata-2`, `metadata-3`, chạy Raft) và **5 Data Server** (`data-1`..`data-5`) trên cùng một máy, dùng file `deploy/docker-compose.ha.yml` (Stage 1 `deploy/docker-compose.yml` vẫn giữ nguyên):
+
+```bash
+docker compose -f deploy/docker-compose.ha.yml --env-file deploy/env/local.example.env up --build
+```
+
+- Ba Metadata node chia sẻ mạng bridge `dfs-net`, sử dụng `RAFT_PORT=7100` và `RAFT_PEERS` để bầu chọn leader và replicate log; cổng client được publish ra máy host lần lượt là `127.0.0.1:7000`, `127.0.0.1:7010`, `127.0.0.1:7020`.
+- Mỗi Metadata node (`metadata-1-data`..`metadata-3-data`) và Data Server (`data-1-data`..`data-5-data`) gắn Docker volume riêng cho `/data`.
+- Để chạy kiểm thử Raft failover tự động (giống job `raft-failover-tests` trên CI):
+
+```bash
+set -a && source deploy/env/local.example.env && set +a
+bash deploy/scripts/ci-raft-failover.sh
+```
 
 ## Triển khai LAN cluster (5 laptop)
 

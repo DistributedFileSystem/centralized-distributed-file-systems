@@ -98,7 +98,7 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task UploadFileAsync_WithReplicationFactorThree_WritesAllReplicasThroughPipeline()
+    public async Task ReplicatedFile_DownloadFallsBackWhenFirstReplicaIsCorruptOrOffline()
     {
         await InitializeClusterAsync(replicationFactor: 3, allowSameHostReplicas: true);
         Assert.NotNull(_client);
@@ -124,6 +124,17 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
         Assert.Equal(payload, (await _storage.ReadChunkAsync(chunk.ChunkId)).Data);
         Assert.Equal(payload, (await secondStorage.ReadChunkAsync(chunk.ChunkId)).Data);
         Assert.Equal(payload, (await thirdStorage.ReadChunkAsync(chunk.ChunkId)).Data);
+
+        await _storage.WriteChunkAsync(chunk.ChunkId, "damaged replica"u8.ToArray());
+        using var afterCorruption = new MemoryStream();
+        await _client.DownloadFileAsync("/replicated.txt", afterCorruption);
+        Assert.Equal(payload, afterCorruption.ToArray());
+
+        Assert.NotNull(_dataHost);
+        await _dataHost.StopAsync();
+        using var afterFailure = new MemoryStream();
+        await _client.DownloadFileAsync("/replicated.txt", afterFailure);
+        Assert.Equal(payload, afterFailure.ToArray());
     }
 
     [Fact]

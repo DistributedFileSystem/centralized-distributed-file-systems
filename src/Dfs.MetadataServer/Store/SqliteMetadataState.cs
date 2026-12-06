@@ -47,6 +47,10 @@ internal sealed class SqliteMetadataState : IDisposable
     /// <summary>Gets the seq of the last applied op log line.</summary>
     public long AppliedSeq() => (long)Scalar("SELECT seq FROM applied_seq WHERE id = 1")!;
 
+    /// <summary>Atomically advances <c>applied_seq</c> to <paramref name="seq"/> when greater than the current value.</summary>
+    public void AdvanceAppliedSeq(long seq) =>
+        Exec("UPDATE applied_seq SET seq = $s WHERE id = 1 AND seq < $s", ("$s", seq));
+
     /// <summary>Creates a consistent point-in-time SQLite backup at <paramref name="destinationPath"/> using the SQLite Backup API.</summary>
     public void BackupTo(string destinationPath)
     {

@@ -58,6 +58,15 @@ set -a && source deploy/env/local.example.env && set +a
 bash deploy/scripts/ci-raft-failover.sh
 ```
 
+- Để chạy kiểm thử failover và replication của 5 Data Server tự động (giống job `dataserver-failover-tests` trên CI — kiểm tra 5 Data Server `Alive`, upload/commit, dừng 1 Data Server giữ chunk, xác nhận `Dead` và đọc từ replica còn sống hoặc fallback 4 Data Server, sau đó khởi động lại để rejoin và verify SHA-256):
+
+```bash
+set -a && source deploy/env/local.example.env && set +a
+bash deploy/scripts/ci-dataserver-failover.sh
+```
+
+Khi chạy kiểm thử trên cụm nhiều máy (LAN cluster / K3s) thay vì Docker Compose cục bộ, có thể tuỳ biến `METADATA_ENDPOINTS`, `DATA_STOP_CMD`, và `DATA_START_CMD`.
+
 ## Triển khai LAN cluster (5 laptop)
 
 ### 1. Chuẩn bị file env cho từng laptop

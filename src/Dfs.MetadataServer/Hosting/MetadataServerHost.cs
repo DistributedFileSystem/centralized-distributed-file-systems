@@ -100,7 +100,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
             isChunkLive: IsChunkLive);
         _namespaceHandler = new NamespaceHandler(Store, _authorizer, GarbageCollector);
         var tokenSigner = new DataTokenSigner(Config.TokenKey, _timeProvider);
-        _transferHandler = new TransferHandler(Store, tokenSigner, _authorizer, _timeProvider, keepVersions: Config.KeepVersions, garbageCollector: GarbageCollector);
+        _transferHandler = new TransferHandler(Store, tokenSigner, _authorizer, _timeProvider, keepVersions: Config.KeepVersions, garbageCollector: GarbageCollector, replicationFactor: Config.ReplicationFactor);
         _sessions = new SessionService(Store, _timeProvider);
     }
 

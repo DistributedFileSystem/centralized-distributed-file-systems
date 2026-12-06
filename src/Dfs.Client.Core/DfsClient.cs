@@ -596,7 +596,10 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         CancellationToken cancellationToken)
     {
         Exception? lastEx = null;
-        foreach (var serverEndpoint in chunk.Servers)
+        // A replicated upload must use the ordered pipeline chosen by Metadata.
+        // Retrying a different entry as a standalone write would leave some planned replicas unwritten.
+        var candidates = chunk.Servers.Count > 1 ? chunk.Servers.Take(1) : chunk.Servers;
+        foreach (var serverEndpoint in candidates)
         {
             try
             {
@@ -617,14 +620,21 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 }
 
                 var writeReqId = Guid.NewGuid().ToString("D");
-                var header = new WriteChunk(writeReqId, chunk.ChunkId, chunk.Token, chunkData.Length);
+                var targets = chunk.Servers.Count > 1 ? new ValueList<string>(chunk.Servers.Skip(1)) : null;
+                var header = new WriteChunk(writeReqId, chunk.ChunkId, chunk.Token, chunkData.Length, targets);
                 await FrameCodec.WriteChunkFrameAsync(stream, MessageType.WriteChunk, header, chunkData, timeoutCts.Token).ConfigureAwait(false);
 
                 var writeRes = await FrameCodec.ReadMessageAsync<WriteChunkResponse>(stream, MessageType.WriteChunkResponse, timeoutCts.Token).ConfigureAwait(false);
-                if (writeRes is null || !string.Equals(writeRes.Sha256, expectedSha, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new DfsException(ErrorCode.Internal, $"Data server returned mismatched SHA-256: expected '{expectedSha}', got '{writeRes?.Sha256}'.");
-                }
+                if (writeRes is null)
+                    throw new DfsException(ErrorCode.Unavailable, $"Data server '{serverEndpoint}' closed the connection without a WriteChunkResponse.");
+                if (writeRes.RequestId != writeReqId)
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned a mismatched requestId.");
+                if (writeRes.ChunkId != chunk.ChunkId)
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned a mismatched chunkId.");
+                if (writeRes.Size != chunkData.Length)
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned a mismatched size.");
+                if (!string.Equals(writeRes.Sha256, expectedSha, StringComparison.OrdinalIgnoreCase))
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned a mismatched sha256.");
 
                 return new ChecksumInfo(chunk.ChunkId, chunkData.Length, writeRes.Sha256);
             }

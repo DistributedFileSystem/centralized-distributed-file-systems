@@ -28,6 +28,7 @@ public sealed class TransferHandler
     private readonly int _defaultChunkSize;
     private readonly long _maxFileSize;
     private readonly int _keepVersions;
+    private readonly int _replicationFactor;
     private readonly ChunkGarbageCollector? _garbageCollector;
 
     /// <summary>
@@ -41,7 +42,8 @@ public sealed class TransferHandler
         int defaultChunkSize = 4 * 1024 * 1024,
         long maxFileSize = 2L * 1024 * 1024 * 1024,
         int keepVersions = 5,
-        ChunkGarbageCollector? garbageCollector = null)
+        ChunkGarbageCollector? garbageCollector = null,
+        int replicationFactor = Dfs.MetadataServer.Config.MetadataServerConfig.DefaultReplicationFactor)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _tokenSigner = tokenSigner ?? throw new ArgumentNullException(nameof(tokenSigner));
@@ -50,6 +52,8 @@ public sealed class TransferHandler
         _defaultChunkSize = defaultChunkSize;
         _maxFileSize = maxFileSize;
         _keepVersions = keepVersions;
+        if (replicationFactor < 1) throw new ArgumentOutOfRangeException(nameof(replicationFactor));
+        _replicationFactor = replicationFactor;
         _garbageCollector = garbageCollector;
     }
 
@@ -178,10 +182,14 @@ public sealed class TransferHandler
 
         // Data Server Allocation ("Chọn Data Server theo chỗ trống")
         var allServers = await _store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
-        var aliveServers = allServers.Where(s => s.Status == DataServerStatus.Alive).ToList();
-        if (aliveServers.Count == 0)
+        var aliveServers = allServers
+            .Where(s => s.Status == DataServerStatus.Alive)
+            .GroupBy(s => s.Address, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.OrderByDescending(s => s.FreeBytes).First())
+            .ToList();
+        if (aliveServers.Count < _replicationFactor)
         {
-            throw new DfsException(ErrorCode.Unavailable, "No alive data servers available.");
+            throw new DfsException(ErrorCode.Unavailable, $"Replication factor {_replicationFactor} requires {_replicationFactor} alive data servers.");
         }
 
         var chunkCount = request.Size == 0 ? 0 : (int)Math.Ceiling((double)request.Size / _defaultChunkSize);
@@ -193,17 +201,24 @@ public sealed class TransferHandler
         for (var i = 0; i < chunkCount; i++)
         {
             var chunkBytes = (int)Math.Min((long)_defaultChunkSize, request.Size - (long)i * _defaultChunkSize);
-            var bestServer = serverFreeMap.OrderByDescending(kv => kv.Value).FirstOrDefault();
-            if (bestServer.Key is null || bestServer.Value < chunkBytes)
+            var selectedServers = serverFreeMap
+                .Where(kv => kv.Value >= chunkBytes)
+                .OrderByDescending(kv => kv.Value)
+                .ThenBy(kv => kv.Key, StringComparer.Ordinal)
+                .Take(_replicationFactor)
+                .Select(kv => kv.Key)
+                .ToArray();
+            if (selectedServers.Length < _replicationFactor)
             {
                 throw new DfsException(ErrorCode.Unavailable, "Insufficient storage capacity on data servers.");
             }
 
-            serverFreeMap[bestServer.Key] -= chunkBytes;
+            foreach (var server in selectedServers)
+                serverFreeMap[server] -= chunkBytes;
 
             var chunkId = $"c-{Guid.NewGuid():N}";
             var token = _tokenSigner.Sign(userId, chunkId, "w");
-            var serversList = new ValueList<string>([bestServer.Key]);
+            var serversList = new ValueList<string>(selectedServers);
 
             plannedChunks.Add(new PlannedChunk(i, chunkId, serversList));
             uploadChunks.Add(new UploadChunk(i, chunkId, serversList, token));

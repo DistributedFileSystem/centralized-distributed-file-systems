@@ -110,6 +110,125 @@ public sealed class DataServerHostTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task WriteChunk_WithTwoTargets_StoresThreeReplicasBeforeAcknowledging()
+    {
+        var first = await StartHostAsync();
+        using var secondStorage = new ChunkStorage(Path.Combine(_tempDir, "second"), configuredCapacity: 10L * 1024 * 1024);
+        using var thirdStorage = new ChunkStorage(Path.Combine(_tempDir, "third"), configuredCapacity: 10L * 1024 * 1024);
+        await using var second = new DataServerHost(_config with { NodeId = "ds-test-2" }, secondStorage, _time);
+        await using var third = new DataServerHost(_config with { NodeId = "ds-test-3" }, thirdStorage, _time);
+        await second.StartAsync();
+        await third.StartAsync();
+
+        var (client, stream) = await ConnectAndHandshakeAsync(first);
+        using (client)
+        await using (stream)
+        {
+            var chunkId = "c-pipeline-three";
+            var data = "replicated content"u8.ToArray();
+            var requestId = Guid.NewGuid().ToString("D");
+            var targets = new ValueList<string>([$"127.0.0.1:{second.BoundPort}", $"127.0.0.1:{third.BoundPort}"]);
+            var header = new WriteChunk(requestId, chunkId, _signer.Sign("user-1", chunkId, "w"), data.Length, targets);
+            await FrameCodec.WriteChunkFrameAsync(stream, MessageType.WriteChunk, header, data);
+            var response = await FrameCodec.ReadMessageAsync<WriteChunkResponse>(stream, MessageType.WriteChunkResponse);
+
+            Assert.NotNull(response);
+            Assert.Equal(requestId, response.RequestId);
+            Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(data)), response.Sha256);
+            Assert.Equal(data, (await _storage.ReadChunkAsync(chunkId)).Data);
+            Assert.Equal(data, (await secondStorage.ReadChunkAsync(chunkId)).Data);
+            Assert.Equal(data, (await thirdStorage.ReadChunkAsync(chunkId)).Data);
+        }
+    }
+
+    [Fact]
+    public async Task WriteChunk_WhenNextHopRejectsToken_DoesNotAcknowledgeSuccess()
+    {
+        var first = await StartHostAsync();
+        using var downstreamStorage = new ChunkStorage(Path.Combine(_tempDir, "downstream"), configuredCapacity: 10L * 1024 * 1024);
+        await using var downstream = new DataServerHost(_config with { TokenKey = "different-token-key-1234567890" }, downstreamStorage, _time);
+        await downstream.StartAsync();
+
+        var (client, stream) = await ConnectAndHandshakeAsync(first);
+        using (client)
+        await using (stream)
+        {
+            var chunkId = "c-pipeline-rejected";
+            var data = "content"u8.ToArray();
+            var header = new WriteChunk(Guid.NewGuid().ToString("D"), chunkId,
+                _signer.Sign("user-1", chunkId, "w"), data.Length,
+                new ValueList<string>([$"127.0.0.1:{downstream.BoundPort}"]));
+            await FrameCodec.WriteChunkFrameAsync(stream, MessageType.WriteChunk, header, data);
+            var ex = await Assert.ThrowsAsync<DfsException>(() => FrameCodec.ReadMessageAsync<WriteChunkResponse>(stream, MessageType.WriteChunkResponse));
+            Assert.Equal(ErrorCode.TokenInvalid, ex.Code);
+            Assert.Equal(0, await downstreamStorage.GetChunkCountAsync());
+        }
+    }
+
+    [Theory]
+    [InlineData("missing-port")]
+    [InlineData("127.0.0.1:99999")]
+    public async Task WriteChunk_WithInvalidTarget_ReturnsBadRequestWithoutStoringChunk(string invalidTarget)
+    {
+        var host = await StartHostAsync();
+        var (client, stream) = await ConnectAndHandshakeAsync(host);
+        using (client)
+        await using (stream)
+        {
+            var chunkId = "c-invalid-target";
+            var data = "content"u8.ToArray();
+            var header = new WriteChunk(Guid.NewGuid().ToString("D"), chunkId,
+                _signer.Sign("user-1", chunkId, "w"), data.Length, new ValueList<string>([invalidTarget]));
+            await FrameCodec.WriteChunkFrameAsync(stream, MessageType.WriteChunk, header, data);
+
+            var ex = await Assert.ThrowsAsync<DfsException>(() => FrameCodec.ReadMessageAsync<WriteChunkResponse>(stream, MessageType.WriteChunkResponse));
+            Assert.Equal(ErrorCode.BadRequest, ex.Code);
+            Assert.Equal(0, await _storage.GetChunkCountAsync());
+        }
+    }
+
+    [Fact]
+    public async Task WriteChunk_WhenNextHopClosesWithoutResponse_ReturnsUnavailable()
+    {
+        var host = await StartHostAsync();
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var downstreamTask = Task.Run(async () =>
+            {
+                using var accepted = await listener.AcceptTcpClientAsync(timeout.Token);
+                await using var downstreamStream = accepted.GetStream();
+                await HandshakeHandler.ServerHandshakeAsync(downstreamStream, "fake-downstream", NodeType.Data, timeout.Token);
+                var forwarded = await FrameCodec.ReadRawFrameAsync(downstreamStream, timeout.Token);
+                Assert.Equal(MessageType.ForwardChunk, forwarded?.Type);
+            });
+
+            var (client, stream) = await ConnectAndHandshakeAsync(host);
+            using (client)
+            await using (stream)
+            {
+                var chunkId = "c-forward-eof";
+                var data = "content"u8.ToArray();
+                var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+                var header = new WriteChunk(Guid.NewGuid().ToString("D"), chunkId,
+                    _signer.Sign("user-1", chunkId, "w"), data.Length,
+                    new ValueList<string>([$"127.0.0.1:{port}"]));
+                await FrameCodec.WriteChunkFrameAsync(stream, MessageType.WriteChunk, header, data);
+
+                var ex = await Assert.ThrowsAsync<DfsException>(() => FrameCodec.ReadMessageAsync<WriteChunkResponse>(stream, MessageType.WriteChunkResponse));
+                Assert.Equal(ErrorCode.Unavailable, ex.Code);
+            }
+            await downstreamTask;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
     public async Task WriteChunk_WithInvalidToken_FailsWithTokenInvalid()
     {
         var host = await StartHostAsync();

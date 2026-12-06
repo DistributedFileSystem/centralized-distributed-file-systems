@@ -60,9 +60,17 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
             CapacityBytes: 50L * 1024 * 1024 * 1024);
     }
 
-    private async Task InitializeClusterAsync(int keepVersions = MetadataServerConfig.DefaultKeepVersions, int replicationFactor = 1)
+    private async Task InitializeClusterAsync(
+        int keepVersions = MetadataServerConfig.DefaultKeepVersions,
+        int replicationFactor = 1,
+        bool allowSameHostReplicas = false)
     {
-        var config = _metaConfig with { KeepVersions = keepVersions, ReplicationFactor = replicationFactor };
+        var config = _metaConfig with
+        {
+            KeepVersions = keepVersions,
+            ReplicationFactor = replicationFactor,
+            AllowSameHostReplicas = allowSameHostReplicas
+        };
         _metaHost = new MetadataServerHost(config, _store);
         await _metaHost.StartAsync();
 
@@ -92,7 +100,7 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
     [Fact]
     public async Task UploadFileAsync_WithReplicationFactorThree_WritesAllReplicasThroughPipeline()
     {
-        await InitializeClusterAsync(replicationFactor: 3);
+        await InitializeClusterAsync(replicationFactor: 3, allowSameHostReplicas: true);
         Assert.NotNull(_client);
 
         using var secondStorage = new ChunkStorage(Path.Combine(_dataDir, "second"), configuredCapacity: 10L * 1024 * 1024);

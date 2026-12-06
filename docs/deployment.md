@@ -36,6 +36,7 @@ Mỗi laptop vừa là storage node vừa là user: mỗi thành viên đăng nh
 | `ADMIN_USER`, `ADMIN_PASSWORD` | Admin đầu tiên, chỉ dùng lần khởi động đầu | — |
 | `KEEP_VERSIONS` | Số phiên bản file tối đa được giữ lại | `5` |
 | `REPLICATION_FACTOR` | Số Data Server khác nhau giữ mỗi chunk; mặc định `1` cho Stage 1, đặt `3` cho Stage 2 | `3` |
+| `ALLOW_SAME_HOST_REPLICAS` | Cho phép đặt nhiều bản sao trên cùng host (chỉ bật cho dev Compose 1 máy; mặc định `false` để mỗi bản sao nằm trên 1 laptop khác nhau) | `false` |
 | `SNAPSHOT_INTERVAL_OPS` | Số command giữa các lần snapshot định kỳ (`0` = tắt tự động; shutdown vẫn snapshot nếu có dữ liệu) | `100` |
 | `UPLOAD_TIMEOUT_MINUTES` | Thời gian chờ tối đa (phút) trước khi garbage collection huỷ upload dở (`0` = tắt tự động) | `60` |
 | `CAPACITY_BYTES` | Giới hạn dung lượng Data Server tính theo byte (`0` = tự động) | `0` |

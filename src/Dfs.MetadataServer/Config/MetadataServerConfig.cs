@@ -19,7 +19,8 @@ public sealed record MetadataServerConfig(
     int RaftPort = 0,
     IReadOnlyList<string>? RaftPeers = null,
     int UploadTimeoutMinutes = MetadataServerConfig.DefaultUploadTimeoutMinutes,
-    int ReplicationFactor = MetadataServerConfig.DefaultReplicationFactor)
+    int ReplicationFactor = MetadataServerConfig.DefaultReplicationFactor,
+    bool AllowSameHostReplicas = MetadataServerConfig.DefaultAllowSameHostReplicas)
 {
     /// <summary>Default port for the Metadata Server.</summary>
     public const int DefaultPort = 7000;
@@ -35,6 +36,9 @@ public sealed record MetadataServerConfig(
 
     /// <summary>Default number of distinct Data Servers per chunk.</summary>
     public const int DefaultReplicationFactor = 1;
+
+    /// <summary>Default policy disallowing placing multiple replicas of the same chunk on the same host.</summary>
+    public const bool DefaultAllowSameHostReplicas = false;
 
     /// <summary>Path to the SQLite database file inside <see cref="DataDir"/>.</summary>
     public string DatabasePath => Path.Combine(DataDir, "metadata.db");
@@ -105,6 +109,11 @@ public sealed record MetadataServerConfig(
             ? rf
             : DefaultReplicationFactor;
 
+        var allowSameHostStr = Environment.GetEnvironmentVariable("ALLOW_SAME_HOST_REPLICAS");
+        var allowSameHostReplicas = bool.TryParse(allowSameHostStr, out var allowSameHost)
+            ? allowSameHost
+            : DefaultAllowSameHostReplicas;
+
         return new MetadataServerConfig(
             nodeRole,
             nodeId,
@@ -120,6 +129,7 @@ public sealed record MetadataServerConfig(
             raftPort,
             raftPeers,
             uploadTimeoutMinutes,
-            replicationFactor);
+            replicationFactor,
+            allowSameHostReplicas);
     }
 }

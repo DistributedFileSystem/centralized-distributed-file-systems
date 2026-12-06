@@ -12,6 +12,10 @@ using Dfs.Shared.Framing;
 using Dfs.Shared.Messages;
 using Dfs.Shared.Metadata;
 using Dfs.Shared.Security;
+using CreateRoleCommand = Dfs.Shared.Commands.CreateRole;
+using CreateRoleRequest = Dfs.Shared.Messages.CreateRole;
+using UpdateRoleCommand = Dfs.Shared.Commands.UpdateRole;
+using UpdateRoleRequest = Dfs.Shared.Messages.UpdateRole;
 
 namespace Dfs.MetadataServer.Hosting;
 
@@ -585,6 +589,48 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         new ListAuditResponse(request.RequestId, new ValueList<AuditEntry>(entries)), cancellationToken).ConfigureAwait(false);
                     return;
                 }
+                case MessageType.CreateRole:
+                {
+                    var request = FrameSerialization.DeserializeJson<CreateRoleRequest>(frame.Payload);
+                    if (string.IsNullOrWhiteSpace(request.RequestId))
+                        throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var roleId = "r-" + Guid.NewGuid().ToString("N");
+                    await SubmitRoleCommandAsync(new CreateRoleCommand(roleId, request.Name, request.Scope,
+                        request.Permissions, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    var role = new RoleInfo(roleId, request.Name, request.Scope, false,
+                        new ValueList<string>(request.Permissions));
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, roleId).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.CreateRoleResponse,
+                        new CreateRoleResponse(request.RequestId, role), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListRoles:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListRoles>(frame.Payload);
+                    if (string.IsNullOrWhiteSpace(request.RequestId))
+                        throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var roles = await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListRolesResponse,
+                        new ListRolesResponse(request.RequestId, new ValueList<RoleInfo>(roles)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.UpdateRole:
+                {
+                    var request = FrameSerialization.DeserializeJson<UpdateRoleRequest>(frame.Payload);
+                    if (string.IsNullOrWhiteSpace(request.RequestId))
+                        throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    await SubmitRoleCommandAsync(new UpdateRoleCommand(request.RoleId, request.Permissions,
+                        _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    var role = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false))
+                        .Single(r => r.Id == request.RoleId);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.UpdateRoleResponse,
+                        new UpdateRoleResponse(request.RequestId, role), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
                 default:
                 {
                     if (NamespaceHandler.CanHandle(frame.Type))
@@ -623,7 +669,22 @@ public sealed class MetadataServerHost : IAsyncDisposable
         MessageType.CreateFolder or MessageType.Rename or MessageType.Move or MessageType.DeleteItem or
         MessageType.CreateUpload or MessageType.CommitUpload or MessageType.AbortUpload;
 
-    private async Task RecordRequestAuditAsync(RawFrame frame, bool allowed, CancellationToken cancellationToken)
+    private async Task RequireRoleManagerAsync(string session, CancellationToken cancellationToken)
+    {
+        var user = await _sessions.RequireActiveUserAsync(session, cancellationToken).ConfigureAwait(false);
+        var decision = await _authorizer.AuthorizeAsync(user.Id, Permission.RoleManage, null, cancellationToken).ConfigureAwait(false);
+        if (!decision.Allowed)
+            throw new DfsException(ErrorCode.Forbidden, decision.Reason);
+    }
+
+    private async Task SubmitRoleCommandAsync(IMetadataCommand command, CancellationToken cancellationToken)
+    {
+        var result = await Store.SubmitAsync(command, cancellationToken).ConfigureAwait(false);
+        if (!result.Success)
+            throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Role change failed.", result.Details);
+    }
+
+    private async Task RecordRequestAuditAsync(RawFrame frame, bool allowed, CancellationToken cancellationToken, string? targetOverride = null)
     {
         using var document = JsonDocument.Parse(frame.Payload);
         var root = document.RootElement;
@@ -633,13 +694,16 @@ public sealed class MetadataServerHost : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(token)) return;
         var record = await Store.FindSessionAsync(token, cancellationToken).ConfigureAwait(false);
         if (record is null) return;
-        var target = "/";
-        foreach (var property in new[] { "path", "uploadId", "grantId", "userId", "groupId", "roleId" })
+        var target = targetOverride ?? "/";
+        if (targetOverride is null)
         {
-            if (root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String)
+            foreach (var property in new[] { "path", "uploadId", "grantId", "userId", "groupId", "roleId", "name" })
             {
-                target = value.GetString() ?? "/";
-                break;
+                if (root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String)
+                {
+                    target = value.GetString() ?? "/";
+                    break;
+                }
             }
         }
         var result = await Store.SubmitAsync(new RecordAudit(record.UserId, frame.Type.ToString(), target,

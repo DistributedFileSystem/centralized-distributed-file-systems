@@ -314,8 +314,9 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
         Directory.CreateDirectory(baseDir);
         _tempDirs.Add(baseDir);
 
-        var raftPorts = AllocateDistinctFreePorts(3);
-        var clientPorts = AllocateDistinctFreePorts(3);
+        var ports = AllocateDistinctFreePorts(6);
+        var raftPorts = ports[..3];
+        var clientPorts = ports[3..];
 
         var peers = Enumerable.Range(0, 3)
             .Select(i => new RaftPeerConfig(
@@ -431,8 +432,9 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
         Directory.CreateDirectory(baseDir);
         _tempDirs.Add(baseDir);
 
-        var raftPorts = AllocateDistinctFreePorts(3);
-        var clientPorts = AllocateDistinctFreePorts(3);
+        var ports = AllocateDistinctFreePorts(6);
+        var raftPorts = ports[..3];
+        var clientPorts = ports[3..];
         var raftPeers = Enumerable.Range(0, 3)
             .Select(i => $"m{i + 1}=127.0.0.1:{raftPorts[i]}|127.0.0.1:{clientPorts[i]}")
             .ToArray();
@@ -499,8 +501,9 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
         Directory.CreateDirectory(baseDir);
         _tempDirs.Add(baseDir);
 
-        var raftPorts = AllocateDistinctFreePorts(3);
-        var clientPorts = AllocateDistinctFreePorts(3);
+        var ports = AllocateDistinctFreePorts(6);
+        var raftPorts = ports[..3];
+        var clientPorts = ports[3..];
 
         var peers = Enumerable.Range(0, 3)
             .Select(i => new RaftPeerConfig(

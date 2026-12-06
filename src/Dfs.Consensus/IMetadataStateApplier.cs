@@ -22,6 +22,12 @@ public interface IMetadataStateApplier : IDisposable
     /// <summary>Atomically advances <c>applied_seq</c> when a committed log entry is deterministically rejected.</summary>
     void AdvanceAppliedSeq(long seq);
 
+    /// <summary>Creates a consistent point-in-time backup of the metadata state at <paramref name="destinationPath"/>.</summary>
+    void BackupTo(string destinationPath);
+
+    /// <summary>Validates and atomically restores metadata state from the snapshot file at <paramref name="snapshotPath"/>.</summary>
+    void RestoreFromSnapshot(string snapshotPath);
+
     Task<ItemInfo?> FindItemByPathAsync(string path, CancellationToken cancellationToken = default);
     Task<ItemInfo?> FindItemByIdAsync(string itemId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ItemInfo>> ListChildrenAsync(string folderId, CancellationToken cancellationToken = default);

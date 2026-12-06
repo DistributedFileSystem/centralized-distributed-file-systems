@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
 using Dfs.Client.Core;
 using Dfs.Fakes;
 using Dfs.Shared.Framing;
@@ -95,6 +97,204 @@ public class DfsClientTests : IAsyncDisposable
         var client = Register(new DfsClient(new[] { "127.0.0.1:1", "127.0.0.1:2" }));
         var ex = await Assert.ThrowsAsync<DfsException>(() => client.ConnectAsync());
         Assert.Equal(ErrorCode.Unavailable, ex.Code);
+    }
+
+    [Fact]
+    public async Task LoginAsync_FollowsNotLeaderHint_OutsideConfiguredEndpoints()
+    {
+        var follower = Register(new MockMetadataServer { RejectAsNotLeader = true });
+        var leader = Register(new MockMetadataServer());
+        follower.Start();
+        leader.Start();
+        follower.RedirectTo = leader.Address;
+
+        var client = Register(new DfsClient(follower.Address));
+        var response = await client.LoginAsync("alice", "secret");
+
+        Assert.Equal("mock-session-123", response.Session);
+        Assert.Equal(leader.Address, client.ConnectedEndpoint);
+        Assert.Equal(follower.ReceivedRequestIds.Single(), leader.ReceivedRequestIds.Single());
+    }
+
+    [Fact]
+    public async Task LoginAsync_TriesThreeConfiguredEndpoints_WhenLeaderHintIsMissing()
+    {
+        var first = Register(new MockMetadataServer { RejectAsNotLeader = true });
+        var second = Register(new MockMetadataServer { RejectAsNotLeader = true });
+        var leader = Register(new MockMetadataServer());
+        first.Start();
+        second.Start();
+        leader.Start();
+
+        var client = Register(new DfsClient(new[] { first.Address, second.Address, leader.Address }));
+        await client.LoginAsync("alice", "secret");
+
+        Assert.Equal(leader.Address, client.ConnectedEndpoint);
+        Assert.Equal(first.ReceivedRequestIds.Single(), second.ReceivedRequestIds.Single());
+        Assert.Equal(second.ReceivedRequestIds.Single(), leader.ReceivedRequestIds.Single());
+    }
+
+    [Theory]
+    [InlineData("\"invalid-endpoint\"")]
+    [InlineData("42")]
+    public async Task LoginAsync_IgnoresInvalidLeaderHint_AndTriesConfiguredEndpoints(string leaderJson)
+    {
+        var follower = Register(new MockMetadataServer
+        {
+            RejectAsNotLeader = true,
+            RedirectValue = JsonSerializer.Deserialize<JsonElement>(leaderJson)
+        });
+        var leader = Register(new MockMetadataServer());
+        follower.Start();
+        leader.Start();
+
+        var client = Register(new DfsClient(new[] { follower.Address, leader.Address }));
+        await client.LoginAsync("alice", "secret");
+
+        Assert.Equal(leader.Address, client.ConnectedEndpoint);
+        Assert.Equal(follower.ReceivedRequestIds.Single(), leader.ReceivedRequestIds.Single());
+    }
+
+    [Fact]
+    public async Task LoginAsync_FallsBackWhenHintedEndpointIsUnreachable()
+    {
+        var follower = Register(new MockMetadataServer { RejectAsNotLeader = true, RedirectTo = "127.0.0.1:1" });
+        var leader = Register(new MockMetadataServer());
+        follower.Start();
+        leader.Start();
+
+        var client = Register(new DfsClient(new DfsClientOptions
+        {
+            MetadataEndpoints = new[] { follower.Address, leader.Address },
+            ConnectTimeout = TimeSpan.FromMilliseconds(250)
+        }));
+        await client.LoginAsync("alice", "secret");
+
+        Assert.Equal(leader.Address, client.ConnectedEndpoint);
+        Assert.Single(follower.ReceivedRequestIds);
+        Assert.Single(leader.ReceivedRequestIds);
+    }
+
+    [Fact]
+    public async Task LoginAsync_DoesNotRetryHintedEndpointAfterHandshakeFailure()
+    {
+        var failedHint = Register(new MockMetadataServer { RejectHelloWithVersionMismatch = true });
+        var first = Register(new MockMetadataServer { RejectAsNotLeader = true });
+        var second = Register(new MockMetadataServer { RejectAsNotLeader = true });
+        var leader = Register(new MockMetadataServer());
+        failedHint.Start();
+        first.Start();
+        second.Start();
+        leader.Start();
+        first.RedirectTo = failedHint.Address;
+        second.RedirectTo = failedHint.Address;
+
+        var client = Register(new DfsClient(new[] { first.Address, second.Address, leader.Address }));
+        await client.LoginAsync("alice", "secret");
+
+        Assert.Equal(leader.Address, client.ConnectedEndpoint);
+        Assert.Equal(1, failedHint.AcceptedConnections);
+        Assert.Single(first.ReceivedRequestIds);
+        Assert.Single(second.ReceivedRequestIds);
+        Assert.Single(leader.ReceivedRequestIds);
+    }
+
+    [Fact]
+    public async Task LoginAsync_IgnoresTrimmedSelfRedirect()
+    {
+        var follower = Register(new MockMetadataServer { RejectAsNotLeader = true });
+        var leader = Register(new MockMetadataServer());
+        follower.Start();
+        leader.Start();
+        follower.RedirectTo = $"  {follower.Address}  ";
+
+        var client = Register(new DfsClient(new[] { follower.Address, leader.Address }));
+        await client.LoginAsync("alice", "secret");
+
+        Assert.Equal(leader.Address, client.ConnectedEndpoint);
+        Assert.Single(follower.ReceivedRequestIds);
+        Assert.Single(leader.ReceivedRequestIds);
+    }
+
+    [Fact]
+    public async Task LoginAsync_StopsWhenNotLeaderRedirectsFormCycle()
+    {
+        var first = Register(new MockMetadataServer { RejectAsNotLeader = true });
+        var second = Register(new MockMetadataServer { RejectAsNotLeader = true });
+        first.Start();
+        second.Start();
+        first.RedirectTo = second.Address;
+        second.RedirectTo = first.Address;
+
+        var client = Register(new DfsClient(new[] { first.Address, second.Address }));
+        var error = await Assert.ThrowsAsync<DfsException>(() => client.LoginAsync("alice", "secret"));
+
+        Assert.Equal(ErrorCode.NotLeader, error.Code);
+        Assert.Single(first.ReceivedRequestIds);
+        Assert.Single(second.ReceivedRequestIds);
+    }
+
+    [Fact]
+    public async Task CreateFolderAsync_FollowsNewLeader_AndPreservesSessionAndRequestId()
+    {
+        var formerLeader = Register(new MockMetadataServer());
+        var newLeader = Register(new MockMetadataServer());
+        formerLeader.Start();
+        newLeader.Start();
+
+        var client = Register(new DfsClient(new[] { formerLeader.Address, newLeader.Address }));
+        await client.LoginAsync("alice", "secret");
+        var session = client.Session;
+        formerLeader.RejectAsNotLeader = true;
+        formerLeader.RedirectTo = newLeader.Address;
+
+        var item = await client.CreateFolderAsync("/projects/new");
+
+        Assert.Equal("/projects/new", item.Path);
+        Assert.Equal(newLeader.Address, client.ConnectedEndpoint);
+        Assert.Equal(session, client.Session);
+        Assert.Equal(session, formerLeader.ReceivedSessions.Single());
+        Assert.Equal(session, newLeader.ReceivedSessions.Single());
+        Assert.Equal(formerLeader.ReceivedRequestIds.Last(), newLeader.ReceivedRequestIds.Single());
+    }
+
+    [Fact]
+    public async Task LogoutAsync_FollowsNewLeader_BeforeClearingSession()
+    {
+        var formerLeader = Register(new MockMetadataServer());
+        var newLeader = Register(new MockMetadataServer());
+        formerLeader.Start();
+        newLeader.Start();
+
+        var client = Register(new DfsClient(new[] { formerLeader.Address, newLeader.Address }));
+        await client.LoginAsync("alice", "secret");
+        formerLeader.RejectAsNotLeader = true;
+        formerLeader.RedirectTo = newLeader.Address;
+
+        await client.LogoutAsync();
+
+        Assert.Null(client.Session);
+        Assert.Equal(newLeader.Address, client.ConnectedEndpoint);
+        Assert.Equal(formerLeader.ReceivedRequestIds.Last(), newLeader.ReceivedRequestIds.Single());
+        Assert.Equal("mock-session-123", newLeader.ReceivedSessions.Single());
+    }
+
+    [Fact]
+    public async Task ConcurrentLogoutAsync_SendsOnlyOneLogoutFrame()
+    {
+        var server = Register(new MockMetadataServer { DelayLogoutResponse = true });
+        server.Start();
+        var client = Register(new DfsClient(server.Address));
+        await client.LoginAsync("alice", "secret");
+
+        var firstLogout = client.LogoutAsync();
+        await server.LogoutReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var secondLogout = client.LogoutAsync();
+        await Task.WhenAll(firstLogout, secondLogout);
+
+        Assert.Null(client.Session);
+        Assert.Equal(2, server.ReceivedRequestIds.Count);
+        Assert.Equal("mock-session-123", server.ReceivedSessions.Single());
     }
 
     // -------------------------------------------------------------
@@ -467,6 +667,14 @@ public class DfsClientTests : IAsyncDisposable
         private Task? _loopTask;
 
         public ErrorCode? RejectWith { get; set; }
+        public bool RejectAsNotLeader { get; set; }
+        public string? RedirectTo { get; set; }
+        public JsonElement? RedirectValue { get; set; }
+        public ConcurrentQueue<string> ReceivedRequestIds { get; } = new();
+        public ConcurrentQueue<string> ReceivedSessions { get; } = new();
+        public TaskCompletionSource<bool> LogoutReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int AcceptedConnections => Volatile.Read(ref _acceptedConnections);
+        private int _acceptedConnections;
         public bool RejectHelloWithVersionMismatch { get; set; }
         public bool DelayLogoutResponse { get; set; }
         public TimeSpan? SessionDuration { get; set; }
@@ -498,6 +706,7 @@ public class DfsClientTests : IAsyncDisposable
                 try
                 {
                     var client = await _listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+                    Interlocked.Increment(ref _acceptedConnections);
                     lock (_clientsLock)
                     {
                         _activeClients.Add(client);
@@ -549,6 +758,26 @@ public class DfsClientTests : IAsyncDisposable
                     var frame = await FrameCodec.ReadRawFrameAsync(stream, ct).ConfigureAwait(false);
                     if (frame is null) break;
 
+                    using (var payload = JsonDocument.Parse(frame.Payload))
+                    {
+                        ReceivedRequestIds.Enqueue(payload.RootElement.GetProperty("requestId").GetString()!);
+                        if (payload.RootElement.TryGetProperty("session", out var session))
+                        {
+                            ReceivedSessions.Enqueue(session.GetString()!);
+                        }
+                    }
+
+                    if (RejectAsNotLeader)
+                    {
+                        var leaderHint = RedirectValue ?? (RedirectTo is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(RedirectTo));
+                        var details = leaderHint is null
+                            ? null
+                            : new Dictionary<string, JsonElement> { ["leader"] = leaderHint.Value };
+                        var err = new ErrorResponse("req-redirect", ErrorCode.NotLeader, "Not leader.", details);
+                        await FrameCodec.WriteMessageAsync(stream, MessageType.Error, err, ct).ConfigureAwait(false);
+                        continue;
+                    }
+
                     if (RejectWith.HasValue)
                     {
                         var err = new ErrorResponse("req-err", RejectWith.Value, "Rejected by mock server.");
@@ -568,6 +797,7 @@ public class DfsClientTests : IAsyncDisposable
 
                         case MessageType.Logout:
                             var logoutReq = FrameSerialization.DeserializeJson<Logout>(frame.Payload);
+                            LogoutReceived.TrySetResult(true);
                             if (DelayLogoutResponse)
                             {
                                 await Task.Delay(300, ct).ConfigureAwait(false);

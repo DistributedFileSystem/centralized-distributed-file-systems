@@ -292,8 +292,9 @@ public sealed class RaftSnapshotCompactionTests : IAsyncDisposable
     {
         var baseDir = CreateTempDir("dfs-raft-snap-test-");
 
-        var raftPorts = AllocateDistinctFreePorts(3);
-        var clientPorts = AllocateDistinctFreePorts(3);
+        var ports = AllocateDistinctFreePorts(6);
+        var raftPorts = ports[..3];
+        var clientPorts = ports[3..];
 
         var peers = Enumerable.Range(0, 3)
             .Select(i => new RaftPeerConfig(

@@ -513,13 +513,10 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     if (string.IsNullOrWhiteSpace(request.RequestId))
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
                     await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
-                    var existing = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false))
-                        .FirstOrDefault(r => r.Id == request.RoleId);
-                    if (existing is null)
-                        throw new DfsException(ErrorCode.NotFound, "Role not found.");
                     await SubmitRoleCommandAsync(new UpdateRoleCommand(request.RoleId, request.Permissions,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
-                    var role = existing with { Permissions = new ValueList<string>(request.Permissions) };
+                    var role = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false))
+                        .Single(r => r.Id == request.RoleId);
                     await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.UpdateRoleResponse,
                         new UpdateRoleResponse(request.RequestId, role), cancellationToken).ConfigureAwait(false);
@@ -591,7 +588,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
         var target = targetOverride ?? "/";
         if (targetOverride is null)
         {
-            foreach (var property in new[] { "path", "uploadId", "grantId", "userId", "groupId", "roleId" })
+            foreach (var property in new[] { "path", "uploadId", "grantId", "userId", "groupId", "roleId", "name" })
             {
                 if (root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String)
                 {

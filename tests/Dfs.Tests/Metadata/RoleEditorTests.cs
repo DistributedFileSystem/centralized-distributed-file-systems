@@ -78,6 +78,12 @@ public sealed class RoleEditorTests : IAsyncDisposable
         Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
             () => reader.UpdateRoleAsync(role.Id, [Permission.ItemList]))).Code);
 
+        var deniedAudit = await host.Store.ListAuditAsync(null, null, null, 100);
+        Assert.Contains(deniedAudit, entry => entry.Action == nameof(MessageType.CreateRole) &&
+            entry.Target == "Denied" && !entry.Allowed);
+        Assert.Contains(deniedAudit, entry => entry.Action == nameof(MessageType.UpdateRole) &&
+            entry.Target == role.Id && !entry.Allowed);
+
         using var tcp = new TcpClient();
         await tcp.ConnectAsync("127.0.0.1", host.BoundPort);
         await using var stream = tcp.GetStream();
@@ -106,8 +112,15 @@ public sealed class RoleEditorTests : IAsyncDisposable
             () => admin.CreateRoleAsync("Reviewer", RoleScope.Item, [Permission.FileRead]))).Code);
         Assert.Equal(ErrorCode.BadRequest, (await Assert.ThrowsAsync<DfsException>(
             () => admin.UpdateRoleAsync(role.Id, [Permission.RoleManage]))).Code);
+        Assert.Equal(ErrorCode.BadRequest, (await Assert.ThrowsAsync<DfsException>(
+            () => admin.UpdateRoleAsync("", [Permission.FileRead]))).Code);
+        Assert.Equal(ErrorCode.BadRequest, (await Assert.ThrowsAsync<DfsException>(
+            () => admin.UpdateRoleAsync("   ", [Permission.FileRead]))).Code);
         Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
             () => admin.UpdateRoleAsync(BuiltInRoles.ViewerId, [Permission.FileWrite]))).Code);
+        Assert.Contains(await host.Store.ListAuditAsync(null, null, null, 100), entry =>
+            entry.Action == nameof(MessageType.UpdateRole) &&
+            entry.Target == BuiltInRoles.ViewerId && !entry.Allowed);
         Assert.Equal(ErrorCode.NotFound, (await Assert.ThrowsAsync<DfsException>(
             () => admin.UpdateRoleAsync("r-missing", [Permission.FileRead]))).Code);
     }

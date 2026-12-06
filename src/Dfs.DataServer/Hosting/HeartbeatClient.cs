@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Sockets;
 using System.Text.Json;
 using Dfs.DataServer.Config;
@@ -94,18 +95,29 @@ public sealed class HeartbeatClient : IAsyncDisposable
 
         while (!cancellationToken.IsCancellationRequested)
         {
+            var failedInSweep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var redirects = 0;
+
+            void OnRegistered()
+            {
+                failedInSweep.Clear();
+                redirects = 0;
+            }
+
             foreach (var candidate in GetCandidateEndpoints())
             {
                 if (cancellationToken.IsCancellationRequested) break;
+                if (failedInSweep.Contains(candidate)) continue;
 
                 string? nextEndpoint = candidate;
-                var redirects = 0;
+                var redirectLimitReached = false;
 
                 while (nextEndpoint is not null && !cancellationToken.IsCancellationRequested)
                 {
+                    var currentEndpoint = nextEndpoint;
                     try
                     {
-                        await RunSessionAsync(nextEndpoint, cancellationToken).ConfigureAwait(false);
+                        await RunSessionAsync(currentEndpoint, OnRegistered, cancellationToken).ConfigureAwait(false);
                         nextEndpoint = null;
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -114,12 +126,20 @@ public sealed class HeartbeatClient : IAsyncDisposable
                     }
                     catch (DfsException ex) when (ex.Code == ErrorCode.NotLeader)
                     {
-                        ResetConnectionState(nextEndpoint);
+                        ResetConnectionState(currentEndpoint);
+                        failedInSweep.Add(currentEndpoint);
+
                         var leader = ExtractLeaderEndpoint(ex);
                         if (leader is not null &&
-                            !string.Equals(leader, nextEndpoint, StringComparison.OrdinalIgnoreCase) &&
-                            redirects < maxRedirects)
+                            !failedInSweep.Contains(leader) &&
+                            !string.Equals(leader, currentEndpoint, StringComparison.OrdinalIgnoreCase))
                         {
+                            if (redirects >= maxRedirects)
+                            {
+                                redirectLimitReached = true;
+                                break;
+                            }
+
                             redirects++;
                             _preferredEndpoint = leader;
                             nextEndpoint = leader;
@@ -130,9 +150,15 @@ public sealed class HeartbeatClient : IAsyncDisposable
                     }
                     catch (Exception)
                     {
-                        ResetConnectionState(nextEndpoint);
+                        ResetConnectionState(currentEndpoint);
+                        failedInSweep.Add(currentEndpoint);
                         nextEndpoint = null;
                     }
+                }
+
+                if (redirectLimitReached)
+                {
+                    break;
                 }
             }
 
@@ -183,7 +209,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
         }
     }
 
-    private async Task RunSessionAsync(string endpoint, CancellationToken cancellationToken)
+    private async Task RunSessionAsync(string endpoint, Action onRegistered, CancellationToken cancellationToken)
     {
         var (host, port) = ParseEndpoint(endpoint);
 
@@ -210,6 +236,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
         _preferredEndpoint = endpoint;
         CurrentEndpoint = endpoint;
         IsRegistered = true;
+        onRegistered();
 
         var intervalSeconds = registerResponse.HeartbeatIntervalSeconds > 0
             ? registerResponse.HeartbeatIntervalSeconds
@@ -244,8 +271,12 @@ public sealed class HeartbeatClient : IAsyncDisposable
             {
                 // Metadata Server forgot our registration (e.g. restarted); re-register
                 IsRegistered = false;
-                await RegisterAsync(stream, hbCts.Token).ConfigureAwait(false);
+                var reRegisterResponse = await RegisterAsync(stream, hbCts.Token).ConfigureAwait(false);
                 IsRegistered = true;
+                var updatedIntervalSeconds = reRegisterResponse.HeartbeatIntervalSeconds > 0
+                    ? reRegisterResponse.HeartbeatIntervalSeconds
+                    : 3;
+                interval = TimeSpan.FromSeconds(updatedIntervalSeconds);
             }
         }
     }
@@ -286,7 +317,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
             return null;
         }
 
-        var leader = leaderElem.GetString();
+        var leader = leaderElem.GetString()?.Trim();
         if (string.IsNullOrWhiteSpace(leader))
         {
             return null;
@@ -312,8 +343,13 @@ public sealed class HeartbeatClient : IAsyncDisposable
         }
 
         var host = endpoint[..colonIndex].TrimStart('[').TrimEnd(']');
+        if (string.IsNullOrWhiteSpace(host) || host.Any(char.IsWhiteSpace))
+        {
+            throw new ArgumentException($"Invalid host in endpoint: {endpoint}", nameof(endpoint));
+        }
+
         var portStr = endpoint[(colonIndex + 1)..];
-        if (!int.TryParse(portStr, out var port) || port is < 1 or > 65535)
+        if (!int.TryParse(portStr, NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535)
         {
             throw new ArgumentException($"Invalid port in endpoint: {endpoint}", nameof(endpoint));
         }

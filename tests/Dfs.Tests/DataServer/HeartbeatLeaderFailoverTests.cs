@@ -147,14 +147,23 @@ public sealed class HeartbeatLeaderFailoverTests : IAsyncDisposable
         Assert.True(node2.RegisterCount >= 1);
     }
 
-    [Fact]
-    public async Task Register_WhenNotLeaderMissingOrInvalidHint_FallsBackAcrossEndpoints()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("[]:7000")]
+    [InlineData(" :7000")]
+    [InlineData("not-a-valid-endpoint")]
+    public async Task Register_WhenNotLeaderMissingOrInvalidHint_FallsBackAcrossEndpoints(string? invalidHint)
     {
         var follower = CreateNode();
         var leader = CreateNode();
 
-        // Missing details.leader on follower
-        follower.OnRegister = req => new ErrorResponse(req.RequestId, ErrorCode.NotLeader, "Not leader.", Details: null);
+        follower.OnRegister = req => new ErrorResponse(
+            req.RequestId,
+            ErrorCode.NotLeader,
+            "Not leader.",
+            invalidHint is null ? null : LeaderDetails(invalidHint));
         leader.OnRegister = req => new RegisterResponse(req.RequestId, HeartbeatIntervalSeconds: 1);
         leader.OnHeartbeat = req => new HeartbeatResponse(req.RequestId);
 
@@ -172,12 +181,76 @@ public sealed class HeartbeatLeaderFailoverTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Heartbeat_WhenServerReturnsNotFound_ReRegistersOnSameConnection()
+    public async Task Register_WhenRedirectedToUnreachableNode_SkipsFailedNodeInSameSweep()
+    {
+        var follower = CreateNode();
+        var hangingNode = CreateNode();
+        var leader = CreateNode();
+
+        // hangingNode accepts TCP but never completes handshake, forcing a timeout
+        hangingNode.HangOnAccept = true;
+
+        follower.OnRegister = req => new ErrorResponse(
+            req.RequestId, ErrorCode.NotLeader, "Not leader.", LeaderDetails($" {hangingNode.Endpoint} "));
+        leader.OnRegister = req => new RegisterResponse(req.RequestId, HeartbeatIntervalSeconds: 1);
+        leader.OnHeartbeat = req => new HeartbeatResponse(req.RequestId);
+
+        _heartbeatClient = new HeartbeatClient(
+            CreateConfig(follower.Endpoint, hangingNode.Endpoint, leader.Endpoint),
+            _storage,
+            reconnectDelay: TimeSpan.FromMilliseconds(50),
+            requestTimeout: TimeSpan.FromMilliseconds(250));
+
+        await _heartbeatClient.StartAsync();
+        await WaitUntilAsync(() => _heartbeatClient.IsRegistered && leader.HeartbeatCount >= 1);
+
+        Assert.Equal(leader.Endpoint, _heartbeatClient.CurrentEndpoint);
+        Assert.Equal(1, hangingNode.ConnectionCount);
+        Assert.Equal(1, leader.RegisterCount);
+    }
+
+    [Fact]
+    public async Task Register_WhenNodesPingPongRedirect_BoundsSweepAndRecoversWhenLeaderElected()
+    {
+        var node1 = CreateNode();
+        var node2 = CreateNode();
+        var node2IsLeader = false;
+
+        node1.OnRegister = req => new ErrorResponse(req.RequestId, ErrorCode.NotLeader, "Not leader.", LeaderDetails(node2.Endpoint));
+        node2.OnRegister = req => node2IsLeader
+            ? new RegisterResponse(req.RequestId, HeartbeatIntervalSeconds: 1)
+            : new ErrorResponse(req.RequestId, ErrorCode.NotLeader, "Not leader.", LeaderDetails(node1.Endpoint));
+        node2.OnHeartbeat = req => new HeartbeatResponse(req.RequestId);
+
+        _heartbeatClient = new HeartbeatClient(
+            CreateConfig(node1.Endpoint, node2.Endpoint),
+            _storage,
+            reconnectDelay: TimeSpan.FromMilliseconds(200));
+
+        await _heartbeatClient.StartAsync();
+        // Wait for at least one full sweep where node1 and node2 each get tried once (skipped on ping-pong via failedInSweep)
+        await WaitUntilAsync(() => node1.RegisterCount >= 1 && node2.RegisterCount >= 1);
+        await Task.Delay(50);
+        Assert.False(_heartbeatClient.IsRegistered);
+
+        // Elect node2 as leader and verify HeartbeatClient registers and heartbeats
+        node2IsLeader = true;
+        await WaitUntilAsync(() => _heartbeatClient.IsRegistered && node2.HeartbeatCount >= 1);
+        Assert.Equal(node2.Endpoint, _heartbeatClient.CurrentEndpoint);
+    }
+
+    [Fact]
+    public async Task Heartbeat_WhenServerReturnsNotFound_ReRegistersAndUpdatesInterval()
     {
         var leader = CreateNode();
         var forgotRegistration = true;
+        var registerCalls = 0;
 
-        leader.OnRegister = req => new RegisterResponse(req.RequestId, HeartbeatIntervalSeconds: 1);
+        leader.OnRegister = req =>
+        {
+            var call = Interlocked.Increment(ref registerCalls);
+            return new RegisterResponse(req.RequestId, HeartbeatIntervalSeconds: call == 1 ? 1 : 2);
+        };
         leader.OnHeartbeat = req =>
         {
             if (forgotRegistration)
@@ -236,10 +309,13 @@ public sealed class HeartbeatLeaderFailoverTests : IAsyncDisposable
         private readonly CancellationTokenSource _cts = new();
         private readonly List<TcpClient> _clients = new();
         private Task? _acceptTask;
+        private int _connectionCount;
         private int _registerCount;
         private int _heartbeatCount;
 
         public string Endpoint { get; private set; } = string.Empty;
+        public bool HangOnAccept { get; set; }
+        public int ConnectionCount => Volatile.Read(ref _connectionCount);
         public int RegisterCount => Volatile.Read(ref _registerCount);
         public int HeartbeatCount => Volatile.Read(ref _heartbeatCount);
 
@@ -277,10 +353,17 @@ public sealed class HeartbeatLeaderFailoverTests : IAsyncDisposable
 
         private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
         {
+            Interlocked.Increment(ref _connectionCount);
             try
             {
                 using var _ = client;
                 await using var stream = client.GetStream();
+
+                if (HangOnAccept)
+                {
+                    await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false);
+                    return;
+                }
 
                 var helloFrame = await FrameCodec.ReadRawFrameAsync(stream, ct).ConfigureAwait(false);
                 if (helloFrame is null || helloFrame.Type != MessageType.Hello) return;

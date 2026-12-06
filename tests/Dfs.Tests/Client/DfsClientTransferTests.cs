@@ -119,6 +119,56 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task UploadFileAsync_WhenPipelineBreaks_ReplansWithLeaderAndCommitsNewLocations()
+    {
+        await InitializeClusterAsync(replicationFactor: 3);
+        Assert.NotNull(_client);
+
+        using var secondStorage = new ChunkStorage(Path.Combine(_dataDir, "recovery-second"), configuredCapacity: 10L * 1024 * 1024);
+        using var thirdStorage = new ChunkStorage(Path.Combine(_dataDir, "recovery-third"), configuredCapacity: 10L * 1024 * 1024);
+        await using var second = new DataServerHost(_dataConfig with { NodeId = "ds-recovery-2" }, secondStorage);
+        await using var third = new DataServerHost(_dataConfig with { NodeId = "ds-recovery-3" }, thirdStorage);
+        await second.StartAsync();
+        await third.StartAsync();
+
+        var futureHeartbeat = DateTime.UtcNow.AddMinutes(1);
+        await _store.SubmitAsync(new UpdateHeartbeat(_dataConfig.NodeId, 40L * 1024 * 1024 * 1024, 0, futureHeartbeat));
+        await _store.SubmitAsync(new RegisterDataServer("ds-recovery-2", $"127.0.0.1:{second.BoundPort}",
+            _dataConfig.CapacityBytes, 30L * 1024 * 1024 * 1024, futureHeartbeat));
+        await _store.SubmitAsync(new RegisterDataServer("ds-recovery-3", $"127.0.0.1:{third.BoundPort}",
+            _dataConfig.CapacityBytes, 20L * 1024 * 1024 * 1024, futureHeartbeat));
+
+        var failedListener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        failedListener.Start();
+        try
+        {
+            var failedPort = ((System.Net.IPEndPoint)failedListener.LocalEndpoint).Port;
+            var failedAddress = $"127.0.0.1:{failedPort}";
+            await _store.SubmitAsync(new RegisterDataServer("ds-broken", failedAddress,
+                100L * 1024 * 1024 * 1024, 35L * 1024 * 1024 * 1024, DateTime.UtcNow));
+
+            var payload = "retry the chunk with a fresh placement"u8.ToArray();
+            using var source = new MemoryStream(payload);
+            var uploadTask = _client.UploadFileAsync("/recovered.txt", source, 0);
+            using var failedConnection = await failedListener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, _store.MarkDeadServers(DateTime.UtcNow.AddSeconds(1)));
+            failedConnection.Dispose();
+
+            var committed = await uploadTask;
+            var chunk = Assert.Single(await _store.GetVersionChunksAsync(committed.Item.Id, committed.Version));
+            Assert.Equal(3, chunk.Servers.Count);
+            Assert.DoesNotContain(failedAddress, chunk.Servers);
+            Assert.Equal(payload, (await _storage.ReadChunkAsync(chunk.ChunkId)).Data);
+            Assert.Equal(payload, (await secondStorage.ReadChunkAsync(chunk.ChunkId)).Data);
+            Assert.Equal(payload, (await thirdStorage.ReadChunkAsync(chunk.ChunkId)).Data);
+        }
+        finally
+        {
+            failedListener.Stop();
+        }
+    }
+
+    [Fact]
     public async Task MultiChunkUpload_And_Download_PreservesContentAndChecksums()
     {
         await InitializeClusterAsync();

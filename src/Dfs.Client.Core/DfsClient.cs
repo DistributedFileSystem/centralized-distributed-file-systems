@@ -493,6 +493,33 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             fullContent = buffer.ToArray();
         }
 
+        // A broken replication pipeline leaves its planned locations unsuitable for commit.
+        // Abort that upload and ask the Metadata leader for a fresh placement after failover detection.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await UploadFileAttemptAsync(path, fullContent, baseVersion, progress, cancellationToken).ConfigureAwait(false);
+            }
+            catch (PipelineWriteUnavailableException) when (attempt < 5 && !cancellationToken.IsCancellationRequested)
+            {
+                progress?.Report((0, fullContent.Length));
+                await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+            }
+            catch (PipelineWriteUnavailableException ex)
+            {
+                throw ex.Cause;
+            }
+        }
+    }
+
+    private async Task<CommitUploadResponse> UploadFileAttemptAsync(
+        string path,
+        byte[] fullContent,
+        int baseVersion,
+        IProgress<(long BytesTransferred, long TotalBytes)>? progress,
+        CancellationToken cancellationToken)
+    {
         var totalSize = (long)fullContent.Length;
 
         // Step 1: CreateUpload
@@ -508,6 +535,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         var uploadId = createResponse.UploadId;
         var chunkSize = createResponse.ChunkSize;
         var uploadChunks = createResponse.Chunks;
+        var replicated = uploadChunks.Any(chunk => chunk.Servers.Count > 1);
 
         if (uploadChunks.Count == 0)
         {
@@ -544,6 +572,11 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 }
             }).ConfigureAwait(false);
         }
+        catch (DfsException ex) when (ex.Code == ErrorCode.Unavailable && replicated && !cancellationToken.IsCancellationRequested)
+        {
+            await TryAbortUploadAsync(uploadId).ConfigureAwait(false);
+            throw new PipelineWriteUnavailableException(ex);
+        }
         catch
         {
             await TryAbortUploadAsync(uploadId).ConfigureAwait(false);
@@ -569,6 +602,11 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             await TryAbortUploadAsync(uploadId).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private sealed class PipelineWriteUnavailableException(DfsException cause) : Exception
+    {
+        public DfsException Cause { get; } = cause;
     }
 
     private async Task TryAbortUploadAsync(string uploadId)

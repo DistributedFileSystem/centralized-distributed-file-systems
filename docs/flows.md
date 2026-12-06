@@ -34,6 +34,8 @@ sequenceDiagram
 
 Chunk của upload không bao giờ commit sẽ bị garbage collection xoá sau timeout.
 
+Ở Stage 2, nếu một Data Server trong pipeline trả `Unavailable`, client gọi `AbortUpload` để bỏ placement cũ, đợi leader phát hiện node chết rồi gọi lại `CreateUpload` để nhận placement mới. Client ghi lại các chunk và chỉ `CommitUpload` khi toàn bộ pipeline mới xác nhận. Client thử lại tối đa 5 lần, cách nhau 3 giây; hết lượt thử thì trả lỗi cho người dùng.
+
 ## Download
 
 ```mermaid

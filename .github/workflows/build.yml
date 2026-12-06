@@ -184,3 +184,86 @@ jobs:
       - name: Tear down HA Compose cluster
         if: always()
         run: docker compose -f deploy/docker-compose.ha.yml --env-file deploy/env/local.example.env --profile metadata --profile data down -v --remove-orphans
+
+  dataserver-failover-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start HA Compose cluster
+        run: docker compose -f deploy/docker-compose.ha.yml --env-file deploy/env/local.example.env --profile metadata --profile data up -d --build
+      - name: Wait for HA cluster readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 90))
+          for idx in 1 2 3; do
+            container="dfs-metadata-${idx}"
+            while true; do
+              status=$(docker inspect --format '{{.State.Status}}' "$container" 2>/dev/null || echo "missing")
+              health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$container" 2>/dev/null || echo "none")
+              if [ "$status" = "running" ] && [ "$health" = "healthy" ]; then
+                break
+              fi
+              if [ "$status" = "exited" ] || [ "$status" = "dead" ] || [ "$health" = "unhealthy" ]; then
+                echo "$container failed to become healthy (status=$status, health=$health)" >&2
+                exit 1
+              fi
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "Timed out waiting for $container to become healthy (status=$status, health=$health)" >&2
+                exit 1
+              fi
+              sleep 2
+            done
+          done
+
+          for port in 7000 7010 7020 7001 7002 7003 7004 7005; do
+            tcp_ok=0
+            for attempt in 1 2 3 4 5; do
+              if timeout 5 bash -c "</dev/tcp/127.0.0.1/${port}"; then
+                tcp_ok=1
+                break
+              fi
+              sleep 1
+            done
+            if [ "$tcp_ok" != "1" ]; then
+              echo "TCP port 127.0.0.1:${port} did not accept connections" >&2
+              exit 1
+            fi
+          done
+
+          for idx in 1 2 3 4 5; do
+            container="dfs-data-${idx}"
+            state=$(docker inspect --format '{{.State.Status}}' "$container" 2>/dev/null || echo "missing")
+            exit_code=$(docker inspect --format '{{.State.ExitCode}}' "$container" 2>/dev/null || echo "1")
+            case "$state" in
+              running)
+                ;;
+              exited)
+                if [ "$exit_code" != "0" ]; then
+                  echo "$container exited with non-zero code: $exit_code" >&2
+                  exit 1
+                fi
+                ;;
+              *)
+                echo "Unexpected state for $container: $state (exit_code=$exit_code)" >&2
+                exit 1
+                ;;
+            esac
+          done
+      - name: Run Data Server failover and replication tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source deploy/env/local.example.env
+          set +a
+          bash deploy/scripts/ci-dataserver-failover.sh
+      - name: Collect Compose logs on failure
+        if: failure()
+        run: |
+          docker compose -f deploy/docker-compose.ha.yml --env-file deploy/env/local.example.env --profile metadata --profile data ps -a
+          docker compose -f deploy/docker-compose.ha.yml --env-file deploy/env/local.example.env --profile metadata --profile data logs --no-color --tail=200
+      - name: Tear down HA Compose cluster
+        if: always()
+        run: docker compose -f deploy/docker-compose.ha.yml --env-file deploy/env/local.example.env --profile metadata --profile data down -v --remove-orphans

@@ -184,6 +184,80 @@ public sealed class GarbageCollectionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ChunkReport_DuringInFlightUpload_PreservesUncommittedUploadChunks()
+    {
+        await InitializeClusterAsync();
+        Assert.NotNull(_client);
+        Assert.NotNull(_metaHost);
+        Assert.NotNull(_dataHost);
+        Assert.NotNull(_store);
+        Assert.NotNull(_heartbeatClient);
+
+        using var metaTcp = new TcpClient();
+        await metaTcp.ConnectAsync("127.0.0.1", _metaHost.BoundPort);
+        await using var metaStream = metaTcp.GetStream();
+        await HandshakeHandler.ClientHandshakeAsync(metaStream, new Hello(Guid.NewGuid().ToString("D"), ProtocolConstants.CurrentProtocolVersion, NodeType.Client));
+
+        await FrameCodec.WriteMessageAsync(metaStream, MessageType.Login, new Login(Guid.NewGuid().ToString("D"), "admin", "admin-pass-123"));
+        var loginRes = await FrameCodec.ReadMessageAsync<LoginResponse>(metaStream, MessageType.LoginResponse);
+        Assert.NotNull(loginRes);
+
+        var payload = "hello"u8.ToArray();
+        await FrameCodec.WriteMessageAsync(metaStream, MessageType.CreateUpload,
+            new CreateUpload(Guid.NewGuid().ToString("D"), loginRes.Session, "/in-flight.txt", payload.Length, 0));
+        var createRes = await FrameCodec.ReadMessageAsync<CreateUploadResponse>(metaStream, MessageType.CreateUploadResponse);
+        Assert.NotNull(createRes);
+
+        var inFlightChunkId = createRes.Chunks[0].ChunkId;
+        await WriteChunkToDataServerAsync(createRes.Chunks[0], payload);
+        await _storage.WriteChunkAsync("c-stale-orphan", "orphan"u8.ToArray());
+
+        // In-flight chunk must be considered live / known by metadata store
+        Assert.True(_store.IsChunkLive(inFlightChunkId));
+        Assert.Equal(["c-stale-orphan"], _store.GetUnknownChunkIds([inFlightChunkId, "c-stale-orphan"]));
+
+        // Restart HeartbeatClient to trigger Register + ChunkReport while upload is uncommitted
+        await _heartbeatClient.DisposeAsync();
+        var dataConfig = new DataServerConfig(
+            NodeRole: "data",
+            NodeId: "ds-gc-1",
+            ListenPort: _dataHost.BoundPort,
+            AdvertiseHost: "127.0.0.1",
+            MetadataEndpoints: [$"127.0.0.1:{_metaHost.BoundPort}"],
+            DataDir: _dataDir,
+            TokenKey: TokenKey,
+            CapacityBytes: 10L * 1024 * 1024 * 1024);
+        _heartbeatClient = new HeartbeatClient(dataConfig, _storage, reconnectDelay: TimeSpan.FromMilliseconds(50));
+        await _heartbeatClient.StartAsync();
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline && await _storage.GetChunkCountAsync() != 1)
+        {
+            await Task.Delay(25);
+        }
+
+        // Orphan chunk deleted, in-flight upload chunk preserved
+        var remaining = await _storage.ListChunksAsync();
+        Assert.Single(remaining);
+        Assert.Equal(inFlightChunkId, remaining[0].ChunkId);
+
+        // CommitUpload & subsequent DownloadFileAsync must succeed without data loss
+        var sha = Convert.ToHexStringLower(SHA256.HashData(payload));
+        await FrameCodec.WriteMessageAsync(metaStream, MessageType.CommitUpload,
+            new Dfs.Shared.Messages.CommitUpload(
+                Guid.NewGuid().ToString("D"),
+                loginRes.Session,
+                createRes.UploadId,
+                new ValueList<ChecksumInfo>([new ChecksumInfo(inFlightChunkId, payload.Length, sha)])));
+        var commitRes = await FrameCodec.ReadMessageAsync<CommitUploadResponse>(metaStream, MessageType.CommitUploadResponse);
+        Assert.NotNull(commitRes);
+
+        using var dlStream = new MemoryStream();
+        await _client.DownloadFileAsync("/in-flight.txt", dlStream);
+        Assert.Equal(payload, dlStream.ToArray());
+    }
+
+    [Fact]
     public async Task DeleteItem_SendsDeleteChunkToDataServer_AndReclaimsDiskSpace()
     {
         await InitializeClusterAsync();

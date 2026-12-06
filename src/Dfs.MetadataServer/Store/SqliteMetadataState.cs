@@ -506,6 +506,7 @@ internal sealed class SqliteMetadataState : IDisposable
     {
         var unknown = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var inFlight = GetInFlightUploadChunkIds();
         using var cmd = _db.CreateCommand();
         cmd.CommandText = "SELECT 1 FROM chunks WHERE id = $id";
         var idParam = cmd.Parameters.Add("$id", SqliteType.Text);
@@ -513,6 +514,7 @@ internal sealed class SqliteMetadataState : IDisposable
         foreach (var chunkId in chunkIds)
         {
             if (string.IsNullOrWhiteSpace(chunkId) || !seen.Add(chunkId)) continue;
+            if (inFlight.Contains(chunkId)) continue;
             idParam.Value = chunkId;
             if (cmd.ExecuteScalar() is null)
             {
@@ -523,7 +525,29 @@ internal sealed class SqliteMetadataState : IDisposable
     }
 
     public bool IsChunkLive(string chunkId) =>
-        Scalar("SELECT 1 FROM chunks WHERE id = $id", ("$id", chunkId)) is not null;
+        Scalar("SELECT 1 FROM chunks WHERE id = $id", ("$id", chunkId)) is not null ||
+        GetInFlightUploadChunkIds().Contains(chunkId);
+
+    private HashSet<string> GetInFlightUploadChunkIds()
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        using var cmd = Command("SELECT chunks_json FROM uploads");
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var chunksJson = r.GetString(0);
+            var chunks = JsonSerializer.Deserialize<List<PlannedChunk>>(chunksJson, FrameSerialization.JsonOptions);
+            if (chunks is null) continue;
+            foreach (var chunk in chunks)
+            {
+                if (!string.IsNullOrWhiteSpace(chunk.ChunkId))
+                {
+                    set.Add(chunk.ChunkId);
+                }
+            }
+        }
+        return set;
+    }
 
     public IReadOnlyList<UploadRecord> ListExpiredUploads(DateTime cutoffUtc)
     {

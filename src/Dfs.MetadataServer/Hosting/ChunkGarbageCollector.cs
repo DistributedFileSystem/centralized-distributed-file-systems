@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Sockets;
 using Dfs.Shared.Commands;
@@ -17,8 +16,8 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
     private readonly Func<bool> _isLeader;
     private readonly Func<string, bool>? _isChunkLive;
     private readonly TimeSpan _requestTimeout;
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _pending =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HashSet<string>> _pending = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _pendingLock = new();
     private readonly SemaphoreSlim _signal = new(0, 1);
     private readonly SemaphoreSlim _flushGate = new(1, 1);
     private readonly object _signalLock = new();
@@ -83,33 +82,61 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
             return;
         }
 
-        var set = _pending.GetOrAdd(serverAddress.Trim(), _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal));
-        set[chunkId] = 0;
+        lock (_pendingLock)
+        {
+            EnqueueLocked(serverAddress, chunkId);
+        }
         Signal();
     }
 
     /// <summary>Queues all <see cref="ChunkRecord"/> instances and their replica servers for deletion.</summary>
     public void EnqueueChunks(IEnumerable<ChunkRecord> chunks)
     {
-        foreach (var chunk in chunks)
+        var added = false;
+        lock (_pendingLock)
         {
-            foreach (var server in chunk.Servers)
+            foreach (var chunk in chunks)
             {
-                Enqueue(server, chunk.ChunkId);
+                foreach (var server in chunk.Servers)
+                {
+                    added |= EnqueueLocked(server, chunk.ChunkId);
+                }
             }
         }
+        if (added) Signal();
     }
 
     /// <summary>Queues all <see cref="PlannedChunk"/> instances and their target servers for deletion.</summary>
     public void EnqueuePlannedChunks(IEnumerable<PlannedChunk> chunks)
     {
-        foreach (var chunk in chunks)
+        var added = false;
+        lock (_pendingLock)
         {
-            foreach (var server in chunk.Servers)
+            foreach (var chunk in chunks)
             {
-                Enqueue(server, chunk.ChunkId);
+                foreach (var server in chunk.Servers)
+                {
+                    added |= EnqueueLocked(server, chunk.ChunkId);
+                }
             }
         }
+        if (added) Signal();
+    }
+
+    private bool EnqueueLocked(string serverAddress, string chunkId)
+    {
+        if (string.IsNullOrWhiteSpace(serverAddress) || string.IsNullOrWhiteSpace(chunkId))
+        {
+            return false;
+        }
+
+        var trimmed = serverAddress.Trim();
+        if (!_pending.TryGetValue(trimmed, out var set))
+        {
+            set = new HashSet<string>(StringComparer.Ordinal);
+            _pending[trimmed] = set;
+        }
+        return set.Add(chunkId);
     }
 
     /// <summary>Drains all currently queued chunks and sends <see cref="DeleteChunk"/> to each target Data Server.</summary>
@@ -124,16 +151,30 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
         await _flushGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var batches = new List<(string ServerAddress, List<string> ChunkIds)>();
-            foreach (var serverAddress in _pending.Keys.ToArray())
+            List<KeyValuePair<string, List<string>>> snapshot;
+            lock (_pendingLock)
             {
-                if (!_pending.TryRemove(serverAddress, out var chunkSet) || chunkSet.IsEmpty)
+                if (_pending.Count == 0)
                 {
-                    continue;
+                    return 0;
                 }
 
-                var chunkIds = new List<string>(chunkSet.Count);
-                foreach (var chunkId in chunkSet.Keys)
+                snapshot = new List<KeyValuePair<string, List<string>>>(_pending.Count);
+                foreach (var (serverAddress, chunkSet) in _pending)
+                {
+                    if (chunkSet.Count > 0)
+                    {
+                        snapshot.Add(new KeyValuePair<string, List<string>>(serverAddress, new List<string>(chunkSet)));
+                    }
+                }
+                _pending.Clear();
+            }
+
+            var batches = new List<(string ServerAddress, List<string> ChunkIds)>(snapshot.Count);
+            foreach (var (serverAddress, candidates) in snapshot)
+            {
+                var chunkIds = new List<string>(candidates.Count);
+                foreach (var chunkId in candidates)
                 {
                     if (_isChunkLive?.Invoke(chunkId) != true)
                     {

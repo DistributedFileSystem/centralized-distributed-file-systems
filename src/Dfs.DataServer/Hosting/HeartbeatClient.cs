@@ -238,7 +238,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
         IsRegistered = true;
         onRegistered();
 
-        await SendChunkReportAsync(stream, connectCts.Token).ConfigureAwait(false);
+        await SendChunkReportAsync(stream, cancellationToken).ConfigureAwait(false);
 
         var intervalSeconds = registerResponse.HeartbeatIntervalSeconds > 0
             ? registerResponse.HeartbeatIntervalSeconds
@@ -279,14 +279,15 @@ public sealed class HeartbeatClient : IAsyncDisposable
                     ? reRegisterResponse.HeartbeatIntervalSeconds
                     : 3;
                 interval = TimeSpan.FromSeconds(updatedIntervalSeconds);
-                await SendChunkReportAsync(stream, hbCts.Token).ConfigureAwait(false);
+                await SendChunkReportAsync(stream, cancellationToken).ConfigureAwait(false);
             }
         }
     }
 
     private async Task SendChunkReportAsync(Stream stream, CancellationToken cancellationToken)
     {
-        var storedChunks = await _storage.ListChunksAsync(cancellationToken).ConfigureAwait(false);
+        using var reportCts = CreateTimeoutCts(cancellationToken);
+        var storedChunks = await _storage.ListChunksAsync(reportCts.Token).ConfigureAwait(false);
         var reported = storedChunks
             .Select(c => new ChunkInfo(c.ChunkId, c.Size, c.Sha256))
             .ToList();
@@ -296,13 +297,13 @@ public sealed class HeartbeatClient : IAsyncDisposable
             _config.NodeId,
             new ValueList<ChunkInfo>(reported));
 
-        await FrameCodec.WriteMessageAsync(stream, MessageType.ChunkReport, report, cancellationToken).ConfigureAwait(false);
-        var response = await FrameCodec.ReadMessageAsync<ChunkReportResponse>(stream, MessageType.ChunkReportResponse, cancellationToken).ConfigureAwait(false)
+        await FrameCodec.WriteMessageAsync(stream, MessageType.ChunkReport, report, reportCts.Token).ConfigureAwait(false);
+        var response = await FrameCodec.ReadMessageAsync<ChunkReportResponse>(stream, MessageType.ChunkReportResponse, reportCts.Token).ConfigureAwait(false)
             ?? throw new DfsException(ErrorCode.Unavailable, "Connection closed while awaiting ChunkReportResponse.");
 
         if (response.UnknownChunkIds.Count > 0)
         {
-            await _storage.DeleteChunksAsync(response.UnknownChunkIds, cancellationToken).ConfigureAwait(false);
+            await _storage.DeleteChunksAsync(response.UnknownChunkIds, reportCts.Token).ConfigureAwait(false);
         }
     }
 

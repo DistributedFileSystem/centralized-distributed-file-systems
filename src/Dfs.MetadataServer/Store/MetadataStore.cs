@@ -174,6 +174,33 @@ public sealed class MetadataStore : IMetadataStore, IDisposable
         }
     }
 
+    /// <summary>Returns the subset of <paramref name="chunkIds"/> that are not known in the metadata store.</summary>
+    public IReadOnlyList<string> GetUnknownChunkIds(IEnumerable<string> chunkIds)
+    {
+        lock (_gate)
+        {
+            return _state.GetUnknownChunkIds(chunkIds);
+        }
+    }
+
+    /// <summary>Returns true if the chunk is still live in the metadata store.</summary>
+    public bool IsChunkLive(string chunkId)
+    {
+        lock (_gate)
+        {
+            return _state.IsChunkLive(chunkId);
+        }
+    }
+
+    /// <summary>Lists in-flight uploads created at or before <paramref name="cutoffUtc"/>.</summary>
+    public IReadOnlyList<UploadRecord> ListExpiredUploads(DateTime cutoffUtc)
+    {
+        lock (_gate)
+        {
+            return _state.ListExpiredUploads(cutoffUtc);
+        }
+    }
+
     /// <summary>Finds a registered Data Server by id.</summary>
     public Task<DataServerInfo?> FindDataServerByIdAsync(string nodeId, CancellationToken cancellationToken = default) =>
         Read(() => _state.FindDataServerById(nodeId));

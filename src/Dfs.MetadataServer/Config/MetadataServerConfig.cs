@@ -17,7 +17,8 @@ public sealed record MetadataServerConfig(
     int KeepVersions = MetadataServerConfig.DefaultKeepVersions,
     int SnapshotIntervalOps = MetadataServerConfig.DefaultSnapshotIntervalOps,
     int RaftPort = 0,
-    IReadOnlyList<string>? RaftPeers = null)
+    IReadOnlyList<string>? RaftPeers = null,
+    int UploadTimeoutMinutes = MetadataServerConfig.DefaultUploadTimeoutMinutes)
 {
     /// <summary>Default port for the Metadata Server.</summary>
     public const int DefaultPort = 7000;
@@ -27,6 +28,9 @@ public sealed record MetadataServerConfig(
 
     /// <summary>Default number of applied operations between automatic snapshots (0 disables).</summary>
     public const int DefaultSnapshotIntervalOps = 100;
+
+    /// <summary>Default upload expiration timeout in minutes for garbage collection.</summary>
+    public const int DefaultUploadTimeoutMinutes = 60;
 
     /// <summary>Path to the SQLite database file inside <see cref="DataDir"/>.</summary>
     public string DatabasePath => Path.Combine(DataDir, "metadata.db");
@@ -87,6 +91,11 @@ public sealed record MetadataServerConfig(
             ? Array.Empty<string>()
             : raftPeersStr.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
+        var uploadTimeoutStr = Environment.GetEnvironmentVariable("UPLOAD_TIMEOUT_MINUTES");
+        var uploadTimeoutMinutes = int.TryParse(uploadTimeoutStr, out var ut) && ut >= 0
+            ? ut
+            : DefaultUploadTimeoutMinutes;
+
         return new MetadataServerConfig(
             nodeRole,
             nodeId,
@@ -100,6 +109,7 @@ public sealed record MetadataServerConfig(
             keepVersions,
             snapshotIntervalOps,
             raftPort,
-            raftPeers);
+            raftPeers,
+            uploadTimeoutMinutes);
     }
 }

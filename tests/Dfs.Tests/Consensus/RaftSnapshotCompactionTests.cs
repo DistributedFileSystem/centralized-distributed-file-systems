@@ -136,6 +136,8 @@ public sealed class RaftSnapshotCompactionTests : IAsyncDisposable
             SnapshotTimeout,
             $"Surviving leader should compact old WAL entries into a SQLite snapshot (LastSnapshotIndex >= 6, actual={activeLeader.Store.LastSnapshotIndex}).");
 
+        var leaderSnapshotBeforeJoin = activeLeader.Store.LastSnapshotIndex;
+
         // Wipe node 3's WAL directory, snapshot directory, and SQLite DB to simulate a brand-new node joining from scratch.
         SqliteConnection.ClearAllPools();
         if (Directory.Exists(node3.NodeDir))
@@ -146,12 +148,14 @@ public sealed class RaftSnapshotCompactionTests : IAsyncDisposable
         Directory.CreateDirectory(node3.WalDir);
         Directory.CreateDirectory(node3.SnapshotDir);
 
-        await node3.RestartFreshAsync();
+        // Disable local snapshot creation on node 3 (snapshotIntervalOps: 0) so any non-zero
+        // LastSnapshotIndex proves catch-up came from Raft InstallSnapshot rather than a local snapshot.
+        await node3.RestartFreshAsync(snapshotIntervalOps: 0);
 
         // Verify node 3 catches up via InstallSnapshot and receives both earliest compacted and latest entries.
         await WaitUntilAsync(async () =>
         {
-            if (node3.Store.LastSnapshotIndex < 3)
+            if (node3.Store.LastSnapshotIndex < leaderSnapshotBeforeJoin)
             {
                 return false;
             }
@@ -160,9 +164,9 @@ public sealed class RaftSnapshotCompactionTests : IAsyncDisposable
             var last = await node3.State.FindItemByPathAsync("/snap-10");
             return first is not null && first.Id == "f-snap-01" &&
                    last is not null && last.Id == "f-snap-10";
-        }, ReplicationTimeout, $"Wiped node {node3.NodeId} should catch up via InstallSnapshot (LastSnapshotIndex >= 3) and contain /snap-01 and /snap-10.");
+        }, ReplicationTimeout, $"Wiped node {node3.NodeId} should catch up via InstallSnapshot (LastSnapshotIndex >= {leaderSnapshotBeforeJoin}) and contain /snap-01 and /snap-10.");
 
-        Assert.True(node3.Store.LastSnapshotIndex >= 3);
+        Assert.True(node3.Store.LastSnapshotIndex >= leaderSnapshotBeforeJoin);
 
         // Stop the initial leader and verify the remaining 2 nodes (including node 3) elect a leader and serve data immediately.
         await activeLeader.StopAsync();
@@ -176,6 +180,80 @@ public sealed class RaftSnapshotCompactionTests : IAsyncDisposable
         Assert.Equal("f-snap-01", snap01!.Id);
         Assert.NotNull(snap10);
         Assert.Equal("f-snap-10", snap10!.Id);
+    }
+
+    [Fact]
+    public async Task NodeRestart_AfterDeletingSqlite_RestoresFromSnapshotAndReplaysRemainingWal()
+    {
+        var cluster = await StartThreeNodeClusterAsync(snapshotIntervalOps: 3);
+        var leader = await cluster.WaitForLeaderAsync(ElectionTimeout);
+        var target = cluster.Nodes.First(n => n.NodeId != leader.NodeId);
+
+        for (var i = 1; i <= 7; i++)
+        {
+            var result = await leader.Store.SubmitAsync(
+                new CreateFolder($"f-rec-{i:D2}", RootId, $"rec-{i:D2}", "u-owner", T0.AddSeconds(i)));
+            Assert.True(result.Success, $"Expected CreateFolder /rec-{i:D2} to succeed, got {result.Error}: {result.Message}");
+        }
+
+        await WaitUntilAsync(async () =>
+        {
+            if (target.Store.LastSnapshotIndex < 3)
+            {
+                return false;
+            }
+
+            var rec07 = await target.State.FindItemByPathAsync("/rec-07");
+            return rec07 is not null && rec07.Id == "f-rec-07";
+        }, SnapshotTimeout, $"Follower {target.NodeId} should persist a snapshot (LastSnapshotIndex >= 3) and apply /rec-07.");
+
+        for (var i = 8; i <= 9; i++)
+        {
+            var result = await leader.Store.SubmitAsync(
+                new CreateFolder($"f-rec-{i:D2}", RootId, $"rec-{i:D2}", "u-owner", T0.AddSeconds(i)));
+            Assert.True(result.Success, $"Expected CreateFolder /rec-{i:D2} to succeed, got {result.Error}: {result.Message}");
+        }
+
+        await WaitUntilAsync(async () =>
+        {
+            var rec09 = await target.State.FindItemByPathAsync("/rec-09");
+            return rec09 is not null && rec09.Id == "f-rec-09";
+        }, ReplicationTimeout, $"Follower {target.NodeId} should apply /rec-09 before restart.");
+
+        await target.StopAndDisposeAsync();
+
+        // Delete ONLY SQLite DB and sidecars while preserving WalDir and SnapshotDir.
+        SqliteConnection.ClearAllPools();
+        foreach (var path in new[] { target.DbPath, target.DbPath + "-wal", target.DbPath + "-shm", target.DbPath + "-journal" })
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+
+        // Restart keeping WalDir and SnapshotDir, with local snapshots disabled so LastSnapshotIndex
+        // immediately after restart proves RestoreAsync loaded the persisted snapshot from disk.
+        await target.RestartFreshAsync(snapshotIntervalOps: 0);
+
+        Assert.True(
+            target.Store.LastSnapshotIndex >= 3,
+            $"Expected RestoreAsync to load persisted snapshot from disk (LastSnapshotIndex >= 3, actual={target.Store.LastSnapshotIndex}).");
+
+        await WaitUntilAsync(async () =>
+        {
+            var rec01 = await target.State.FindItemByPathAsync("/rec-01");
+            var rec09 = await target.State.FindItemByPathAsync("/rec-09");
+            return rec01 is not null && rec01.Id == "f-rec-01" &&
+                   rec09 is not null && rec09.Id == "f-rec-09";
+        }, ReplicationTimeout, $"Restarted follower {target.NodeId} should contain pre-snapshot /rec-01 and post-snapshot WAL-replayed /rec-09.");
+
+        var restoredFirst = await target.State.FindItemByPathAsync("/rec-01");
+        var restoredLast = await target.State.FindItemByPathAsync("/rec-09");
+        Assert.NotNull(restoredFirst);
+        Assert.Equal("f-rec-01", restoredFirst!.Id);
+        Assert.NotNull(restoredLast);
+        Assert.Equal("f-rec-09", restoredLast!.Id);
     }
 
     [Fact]
@@ -367,10 +445,13 @@ public sealed class RaftSnapshotCompactionTests : IAsyncDisposable
             State.Dispose();
         }
 
-        public async Task RestartFreshAsync()
+        public async Task RestartFreshAsync(int? snapshotIntervalOps = null)
         {
+            var restartOptions = snapshotIntervalOps.HasValue
+                ? Options with { SnapshotIntervalOps = snapshotIntervalOps.Value }
+                : Options;
             State = new SqliteRaftStateAdapter(DbPath);
-            Store = new RaftMetadataStore(Options, State);
+            Store = new RaftMetadataStore(restartOptions, State);
             _stopped = false;
             await Store.StartAsync();
         }

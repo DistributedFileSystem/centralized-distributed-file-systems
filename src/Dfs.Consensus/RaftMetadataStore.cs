@@ -147,6 +147,7 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
         }
 
         Directory.CreateDirectory(_options.WalDirectory);
+        await _stateMachine.RestoreAsync(cancellationToken).ConfigureAwait(false);
         await _wal.InitializeAsync(cancellationToken).ConfigureAwait(false);
         await _cluster.StartAsync(cancellationToken).ConfigureAwait(false);
     }

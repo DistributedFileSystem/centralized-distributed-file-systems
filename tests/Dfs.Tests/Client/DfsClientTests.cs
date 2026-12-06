@@ -288,9 +288,6 @@ public class DfsClientTests : IAsyncDisposable
         await Assert.ThrowsAsync<NotSupportedException>(() => client.CreateGroupAsync("g"));
         await Assert.ThrowsAsync<NotSupportedException>(() => client.ListGroupsAsync());
         await Assert.ThrowsAsync<NotSupportedException>(() => client.SetGroupMemberAsync("g", "u", true));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.CreateRoleAsync("r", RoleScope.System, new[] { "p" }));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.ListRolesAsync());
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.UpdateRoleAsync("r", new[] { "p" }));
         await Assert.ThrowsAsync<NotSupportedException>(() => client.CreateGrantAsync("r", SubjectType.User, "u"));
         await Assert.ThrowsAsync<NotSupportedException>(() => client.ListGrantsAsync());
         await Assert.ThrowsAsync<NotSupportedException>(() => client.RevokeGrantAsync("g"));

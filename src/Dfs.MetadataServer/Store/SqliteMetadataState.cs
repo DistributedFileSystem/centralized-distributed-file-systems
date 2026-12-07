@@ -100,6 +100,7 @@ internal sealed class SqliteMetadataState : IDisposable
         DeleteSession => null,
         RegisterDataServer c => ValidateRegisterDataServer(c),
         UpdateHeartbeat c => ValidateUpdateHeartbeat(c),
+        RemoveExcessReplica c => ValidateRemoveExcessReplica(c),
         CommandBeginUpload c => ValidateBeginUpload(c),
         CommandCommitUpload c => ValidateCommitUpload(c),
         CommandAbortUpload c => ValidateAbortUpload(c),
@@ -209,6 +210,10 @@ internal sealed class SqliteMetadataState : IDisposable
                     WHERE id = $id
                     """,
                     ("$id", c.NodeId), ("$free", c.FreeBytes), ("$chunks", c.ChunkCount), ("$t", Format(c.At)));
+                break;
+            case RemoveExcessReplica c:
+                Exec("DELETE FROM chunk_locations WHERE chunk_id = $chunk AND server_id = $server",
+                    ("$chunk", c.ChunkId), ("$server", c.NodeId));
                 break;
             case CommandBeginUpload c:
                 var chunksJson = JsonSerializer.Serialize(c.Chunks.ToList(), FrameSerialization.JsonOptions);
@@ -522,6 +527,39 @@ internal sealed class SqliteMetadataState : IDisposable
             }
         }
         return unknown;
+    }
+
+    public IReadOnlyList<string> GetExcessReplicaChunkIds(string nodeId, IEnumerable<string> chunkIds, int replicationFactor)
+    {
+        var excess = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var inFlight = GetInFlightUploadChunkIds();
+        foreach (var chunkId in chunkIds)
+        {
+            if (string.IsNullOrWhiteSpace(chunkId) || !seen.Add(chunkId) || inFlight.Contains(chunkId)) continue;
+            if (CanRemoveReplica(nodeId, chunkId, replicationFactor)) excess.Add(chunkId);
+        }
+        return excess;
+    }
+
+    public bool CanDeleteUnassignedReplica(string nodeId, string chunkId, int replicationFactor) =>
+        !GetInFlightUploadChunkIds().Contains(chunkId) &&
+        Scalar("SELECT 1 FROM chunk_locations WHERE chunk_id = $chunk AND server_id = $server",
+            ("$chunk", chunkId), ("$server", nodeId)) is null &&
+        CanRemoveReplica(nodeId, chunkId, replicationFactor);
+
+    private bool CanRemoveReplica(string nodeId, string chunkId, int replicationFactor)
+    {
+        if (replicationFactor < 1 ||
+            Scalar("SELECT 1 FROM chunks WHERE id = $chunk", ("$chunk", chunkId)) is null)
+            return false;
+
+        var otherLiveReplicas = (long)Scalar("""
+            SELECT COUNT(*) FROM chunk_locations cl
+            JOIN data_servers ds ON ds.id = cl.server_id
+            WHERE cl.chunk_id = $chunk AND cl.server_id != $server AND ds.status = 'Alive'
+            """, ("$chunk", chunkId), ("$server", nodeId))!;
+        return otherLiveReplicas >= replicationFactor;
     }
 
     public bool IsChunkLive(string chunkId) =>
@@ -838,6 +876,19 @@ internal sealed class SqliteMetadataState : IDisposable
             return CommandResult.Fail(ErrorCode.BadRequest, "ChunkCount cannot be negative.");
         if (Scalar("SELECT 1 FROM data_servers WHERE id = $id", ("$id", c.NodeId)) is null)
             return CommandResult.Fail(ErrorCode.NotFound, $"Data server '{c.NodeId}' not registered.");
+        return null;
+    }
+
+    private CommandResult? ValidateRemoveExcessReplica(RemoveExcessReplica c)
+    {
+        if (string.IsNullOrWhiteSpace(c.NodeId) || string.IsNullOrWhiteSpace(c.ChunkId) || c.ReplicationFactor < 1)
+            return CommandResult.Fail(ErrorCode.BadRequest, "Invalid excess replica removal.");
+        if (Scalar("SELECT 1 FROM data_servers WHERE id = $server", ("$server", c.NodeId)) is null)
+            return CommandResult.Fail(ErrorCode.NotFound, "Data server not registered.");
+        if (GetInFlightUploadChunkIds().Contains(c.ChunkId))
+            return CommandResult.Fail(ErrorCode.Conflict, "Chunk belongs to an in-flight upload.");
+        if (!CanRemoveReplica(c.NodeId, c.ChunkId, c.ReplicationFactor))
+            return CommandResult.Fail(ErrorCode.Conflict, "Insufficient healthy replicas remain.");
         return null;
     }
 

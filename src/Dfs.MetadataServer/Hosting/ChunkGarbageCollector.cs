@@ -126,6 +126,18 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
         if (added) Signal();
     }
 
+    /// <summary>Deletes replicas that metadata has unassigned, after a final placement check.</summary>
+    public async Task<int> DeleteExcessReplicasAsync(
+        string serverAddress,
+        IEnumerable<string> chunkIds,
+        Func<string, bool> canDelete,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_isLeader()) return 0;
+        var eligible = chunkIds.Distinct(StringComparer.Ordinal).Where(canDelete).ToList();
+        return eligible.Count == 0 ? 0 : await SendDeleteChunkAsync(serverAddress, eligible, cancellationToken).ConfigureAwait(false);
+    }
+
     private bool EnqueueLocked(string serverAddress, string chunkId)
     {
         if (string.IsNullOrWhiteSpace(serverAddress) || string.IsNullOrWhiteSpace(chunkId))

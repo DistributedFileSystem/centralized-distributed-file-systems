@@ -183,6 +183,18 @@ public sealed class MetadataStore : IMetadataStore, IDisposable
         }
     }
 
+    /// <summary>Finds reported chunks safe to remove from this node because other healthy replicas meet the target.</summary>
+    public IReadOnlyList<string> GetExcessReplicaChunkIds(string nodeId, IEnumerable<string> chunkIds, int replicationFactor)
+    {
+        lock (_gate) return _state.GetExcessReplicaChunkIds(nodeId, chunkIds, replicationFactor);
+    }
+
+    /// <summary>Checks the replica is no longer assigned before deleting its bytes.</summary>
+    public bool CanDeleteUnassignedReplica(string nodeId, string chunkId, int replicationFactor)
+    {
+        lock (_gate) return _state.CanDeleteUnassignedReplica(nodeId, chunkId, replicationFactor);
+    }
+
     /// <summary>Returns true if the chunk is still live in the metadata store.</summary>
     public bool IsChunkLive(string chunkId)
     {

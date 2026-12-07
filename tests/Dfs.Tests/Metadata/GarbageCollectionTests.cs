@@ -94,6 +94,80 @@ public sealed class GarbageCollectionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ReturningDataServer_ChunkReport_RemovesExcessReplicaAndUpdatesMetadata()
+    {
+        var config = CreateMetaConfig() with { ReplicationFactor = 1 };
+        _store = new MetadataStore(config.OpLogPath, config.DatabasePath);
+        _metaHost = new MetadataServerHost(config, _store);
+        await _metaHost.StartAsync();
+
+        var oldConfig = new DataServerConfig("data", "ds-old", 0, "127.0.0.1",
+            [$"127.0.0.1:{_metaHost.BoundPort}"], _dataDir, TokenKey, 1024 * 1024);
+        _dataHost = new DataServerHost(oldConfig, _storage);
+        await _dataHost.StartAsync();
+        oldConfig = oldConfig with { ListenPort = _dataHost.BoundPort };
+
+        var newDataDir = Path.Combine(_metaDir, "new-data");
+        using var newStorage = new ChunkStorage(newDataDir, 1024 * 1024);
+        var newConfig = oldConfig with { NodeId = "ds-new", ListenPort = 0, DataDir = newDataDir };
+        await using var newHost = new DataServerHost(newConfig, newStorage);
+        await newHost.StartAsync();
+
+        var oldAddress = $"127.0.0.1:{_dataHost.BoundPort}";
+        var newAddress = $"127.0.0.1:{newHost.BoundPort}";
+        var payload = "replica bytes"u8.ToArray();
+        var oldWrite = await _storage.WriteChunkAsync("c-returned", payload);
+        await newStorage.WriteChunkAsync("c-returned", payload);
+        var staleWrite = await _storage.WriteChunkAsync("c-stale-known", payload);
+        await newStorage.WriteChunkAsync("c-stale-known", payload);
+
+        Assert.True((await _store.SubmitAsync(new RegisterDataServer("ds-old", oldAddress, 1024 * 1024, 1024 * 1024, DateTime.UtcNow))).Success);
+        Assert.True((await _store.SubmitAsync(new RegisterDataServer("ds-new", newAddress, 1024 * 1024, 1024 * 1024, DateTime.UtcNow))).Success);
+        Assert.True((await _store.SubmitAsync(new CommandBeginUpload("up-returned", "item-returned", "root", "returned.bin", "admin",
+            payload.Length, 0, 4096, new ValueList<PlannedChunk>([new PlannedChunk(0, "c-returned", [oldAddress, newAddress])]), DateTime.UtcNow))).Success);
+        Assert.True((await _store.SubmitAsync(new CommandCommitUpload("up-returned",
+            [new ChecksumInfo("c-returned", oldWrite.Size, oldWrite.Sha256)], 5, DateTime.UtcNow))).Success);
+        Assert.True((await _store.SubmitAsync(new CommandBeginUpload("up-stale", "item-stale", "root", "stale.bin", "admin",
+            payload.Length, 0, 4096, [new PlannedChunk(0, "c-stale-known", [newAddress])], DateTime.UtcNow))).Success);
+        Assert.True((await _store.SubmitAsync(new CommandCommitUpload("up-stale",
+            [new ChecksumInfo("c-stale-known", staleWrite.Size, staleWrite.Sha256)], 5, DateTime.UtcNow))).Success);
+
+        _heartbeatClient = new HeartbeatClient(oldConfig, _storage, reconnectDelay: TimeSpan.FromMilliseconds(50));
+        await _heartbeatClient.StartAsync();
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline && await _storage.GetChunkCountAsync() != 0)
+            await Task.Delay(25);
+
+        Assert.True(_heartbeatClient.IsRegistered);
+        Assert.Equal(0, await _storage.GetChunkCountAsync());
+        Assert.Equal(2, await newStorage.GetChunkCountAsync());
+        var chunk = Assert.Single(await _store.GetVersionChunksAsync("item-returned", 1));
+        Assert.Equal([newAddress], chunk.Servers);
+        Assert.Equal([newAddress], Assert.Single(await _store.GetVersionChunksAsync("item-stale", 1)).Servers);
+
+        using var replayed = new MetadataStore(config.OpLogPath, Path.Combine(_metaDir, "replayed-excess.db"));
+        Assert.Equal([newAddress], Assert.Single(await replayed.GetVersionChunksAsync("item-returned", 1)).Servers);
+    }
+
+    [Fact]
+    public async Task ExcessReplicaRemoval_RequiresOtherHealthyReplicas()
+    {
+        var config = CreateMetaConfig();
+        _store = new MetadataStore(config.OpLogPath, config.DatabasePath);
+        var now = DateTime.UtcNow;
+        await _store.SubmitAsync(new RegisterDataServer("ds-old", "127.0.0.1:7011", 1000, 1000, now));
+        await _store.SubmitAsync(new RegisterDataServer("ds-new", "127.0.0.1:7012", 1000, 1000, now));
+        await _store.SubmitAsync(new CommandBeginUpload("up-safe", "item-safe", "root", "safe.bin", "admin",
+            4, 0, 4096, [new PlannedChunk(0, "c-safe", ["127.0.0.1:7011", "127.0.0.1:7012"])], now));
+        await _store.SubmitAsync(new CommandCommitUpload("up-safe", [new ChecksumInfo("c-safe", 4, new string('a', 64))], 5, now));
+
+        Assert.Empty(_store.GetExcessReplicaChunkIds("ds-old", ["c-safe"], 2));
+        Assert.False((await _store.SubmitAsync(new RemoveExcessReplica("ds-old", "c-safe", 2, now))).Success);
+        Assert.Equal(2, Assert.Single(await _store.GetVersionChunksAsync("item-safe", 1)).Servers.Count);
+    }
+
+    [Fact]
     public async Task Store_PrunedVersionsAndDeletedSubtree_RemoveOrphanedChunksAcrossReplay()
     {
         var config = CreateMetaConfig();

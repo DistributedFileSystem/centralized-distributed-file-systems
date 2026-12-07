@@ -128,6 +128,16 @@ public sealed class SqliteRaftStateAdapter : IMetadataStateApplier
         }
     }
 
+    public IReadOnlyList<string> GetExcessReplicaChunkIds(string nodeId, IEnumerable<string> chunkIds, int replicationFactor)
+    {
+        lock (_gate) return _state.GetExcessReplicaChunkIds(nodeId, chunkIds, replicationFactor);
+    }
+
+    public bool CanDeleteUnassignedReplica(string nodeId, string chunkId, int replicationFactor)
+    {
+        lock (_gate) return _state.CanDeleteUnassignedReplica(nodeId, chunkId, replicationFactor);
+    }
+
     /// <summary>Returns true if the chunk is still live in the metadata store.</summary>
     public bool IsChunkLive(string chunkId)
     {

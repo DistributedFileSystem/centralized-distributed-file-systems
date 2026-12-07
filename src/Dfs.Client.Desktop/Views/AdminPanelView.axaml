@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:Dfs.Client.Desktop.ViewModels"
              xmlns:m="using:Dfs.Client.Desktop.Models"
+             xmlns:views="using:Dfs.Client.Desktop.Views"
              mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="720"
              x:Class="Dfs.Client.Desktop.Views.AdminPanelView"
              x:DataType="vm:AdminPanelViewModel">
@@ -35,8 +36,8 @@
 
         <!-- 2. Status Notification Banner -->
         <Border Grid.Row="1"
-                Background="#ECFDF5"
-                BorderBrush="#A7F3D0"
+                Background="{Binding StatusBackground}"
+                BorderBrush="{Binding StatusBorderBrush}"
                 BorderThickness="1"
                 CornerRadius="6"
                 Padding="14,10"
@@ -46,16 +47,17 @@
                 <TextBlock Grid.Column="0" Text="ℹ️" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="1"
                            Text="{Binding StatusMessage}"
-                           Foreground="#065F46"
+                           Foreground="{Binding StatusForeground}"
                            FontWeight="Medium"
                            FontSize="12"
+                           TextWrapping="Wrap"
                            VerticalAlignment="Center" />
                 <Button Grid.Column="2"
                         Content="✕"
                         Command="{Binding DismissStatusCommand}"
                         Background="Transparent"
                         BorderThickness="0"
-                        Foreground="#065F46"
+                        Foreground="{Binding StatusForeground}"
                         Padding="6,2" />
             </Grid>
         </Border>
@@ -445,6 +447,11 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                 </Grid>
+
+            <!-- SECTION 4: ROLE EDITOR (S1-10) -->
+            <Grid IsVisible="{Binding IsRolesTabSelected}">
+                <views:RoleEditorView DataContext="{Binding RoleEditorVm}" />
+            </Grid>
         </Panel>
 
         <!-- ============================================================ -->

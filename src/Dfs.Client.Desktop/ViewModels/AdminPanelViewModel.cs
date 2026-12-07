@@ -94,6 +94,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 OnPropertyChanged(nameof(IsUsersTabSelected));
                 OnPropertyChanged(nameof(IsGroupsTabSelected));
                 OnPropertyChanged(nameof(IsGrantsTabSelected));
+                OnPropertyChanged(nameof(IsRolesTabSelected));
             }
         }
     }
@@ -101,6 +102,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public bool IsUsersTabSelected => _selectedTabIndex == 0;
     public bool IsGroupsTabSelected => _selectedTabIndex == 1;
     public bool IsGrantsTabSelected => _selectedTabIndex == 2;
+    public bool IsRolesTabSelected => _selectedTabIndex == 3;
+
+    public RoleEditorViewModel RoleEditorVm { get; }
 
     public string StatusMessage
     {
@@ -117,10 +121,21 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public bool StatusIsError
     {
         get => _statusIsError;
-        set => SetProperty(ref _statusIsError, value);
+        set
+        {
+            if (SetProperty(ref _statusIsError, value))
+            {
+                OnPropertyChanged(nameof(StatusBackground));
+                OnPropertyChanged(nameof(StatusBorderBrush));
+                OnPropertyChanged(nameof(StatusForeground));
+            }
+        }
     }
 
     public bool HasStatusMessage => !string.IsNullOrEmpty(_statusMessage);
+    public string StatusBackground => _statusIsError ? "#FEF2F2" : "#ECFDF5";
+    public string StatusBorderBrush => _statusIsError ? "#FCA5A5" : "#A7F3D0";
+    public string StatusForeground => _statusIsError ? "#991B1B" : "#065F46";
 
     // Create User Dialog Props
     public bool IsCreateUserDialogOpen
@@ -274,6 +289,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public AdminPanelViewModel(IDfsClient client)
     {
         _client = client;
+        RoleEditorVm = new RoleEditorViewModel(_client);
 
         RefreshCommand = new RelayCommand(async () => await LoadDataAsync());
         DismissStatusCommand = new RelayCommand(() => StatusMessage = "");

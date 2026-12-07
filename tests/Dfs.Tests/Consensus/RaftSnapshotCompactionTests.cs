@@ -280,6 +280,51 @@ public sealed class RaftSnapshotCompactionTests : IAsyncDisposable
         Assert.Equal(1, adapter.AppliedSeq());
     }
 
+    [Fact]
+    public async Task ClusterRestart_AfterWalCompactionDeletesPage0_RestoresFromSnapshotWithoutMissingPage()
+    {
+        const int totalOps = 220;
+        var cluster = await StartThreeNodeClusterAsync(snapshotIntervalOps: 50);
+        var leader = await cluster.WaitForLeaderAsync(ElectionTimeout);
+
+        for (var i = 1; i <= totalOps; i++)
+        {
+            var result = await leader.Store.SubmitAsync(
+                new CreateFolder($"f-compact-{i:D3}", RootId, $"compact-{i:D3}", "u-owner", T0.AddSeconds(i)));
+            Assert.True(result.Success, $"Expected CreateFolder /compact-{i:D3} to succeed, got {result.Error}: {result.Message}");
+        }
+
+        // Wait until all 3 nodes have compacted WAL metadata page 0 away.
+        await WaitUntilAsync(() =>
+        {
+            var allCompacted = cluster.Nodes.All(n =>
+                n.Store.LastSnapshotIndex >= 150 &&
+                !File.Exists(Path.Combine(n.WalDir, "metadata", "0")));
+            return Task.FromResult(allCompacted);
+        }, SnapshotTimeout, "All 3 nodes should persist snapshots and compact WAL metadata page 0.");
+
+        // Stop and dispose all 3 nodes, preserving WalDir, SnapshotDir, and metadata.db.
+        await Task.WhenAll(cluster.Nodes.Select(n => n.StopAndDisposeAsync()));
+
+        // Restart all 3 nodes from existing disk state (simulating docker compose up -d --build).
+        await Task.WhenAll(cluster.Nodes.Select(n => n.RestartFreshAsync()));
+
+        // Calling StartAsync again on an already-started store must be idempotent.
+        await cluster.Nodes[0].Store.StartAsync();
+
+        var restartedLeader = await cluster.WaitForLeaderAsync(ElectionTimeout);
+        var first = await restartedLeader.Store.FindItemByPathAsync("/compact-001");
+        var middle = await restartedLeader.Store.FindItemByPathAsync("/compact-110");
+        var last = await restartedLeader.Store.FindItemByPathAsync($"/compact-{totalOps:D3}");
+
+        Assert.NotNull(first);
+        Assert.Equal("f-compact-001", first!.Id);
+        Assert.NotNull(middle);
+        Assert.Equal("f-compact-110", middle!.Id);
+        Assert.NotNull(last);
+        Assert.Equal($"f-compact-{totalOps:D3}", last!.Id);
+    }
+
     private string CreateTempDir(string prefix)
     {
         var dir = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N"));

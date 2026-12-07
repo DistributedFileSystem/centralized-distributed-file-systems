@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text.Json;
 using Dfs.DataServer.Config;
 using Dfs.DataServer.Storage;
@@ -43,6 +44,7 @@ public sealed class DataServerHost : IAsyncDisposable
     public DataServerHost(DataServerConfig config, IChunkStorage? storage = null, TimeProvider? timeProvider = null)
     {
         Config = config;
+        TlsTransport.ValidateServerConfiguration(config.TlsCertificatePath, config.TlsCaCertificatePath);
         if (storage is not null)
         {
             _storage = storage;
@@ -182,7 +184,10 @@ public sealed class DataServerHost : IAsyncDisposable
     private async Task HandleConnectionAsync(TcpClient client, CancellationToken cancellationToken)
     {
         using (client)
-        await using (var stream = client.GetStream())
+        try
+        {
+        await using (var stream = await TlsTransport.OpenServerAsync(client.GetStream(),
+            Config.TlsCertificatePath, Config.TlsCertificatePassword, cancellationToken).ConfigureAwait(false))
         {
             try
             {
@@ -231,6 +236,11 @@ public sealed class DataServerHost : IAsyncDisposable
             catch (SocketException)
             {
             }
+        }
+        }
+        catch (Exception ex) when (ex is AuthenticationException or IOException)
+        {
+            // Reject connections that do not complete TLS authentication.
         }
     }
 
@@ -355,7 +365,8 @@ public sealed class DataServerHost : IAsyncDisposable
         {
             using var client = new TcpClient();
             await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
-            await using var stream = client.GetStream();
+            await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,
+                Config.TlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);
             var hello = new Hello(Guid.NewGuid().ToString("D"), ProtocolConstants.CurrentProtocolVersion, NodeType.Data);
             var helloResponse = await HandshakeHandler.ClientHandshakeAsync(stream, hello, timeoutCts.Token).ConfigureAwait(false);
             if (helloResponse.NodeType != NodeType.Data)
@@ -387,7 +398,7 @@ public sealed class DataServerHost : IAsyncDisposable
                 ErrorCode.Unavailable,
                 $"Replication target '{target}' is unavailable: {ex.Message}");
         }
-        catch (Exception ex) when ((ex is SocketException or IOException or OperationCanceledException) && !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when ((ex is SocketException or IOException or AuthenticationException or OperationCanceledException) && !cancellationToken.IsCancellationRequested)
         {
             throw new DfsException(ErrorCode.Unavailable, $"Replication target '{target}' is unavailable: {ex.Message}");
         }

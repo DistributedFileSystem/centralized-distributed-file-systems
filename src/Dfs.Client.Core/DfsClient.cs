@@ -20,7 +20,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     private readonly object _sessionLock = new();
 
     private TcpClient? _tcpClient;
-    private NetworkStream? _stream;
+    private Stream? _stream;
     private string? _connectedEndpoint;
     private string? _connectedNodeId;
 
@@ -217,7 +217,8 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 timeoutCts.CancelAfter(_options.ConnectTimeout);
 
                 await tcpClient.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
-                var stream = tcpClient.GetStream();
+                var stream = await TlsTransport.OpenClientAsync(tcpClient.GetStream(), host,
+                    _options.TlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);
 
                 var helloReqId = Guid.NewGuid().ToString("D");
                 var hello = new Hello(helloReqId, ProtocolConstants.CurrentProtocolVersion, NodeType.Client);
@@ -653,7 +654,8 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 timeoutCts.CancelAfter(_options.RequestTimeout);
 
                 await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
-                await using var stream = client.GetStream();
+                await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,
+                    _options.TlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);
 
                 var helloReqId = Guid.NewGuid().ToString("D");
                 var hello = new Hello(helloReqId, ProtocolConstants.CurrentProtocolVersion, NodeType.Client);
@@ -776,7 +778,8 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 timeoutCts.CancelAfter(_options.RequestTimeout);
 
                 await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
-                await using var stream = client.GetStream();
+                await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,
+                    _options.TlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);
 
                 var helloReqId = Guid.NewGuid().ToString("D");
                 var hello = new Hello(helloReqId, ProtocolConstants.CurrentProtocolVersion, NodeType.Client);

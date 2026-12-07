@@ -12,7 +12,10 @@ public sealed record DataServerConfig(
     IReadOnlyList<string> MetadataEndpoints,
     string DataDir,
     string TokenKey,
-    long CapacityBytes = 0)
+    long CapacityBytes = 0,
+    string? TlsCertificatePath = null,
+    string? TlsCertificatePassword = null,
+    string? TlsCaCertificatePath = null)
 {
     /// <summary>Default port for the Data Server.</summary>
     public const int DefaultPort = 7001;
@@ -64,6 +67,9 @@ public sealed record DataServerConfig(
             metadataEndpoints,
             dataDir,
             tokenKey,
-            capacityBytes);
+            capacityBytes,
+            Environment.GetEnvironmentVariable("TLS_CERT_PATH"),
+            Environment.GetEnvironmentVariable("TLS_CERT_PASSWORD"),
+            Environment.GetEnvironmentVariable("TLS_CA_CERT_PATH"));
     }
 }

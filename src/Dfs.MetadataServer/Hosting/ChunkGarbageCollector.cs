@@ -16,6 +16,7 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
     private readonly Func<bool> _isLeader;
     private readonly Func<string, bool>? _isChunkLive;
     private readonly TimeSpan _requestTimeout;
+    private readonly string? _tlsCaCertificatePath;
     private readonly Dictionary<string, HashSet<string>> _pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _pendingLock = new();
     private readonly SemaphoreSlim _signal = new(0, 1);
@@ -33,11 +34,13 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
     public ChunkGarbageCollector(
         Func<bool> isLeader,
         Func<string, bool>? isChunkLive = null,
-        TimeSpan? requestTimeout = null)
+        TimeSpan? requestTimeout = null,
+        string? tlsCaCertificatePath = null)
     {
         _isLeader = isLeader ?? throw new ArgumentNullException(nameof(isLeader));
         _isChunkLive = isChunkLive;
         _requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(3);
+        _tlsCaCertificatePath = tlsCaCertificatePath;
     }
 
     /// <summary>Starts the background GC loop.</summary>
@@ -259,7 +262,8 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
 
         using var client = new TcpClient();
         await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
-        await using var stream = client.GetStream();
+        await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,
+            _tlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);
 
         var hello = new Hello(Guid.NewGuid().ToString("D"), ProtocolConstants.CurrentProtocolVersion, NodeType.Metadata);
         var helloResponse = await HandshakeHandler.ClientHandshakeAsync(stream, hello, timeoutCts.Token).ConfigureAwait(false);

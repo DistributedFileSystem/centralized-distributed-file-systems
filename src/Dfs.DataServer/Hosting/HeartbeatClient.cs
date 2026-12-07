@@ -216,7 +216,8 @@ public sealed class HeartbeatClient : IAsyncDisposable
         using var client = new TcpClient();
         using var connectCts = CreateTimeoutCts(cancellationToken);
         await client.ConnectAsync(host, port, connectCts.Token).ConfigureAwait(false);
-        await using var stream = client.GetStream();
+        await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,
+            _config.TlsCaCertificatePath, connectCts.Token).ConfigureAwait(false);
 
         // 1. Hello handshake
         var hello = new Hello(

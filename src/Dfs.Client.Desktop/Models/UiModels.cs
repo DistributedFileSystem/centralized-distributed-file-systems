@@ -629,12 +629,36 @@ public sealed class UiMetadataNodeItem
     public bool IsLeader => Raw.IsLeader || Raw.Role == MetadataNodeRole.Leader;
     public bool IsCandidate => !IsLeader && Raw.Role == MetadataNodeRole.Candidate;
     public long Term => Raw.Term;
+    public MetadataNodeHealth Health => Raw.Health;
+    public bool IsAlive => Raw.Health == MetadataNodeHealth.Alive;
+    public bool IsDown => Raw.Health == MetadataNodeHealth.Down;
 
     public string RoleText => IsLeader
         ? "★ LEADER"
         : IsCandidate
             ? "CANDIDATE"
             : "FOLLOWER";
+
+    public string HealthText => Raw.Health switch
+    {
+        MetadataNodeHealth.Alive => "ALIVE",
+        MetadataNodeHealth.Down => "DOWN",
+        _ => "UNKNOWN",
+    };
+
+    public string HealthBadgeBackground => Raw.Health switch
+    {
+        MetadataNodeHealth.Alive => "#DCFCE7",
+        MetadataNodeHealth.Down => "#FEE2E2",
+        _ => "#F1F5F9",
+    };
+
+    public string HealthBadgeForeground => Raw.Health switch
+    {
+        MetadataNodeHealth.Alive => "#166534",
+        MetadataNodeHealth.Down => "#991B1B",
+        _ => "#475569",
+    };
 
     public string TermText => $"Term {Term}";
 

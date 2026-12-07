@@ -134,6 +134,7 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
         Assert.Equal(3, nodes.Count);
         Assert.Equal(1, nodes.Count(n => n.Role == MetadataNodeRole.Leader && n.IsLeader));
         Assert.Equal(2, nodes.Count(n => n.Role == MetadataNodeRole.Follower && !n.IsLeader));
+        Assert.All(nodes, n => Assert.Equal(MetadataNodeHealth.Alive, n.Health));
 
         // Commit a valid folder command on the leader.
         var createResult = await leader.Store.SubmitAsync(new CreateFolder("f-docs", RootId, "docs", "u-owner", T0));
@@ -426,6 +427,135 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task GetMetadataNodes_TracksAliveDownAndRecoveryAcrossStopAndRestart()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "dfs-raft-health-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(baseDir);
+        _tempDirs.Add(baseDir);
+
+        var ports = AllocateDistinctFreePorts(6);
+        var raftPorts = ports[..3];
+        var clientPorts = ports[3..];
+        var peers = Enumerable.Range(0, 3)
+            .Select(i => new RaftPeerConfig(
+                NodeId: $"m{i + 1}",
+                RaftEndPoint: new IPEndPoint(IPAddress.Loopback, raftPorts[i]),
+                ClientAddress: $"127.0.0.1:{clientPorts[i]}"))
+            .ToList();
+
+        var optionsList = new RaftClusterOptions[3];
+        var walDirs = new string[3];
+        var dbPaths = new string[3];
+        var states = new SqliteRaftStateAdapter[3];
+        var stores = new RaftMetadataStore[3];
+
+        for (var i = 0; i < 3; i++)
+        {
+            var nodeDir = Path.Combine(baseDir, $"m{i + 1}");
+            walDirs[i] = Path.Combine(nodeDir, "wal");
+            Directory.CreateDirectory(walDirs[i]);
+            dbPaths[i] = Path.Combine(nodeDir, "metadata.db");
+
+            var endpoint = new IPEndPoint(IPAddress.Loopback, raftPorts[i]);
+            optionsList[i] = new RaftClusterOptions(
+                NodeId: peers[i].NodeId,
+                ListenEndPoint: endpoint,
+                PublicRaftEndPoint: endpoint,
+                ClientAddress: peers[i].ClientAddress,
+                Peers: peers,
+                WalDirectory: walDirs[i],
+                LowerElectionTimeoutMs: 150,
+                UpperElectionTimeoutMs: 300,
+                HeartbeatThreshold: 0.5);
+
+            states[i] = new SqliteRaftStateAdapter(dbPaths[i]);
+            stores[i] = new RaftMetadataStore(optionsList[i], states[i]);
+        }
+
+        try
+        {
+            // Before StartAsync, cluster is not initialized -> health must be Unknown.
+            Assert.All(stores[0].GetMetadataNodes(), n => Assert.Equal(MetadataNodeHealth.Unknown, n.Health));
+
+            await Task.WhenAll(stores.Select(s => s.StartAsync()));
+
+            // Case 1: All 3 nodes running -> all 3 Alive once heartbeats converge.
+            RaftMetadataStore? leader = null;
+            await WaitUntilAsync(() =>
+            {
+                leader = stores.FirstOrDefault(s => s.IsLeader);
+                if (leader is null)
+                {
+                    return Task.FromResult(false);
+                }
+
+                var snapshot = leader.GetMetadataNodes();
+                return Task.FromResult(snapshot.Count == 3 && snapshot.All(n => n.Health == MetadataNodeHealth.Alive));
+            }, ElectionTimeout, "All 3 running metadata nodes should report Alive.");
+
+            // Case 2: Stop m1 -> surviving nodes elect a leader and report m1 as Down.
+            await stores[0].StopAsync();
+            await stores[0].DisposeAsync();
+            states[0].Dispose();
+
+            var survivors = new[] { stores[1], stores[2] };
+            RaftMetadataStore? newLeader = null;
+            await WaitUntilAsync(() =>
+            {
+                newLeader = survivors.FirstOrDefault(s => s.IsLeader);
+                if (newLeader is null)
+                {
+                    return Task.FromResult(false);
+                }
+
+                var snapshot = newLeader.GetMetadataNodes();
+                var m1 = snapshot.Single(n => n.NodeId == "m1");
+                var m2 = snapshot.Single(n => n.NodeId == "m2");
+                var m3 = snapshot.Single(n => n.NodeId == "m3");
+                return Task.FromResult(
+                    m1.Health == MetadataNodeHealth.Down &&
+                    m1.Role == MetadataNodeRole.Follower &&
+                    m2.Health == MetadataNodeHealth.Alive &&
+                    m3.Health == MetadataNodeHealth.Alive);
+            }, ElectionTimeout, "Stopped node m1 should be reported as Down while survivors are Alive.");
+
+            // Case 3: Cluster continues committing while m1 stays Down; m1 must stay Down.
+            var writeResult = await newLeader!.SubmitAsync(new CreateFolder("f-health-check", RootId, "health-check", "u-owner", T0));
+            Assert.True(writeResult.Success, $"Expected commit on 2/3 quorum to succeed, got {writeResult.Error}: {writeResult.Message}");
+
+            var afterWrite = newLeader.GetMetadataNodes();
+            Assert.Equal(MetadataNodeHealth.Down, afterWrite.Single(n => n.NodeId == "m1").Health);
+
+            // Case 4: Restart m1 -> m1 transitions back to Alive with Follower role.
+            states[0] = new SqliteRaftStateAdapter(dbPaths[0]);
+            stores[0] = new RaftMetadataStore(optionsList[0], states[0]);
+            await stores[0].StartAsync();
+
+            await WaitUntilAsync(() =>
+            {
+                var currentLeader = stores.FirstOrDefault(s => s.IsLeader);
+                if (currentLeader is null)
+                {
+                    return Task.FromResult(false);
+                }
+
+                var snapshot = currentLeader.GetMetadataNodes();
+                var m1 = snapshot.Single(n => n.NodeId == "m1");
+                return Task.FromResult(m1.Health == MetadataNodeHealth.Alive && m1.Role == MetadataNodeRole.Follower);
+            }, ElectionTimeout, "Restarted node m1 should return to Alive as Follower.");
+        }
+        finally
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                try { await stores[i].StopAsync(); } catch { }
+                try { await stores[i].DisposeAsync(); } catch { }
+                try { states[i].Dispose(); } catch { }
+            }
+        }
+    }
+
+    [Fact]
     public async Task ThreeNodeMetadataServerHost_SeedsBuiltInRolesAndAdminAfterElection()
     {
         var baseDir = Path.Combine(Path.GetTempPath(), "dfs-raft-host-test-" + Guid.NewGuid().ToString("N"));
@@ -491,6 +621,112 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
             foreach (var host in hosts)
             {
                 await host.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ThreeNodeMetadataServerHost_ClusterStatusDetails_ReturnsPerNodeHealthOverTcp()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "dfs-raft-tcp-health-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(baseDir);
+        _tempDirs.Add(baseDir);
+
+        var ports = AllocateDistinctFreePorts(6);
+        var raftPorts = ports[..3];
+        var clientPorts = ports[3..];
+        var raftPeers = Enumerable.Range(0, 3)
+            .Select(i => $"m{i + 1}=127.0.0.1:{raftPorts[i]}|127.0.0.1:{clientPorts[i]}")
+            .ToArray();
+        var endpoints = clientPorts.Select(p => $"127.0.0.1:{p}").ToArray();
+
+        var hosts = new List<MetadataServerHost>(3);
+        for (var i = 0; i < 3; i++)
+        {
+            var nodeDir = Path.Combine(baseDir, $"m{i + 1}");
+            var config = new MetadataServerConfig(
+                NodeRole: "metadata",
+                NodeId: $"m{i + 1}",
+                ListenPort: clientPorts[i],
+                AdvertiseHost: "127.0.0.1",
+                MetadataEndpoints: endpoints,
+                DataDir: nodeDir,
+                TokenKey: "test-secret-key-0123456789abcdef",
+                AdminUser: "admin",
+                AdminPassword: "AdminPassword123!",
+                RaftPort: raftPorts[i],
+                RaftPeers: raftPeers);
+
+            hosts.Add(new MetadataServerHost(config));
+        }
+
+        try
+        {
+            await Task.WhenAll(hosts.Select(h => h.StartAsync()));
+
+            await WaitUntilAsync(async () =>
+            {
+                var leaderHost = hosts.FirstOrDefault(h => h.Store is RaftMetadataStore { IsLeader: true });
+                if (leaderHost is null)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    return await leaderHost.Store.FindUserByNameAsync("admin") is not null;
+                }
+                catch (DfsException ex) when (ex.Code == ErrorCode.NotLeader)
+                {
+                    return false;
+                }
+            }, ElectionTimeout, "Cluster should elect leader and seed admin user.");
+
+            await using var client = new Dfs.Client.Core.DfsClient(endpoints);
+            await client.ConnectAsync();
+            await client.LoginAsync("admin", "AdminPassword123!");
+
+            await WaitUntilAsync(async () =>
+            {
+                var status = await client.ClusterStatusDetailsAsync();
+                return status.MetadataNodes is { Count: 3 } nodes &&
+                       nodes.All(n => n.Health == MetadataNodeHealth.Alive) &&
+                       nodes.Count(n => n.IsLeader) == 1;
+            }, ElectionTimeout, "All 3 nodes should report Alive over TCP ClusterStatus.");
+
+            // Stop m2 while m1 and m3 remain running.
+            await hosts[1].StopAsync();
+            await hosts[1].DisposeAsync();
+
+            await WaitUntilAsync(async () =>
+            {
+                try
+                {
+                    var status = await client.ClusterStatusDetailsAsync();
+                    if (status.MetadataNodes is not { Count: 3 } nodes)
+                    {
+                        return false;
+                    }
+
+                    var m1 = nodes.Single(n => n.NodeId == "m1");
+                    var m2 = nodes.Single(n => n.NodeId == "m2");
+                    var m3 = nodes.Single(n => n.NodeId == "m3");
+                    return m2.Health == MetadataNodeHealth.Down &&
+                           m1.Health == MetadataNodeHealth.Alive &&
+                           m3.Health == MetadataNodeHealth.Alive &&
+                           nodes.Count(n => n.IsLeader) == 1;
+                }
+                catch (DfsException ex) when (ex.Code is ErrorCode.Unavailable or ErrorCode.NotLeader)
+                {
+                    return false;
+                }
+            }, ElectionTimeout, "Stopped m2 should report Down while m1 and m3 report Alive over TCP ClusterStatus.");
+        }
+        finally
+        {
+            foreach (var host in hosts)
+            {
+                try { await host.DisposeAsync(); } catch { }
             }
         }
     }

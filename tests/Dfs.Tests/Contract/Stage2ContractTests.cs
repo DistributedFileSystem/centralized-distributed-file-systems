@@ -142,16 +142,36 @@ public class Stage2ContractTests
     public void MetadataNodeRole_SerializesAsPascalCaseStrings(MetadataNodeRole role, string expected) =>
         RoundTripJson(role, root => Assert.Equal(expected, root.GetString()));
 
+    [Theory]
+    [InlineData(MetadataNodeHealth.Alive, "Alive")]
+    [InlineData(MetadataNodeHealth.Down, "Down")]
+    [InlineData(MetadataNodeHealth.Unknown, "Unknown")]
+    public void MetadataNodeHealth_SerializesAsPascalCaseStrings(MetadataNodeHealth health, string expected) =>
+        RoundTripJson(health, root => Assert.Equal(expected, root.GetString()));
+
     [Fact]
     public void MetadataNodeInfo_RoundTripsJson() =>
-        RoundTripJson(new MetadataNodeInfo("m1", "192.168.10.10:7000", MetadataNodeRole.Leader, true, 7L), root =>
+        RoundTripJson(new MetadataNodeInfo("m1", "192.168.10.10:7000", MetadataNodeRole.Leader, true, 7L, MetadataNodeHealth.Alive), root =>
         {
             Assert.Equal("m1", root.GetProperty("nodeId").GetString());
             Assert.Equal("192.168.10.10:7000", root.GetProperty("address").GetString());
             Assert.Equal("Leader", root.GetProperty("role").GetString());
             Assert.True(root.GetProperty("isLeader").GetBoolean());
             Assert.Equal(7L, root.GetProperty("term").GetInt64());
+            Assert.Equal("Alive", root.GetProperty("health").GetString());
         });
+
+    [Fact]
+    public void MetadataNodeInfo_WithoutHealthField_DefaultsToUnknown()
+    {
+        const string legacyJson = """{"nodeId":"m1","address":"192.168.10.10:7000","role":"Follower","isLeader":false,"term":2}""";
+        var deserialized = System.Text.Json.JsonSerializer.Deserialize<MetadataNodeInfo>(
+            legacyJson,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+        Assert.NotNull(deserialized);
+        Assert.Equal(MetadataNodeHealth.Unknown, deserialized!.Health);
+    }
 
     [Fact]
     public void ClusterStatusResponse_WithoutMetadataNodes_IsBackwardCompatibleAndOmitsField()

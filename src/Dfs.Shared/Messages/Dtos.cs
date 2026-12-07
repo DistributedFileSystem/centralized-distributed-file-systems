@@ -60,7 +60,8 @@ public sealed record DataServerInfo(string NodeId, string Address, DataServerSta
 /// <param name="Role">Current Raft role (<see cref="MetadataNodeRole"/>).</param>
 /// <param name="IsLeader">True when this node is the current Raft leader.</param>
 /// <param name="Term">Current Raft term.</param>
-public sealed record MetadataNodeInfo(string NodeId, string Address, MetadataNodeRole Role, bool IsLeader, long Term);
+/// <param name="Health">Reachability / health status (<see cref="MetadataNodeHealth"/>); defaults to <see cref="MetadataNodeHealth.Unknown"/> when omitted.</param>
+public sealed record MetadataNodeInfo(string NodeId, string Address, MetadataNodeRole Role, bool IsLeader, long Term, MetadataNodeHealth Health = MetadataNodeHealth.Unknown);
 
 /// <summary>File or folder.</summary>
 /// <param name="Id">Id of the item.</param>

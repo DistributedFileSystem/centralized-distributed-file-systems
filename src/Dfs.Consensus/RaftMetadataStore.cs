@@ -96,16 +96,52 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
         var cluster = Volatile.Read(ref _cluster);
         var leaderEndPoint = cluster?.Leader?.EndPoint;
         var term = cluster?.Term ?? 0L;
+        var members = cluster is IRaftCluster raftCluster ? raftCluster.Members : null;
+        var isStoppedOrDisposed = Volatile.Read(ref _stopped) != 0 || Volatile.Read(ref _disposed) != 0;
         var result = new List<MetadataNodeInfo>(_options.Peers.Count);
 
         foreach (var peer in _options.Peers)
         {
             var isLeader = leaderEndPoint is not null && EndpointsEqual(leaderEndPoint, peer.RaftEndPoint);
             var role = isLeader ? MetadataNodeRole.Leader : MetadataNodeRole.Follower;
-            result.Add(new MetadataNodeInfo(peer.NodeId, peer.ClientAddress, role, isLeader, term));
+            var health = ResolvePeerHealth(members, peer.RaftEndPoint, isStoppedOrDisposed);
+            result.Add(new MetadataNodeInfo(peer.NodeId, peer.ClientAddress, role, isLeader, term, health));
         }
 
         return result;
+    }
+
+    private static MetadataNodeHealth ResolvePeerHealth(
+        IReadOnlyCollection<IRaftClusterMember>? members,
+        EndPoint peerRaftEndPoint,
+        bool isStoppedOrDisposed)
+    {
+        if (isStoppedOrDisposed || members is null)
+        {
+            return MetadataNodeHealth.Unknown;
+        }
+
+        foreach (var member in members)
+        {
+            if (!EndpointsEqual(member.EndPoint, peerRaftEndPoint))
+            {
+                continue;
+            }
+
+            if (!member.IsRemote)
+            {
+                return MetadataNodeHealth.Alive;
+            }
+
+            return member.Status switch
+            {
+                ClusterMemberStatus.Available => MetadataNodeHealth.Alive,
+                ClusterMemberStatus.Unavailable => MetadataNodeHealth.Down,
+                _ => MetadataNodeHealth.Unknown,
+            };
+        }
+
+        return MetadataNodeHealth.Unknown;
     }
 
     /// <summary>Restores the state machine snapshot, initializes the WAL, and starts the Raft cluster node.</summary>

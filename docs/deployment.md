@@ -33,6 +33,9 @@ Mỗi laptop vừa là storage node vừa là user: mỗi thành viên đăng nh
 | `RAFT_PEERS` | Danh sách toàn bộ Metadata peer trong cụm Raft dạng `nodeId=raftHost:raftPort\|clientHost:clientPort`, phân cách bằng dấu phẩy | `m1=metadata-1:7100\|metadata-1:7000,m2=metadata-2:7100\|metadata-2:7000,m3=metadata-3:7100\|metadata-3:7000` |
 | `DATA_DIR` | Thư mục (Docker volume) cho SQLite hoặc chunk | `/data` |
 | `TOKEN_KEY` | Secret HMAC chung, lấy từ file env, không commit | — |
+| `TLS_CERT_PATH` | Đường dẫn tới chứng chỉ server PKCS#12 (`.pfx`) trên Metadata/Data Server | `/certs/node.pfx` |
+| `TLS_CERT_PASSWORD` | Mật khẩu của chứng chỉ PKCS#12; cung cấp qua secret/env, không commit | — |
+| `TLS_CA_CERT_PATH` | Chứng chỉ CA tin cậy (`.cer`/`.pem`) trên client và mọi server để xác thực hostname/IP của peer | `/certs/ca.cer` |
 | `ADMIN_USER`, `ADMIN_PASSWORD` | Admin đầu tiên, chỉ dùng lần khởi động đầu | — |
 | `KEEP_VERSIONS` | Số phiên bản file tối đa được giữ lại | `5` |
 | `REPLICATION_FACTOR` | Số Data Server khác nhau giữ mỗi chunk; mặc định `1` cho Stage 1, đặt `3` cho Stage 2 | `3` |
@@ -44,6 +47,8 @@ Mỗi laptop vừa là storage node vừa là user: mỗi thành viên đăng nh
 > **Lỗi hay gặp nhất:** Data Server đăng ký bằng IP nội bộ Docker (ví dụ `172.18.0.3`). Client ở laptop khác không kết nối được. Luôn đặt `ADVERTISE_HOST` = IP LAN của laptop.
 
 Khi bật `REPLICATION_FACTOR=3`, Metadata Server chỉ cấp phát upload nếu có ít nhất ba Data Server đang sống và đủ chỗ cho từng bản sao. Client ghi chunk vào địa chỉ đầu tiên; các Data Server chuyển tiếp theo danh sách `targets` và chỉ xác nhận khi toàn bộ pipeline trả cùng checksum.
+
+Khi triển khai TLS, đặt `TLS_CERT_PATH` và `TLS_CA_CERT_PATH` trên mọi Metadata/Data Server; client desktop hoặc SDK cần `TLS_CA_CERT_PATH`. Chứng chỉ server phải có SAN khớp hostname/IP trong `METADATA_ENDPOINTS` và địa chỉ `ADVERTISE_HOST:PORT`. TLS chạy trước `Hello` trên các kết nối DFS: client ↔ Metadata, client ↔ Data, Data ↔ Metadata, Data ↔ Data và Metadata → Data cho GC. Chứng chỉ CA sai hoặc hostname không khớp làm kết nối thất bại. Nếu không đặt các biến TLS, hệ thống dùng TCP thuần để duy trì môi trường Stage 1; không cấu hình lẫn lộn giữa các node. Việc tạo và mount chứng chỉ cho Compose/LAN thuộc S3-01.
 
 ## Chế độ High Availability (Stage 2 – 3 Metadata node)
 

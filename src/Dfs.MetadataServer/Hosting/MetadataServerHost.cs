@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text.Json;
 using Dfs.Consensus;
 using Dfs.MetadataServer.Config;
@@ -65,6 +66,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
     public MetadataServerHost(MetadataServerConfig config, IMetadataStore? store = null, IAuthorizer? authorizer = null, TimeProvider? timeProvider = null)
     {
         Config = config;
+        TlsTransport.ValidateServerConfiguration(config.TlsCertificatePath, config.TlsCaCertificatePath);
         _timeProvider = timeProvider ?? TimeProvider.System;
         if (store is not null)
         {
@@ -97,7 +99,8 @@ public sealed class MetadataServerHost : IAsyncDisposable
         _authorizer = authorizer ?? new RbacAuthorizer(Store);
         GarbageCollector = new ChunkGarbageCollector(
             isLeader: () => Store is not RaftMetadataStore raft || raft.IsLeader,
-            isChunkLive: IsChunkLive);
+            isChunkLive: IsChunkLive,
+            tlsCaCertificatePath: Config.TlsCaCertificatePath);
         _namespaceHandler = new NamespaceHandler(Store, _authorizer, GarbageCollector);
         var tokenSigner = new DataTokenSigner(Config.TokenKey, _timeProvider);
         _transferHandler = new TransferHandler(Store, tokenSigner, _authorizer, _timeProvider, keepVersions: Config.KeepVersions, garbageCollector: GarbageCollector, replicationFactor: Config.ReplicationFactor, allowSameHostReplicas: Config.AllowSameHostReplicas);
@@ -407,7 +410,10 @@ public sealed class MetadataServerHost : IAsyncDisposable
     private async Task HandleConnectionAsync(TcpClient client, CancellationToken cancellationToken)
     {
         using (client)
-        await using (var stream = client.GetStream())
+        try
+        {
+        await using (var stream = await TlsTransport.OpenServerAsync(client.GetStream(),
+            Config.TlsCertificatePath, Config.TlsCertificatePassword, cancellationToken).ConfigureAwait(false))
         {
             try
             {
@@ -460,6 +466,11 @@ public sealed class MetadataServerHost : IAsyncDisposable
             {
                 // Client dropped connection
             }
+        }
+        }
+        catch (Exception ex) when (ex is AuthenticationException or IOException)
+        {
+            // Reject connections that do not complete TLS authentication.
         }
     }
 

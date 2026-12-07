@@ -28,6 +28,9 @@ public sealed class DfsClientOptions
     /// </summary>
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>PEM/DER CA certificate used to verify metadata and data server TLS identities. Null uses plain TCP.</summary>
+    public string? TlsCaCertificatePath { get; init; }
+
     /// <summary>
     /// Creates options by reading the <c>METADATA_ENDPOINTS</c> environment variable,
     /// falling back to <see cref="DefaultEndpoint"/> if unset or empty.
@@ -38,7 +41,8 @@ public sealed class DfsClientOptions
         var endpoints = ParseEndpoints(env);
         return new DfsClientOptions
         {
-            MetadataEndpoints = endpoints.Count > 0 ? endpoints : new[] { DefaultEndpoint }
+            MetadataEndpoints = endpoints.Count > 0 ? endpoints : new[] { DefaultEndpoint },
+            TlsCaCertificatePath = Environment.GetEnvironmentVariable("TLS_CA_CERT_PATH")
         };
     }
 

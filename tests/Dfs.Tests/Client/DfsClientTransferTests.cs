@@ -1,5 +1,7 @@
 using System.Net.Sockets;
+using System.Net;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Dfs.Client.Core;
 using Dfs.DataServer.Config;
@@ -63,18 +65,26 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
     private async Task InitializeClusterAsync(
         int keepVersions = MetadataServerConfig.DefaultKeepVersions,
         int replicationFactor = 1,
-        bool allowSameHostReplicas = false)
+        bool allowSameHostReplicas = false,
+        string? tlsCertificatePath = null,
+        string? tlsCaCertificatePath = null)
     {
         var config = _metaConfig with
         {
             KeepVersions = keepVersions,
             ReplicationFactor = replicationFactor,
-            AllowSameHostReplicas = allowSameHostReplicas
+            AllowSameHostReplicas = allowSameHostReplicas,
+            TlsCertificatePath = tlsCertificatePath,
+            TlsCaCertificatePath = tlsCaCertificatePath
         };
         _metaHost = new MetadataServerHost(config, _store);
         await _metaHost.StartAsync();
 
-        _dataHost = new DataServerHost(_dataConfig, _storage);
+        _dataHost = new DataServerHost(_dataConfig with
+        {
+            TlsCertificatePath = tlsCertificatePath,
+            TlsCaCertificatePath = tlsCaCertificatePath
+        }, _storage);
         await _dataHost.StartAsync();
 
         // Register Data Server in Metadata Store with actual bound port
@@ -90,11 +100,89 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
         {
             MetadataEndpoints = [$"127.0.0.1:{_metaHost.BoundPort}"],
             ConnectTimeout = TimeSpan.FromSeconds(5),
-            RequestTimeout = TimeSpan.FromSeconds(10)
+            RequestTimeout = TimeSpan.FromSeconds(10),
+            TlsCaCertificatePath = tlsCaCertificatePath
         };
 
         _client = new DfsClient(clientOptions);
         await _client.LoginAsync(_metaConfig.AdminUser, _metaConfig.AdminPassword);
+    }
+
+    [Fact]
+    public async Task UploadAndDownload_UseTlsForMetadataAndDataConnections()
+    {
+        var caPath = Path.Combine(_metaDir, "test-ca.cer");
+        var certificatePath = Path.Combine(_metaDir, "test-server.pfx");
+        Directory.CreateDirectory(_metaDir);
+
+        using var caKey = RSA.Create(2048);
+        var caRequest = new CertificateRequest("CN=DFS test CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        using var ca = caRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
+
+        using var serverKey = RSA.Create(2048);
+        var serverRequest = new CertificateRequest("CN=127.0.0.1", serverKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var san = new SubjectAlternativeNameBuilder();
+        san.AddIpAddress(IPAddress.Loopback);
+        serverRequest.CertificateExtensions.Add(san.Build());
+        serverRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        serverRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        serverRequest.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
+            new OidCollection { new Oid("1.3.6.1.5.5.7.3.1") }, true));
+        using var signed = serverRequest.Create(ca, DateTimeOffset.UtcNow.AddMinutes(-5),
+            DateTimeOffset.UtcNow.AddDays(1), RandomNumberGenerator.GetBytes(16));
+        using var certificate = signed.CopyWithPrivateKey(serverKey);
+        await File.WriteAllBytesAsync(caPath, ca.Export(X509ContentType.Cert));
+        await File.WriteAllBytesAsync(certificatePath, certificate.Export(X509ContentType.Pkcs12));
+
+        await InitializeClusterAsync(replicationFactor: 3, allowSameHostReplicas: true,
+            tlsCertificatePath: certificatePath, tlsCaCertificatePath: caPath);
+        using var secondStorage = new ChunkStorage(Path.Combine(_dataDir, "tls-second"), configuredCapacity: 10L * 1024 * 1024);
+        using var thirdStorage = new ChunkStorage(Path.Combine(_dataDir, "tls-third"), configuredCapacity: 10L * 1024 * 1024);
+        var secureDataConfig = _dataConfig with { TlsCertificatePath = certificatePath, TlsCaCertificatePath = caPath };
+        await using var second = new DataServerHost(secureDataConfig with { NodeId = "tls-ds-2" }, secondStorage);
+        await using var third = new DataServerHost(secureDataConfig with { NodeId = "tls-ds-3" }, thirdStorage);
+        await second.StartAsync();
+        await third.StartAsync();
+        await _store.SubmitAsync(new RegisterDataServer("tls-ds-2", $"127.0.0.1:{second.BoundPort}",
+            _dataConfig.CapacityBytes, 30L * 1024 * 1024 * 1024, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("tls-ds-3", $"127.0.0.1:{third.BoundPort}",
+            _dataConfig.CapacityBytes, 20L * 1024 * 1024 * 1024, DateTime.UtcNow));
+        var payload = "encrypted upload and download"u8.ToArray();
+        var committed = await _client!.UploadFileAsync("/tls.txt", new MemoryStream(payload), 0);
+        Assert.Equal(1, committed.Version);
+        var chunk = Assert.Single(await _store.GetVersionChunksAsync(committed.Item.Id, committed.Version));
+        Assert.Equal(3, chunk.Servers.Count);
+        Assert.Equal(payload, (await secondStorage.ReadChunkAsync(chunk.ChunkId)).Data);
+        Assert.Equal(payload, (await thirdStorage.ReadChunkAsync(chunk.ChunkId)).Data);
+        using var destination = new MemoryStream();
+        await _client.DownloadFileAsync("/tls.txt", destination);
+        Assert.Equal(payload, destination.ToArray());
+
+        using var otherKey = RSA.Create(2048);
+        var otherRequest = new CertificateRequest("CN=Other CA", otherKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        otherRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        using var otherCa = otherRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
+        var wrongCaPath = Path.Combine(_metaDir, "wrong-ca.cer");
+        await File.WriteAllBytesAsync(wrongCaPath, otherCa.Export(X509ContentType.Cert));
+        using var untrustedClient = new DfsClient(new DfsClientOptions
+        {
+            MetadataEndpoints = [$"127.0.0.1:{_metaHost!.BoundPort}"],
+            TlsCaCertificatePath = wrongCaPath
+        });
+        var error = await Assert.ThrowsAsync<DfsException>(() =>
+            untrustedClient.LoginAsync(_metaConfig.AdminUser, _metaConfig.AdminPassword));
+        Assert.Equal(ErrorCode.Unavailable, error.Code);
+
+        using var plaintextClient = new DfsClient(new DfsClientOptions
+        {
+            MetadataEndpoints = [$"127.0.0.1:{_metaHost.BoundPort}"],
+            ConnectTimeout = TimeSpan.FromSeconds(2)
+        });
+        error = await Assert.ThrowsAsync<DfsException>(() =>
+            plaintextClient.LoginAsync(_metaConfig.AdminUser, _metaConfig.AdminPassword));
+        Assert.Equal(ErrorCode.Unavailable, error.Code);
     }
 
     [Fact]

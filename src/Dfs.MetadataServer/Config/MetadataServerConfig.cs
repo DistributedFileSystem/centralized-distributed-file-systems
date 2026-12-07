@@ -20,7 +20,10 @@ public sealed record MetadataServerConfig(
     IReadOnlyList<string>? RaftPeers = null,
     int UploadTimeoutMinutes = MetadataServerConfig.DefaultUploadTimeoutMinutes,
     int ReplicationFactor = MetadataServerConfig.DefaultReplicationFactor,
-    bool AllowSameHostReplicas = MetadataServerConfig.DefaultAllowSameHostReplicas)
+    bool AllowSameHostReplicas = MetadataServerConfig.DefaultAllowSameHostReplicas,
+    string? TlsCertificatePath = null,
+    string? TlsCertificatePassword = null,
+    string? TlsCaCertificatePath = null)
 {
     /// <summary>Default port for the Metadata Server.</summary>
     public const int DefaultPort = 7000;
@@ -130,6 +133,9 @@ public sealed record MetadataServerConfig(
             raftPeers,
             uploadTimeoutMinutes,
             replicationFactor,
-            allowSameHostReplicas);
+            allowSameHostReplicas,
+            Environment.GetEnvironmentVariable("TLS_CERT_PATH"),
+            Environment.GetEnvironmentVariable("TLS_CERT_PASSWORD"),
+            Environment.GetEnvironmentVariable("TLS_CA_CERT_PATH"));
     }
 }

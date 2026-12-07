@@ -15,7 +15,7 @@ using RenameItem = Dfs.Shared.Commands.RenameItem;
 namespace Dfs.Consensus;
 
 /// <summary>
-/// Deterministic UTF-8 JSON serializer/deserializer for all 20 <see cref="IMetadataCommand"/> types
+/// Deterministic UTF-8 JSON serializer/deserializer for supported <see cref="IMetadataCommand"/> types
 /// replicated through the Raft log.
 /// </summary>
 public static class CommandCodec
@@ -45,6 +45,7 @@ public static class CommandCodec
         ["DeleteSession"] = typeof(DeleteSession),
         ["RegisterDataServer"] = typeof(RegisterDataServer),
         ["UpdateHeartbeat"] = typeof(UpdateHeartbeat),
+        ["RemoveExcessReplica"] = typeof(RemoveExcessReplica),
         ["BeginUpload"] = typeof(CommandBeginUpload),
         ["CommitUpload"] = typeof(CommandCommitUpload),
         ["AbortUpload"] = typeof(CommandAbortUpload),

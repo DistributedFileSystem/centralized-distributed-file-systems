@@ -42,6 +42,7 @@ internal sealed class OpLog
         ["DeleteSession"] = typeof(DeleteSession),
         ["RegisterDataServer"] = typeof(RegisterDataServer),
         ["UpdateHeartbeat"] = typeof(UpdateHeartbeat),
+        ["RemoveExcessReplica"] = typeof(RemoveExcessReplica),
         ["BeginUpload"] = typeof(CommandBeginUpload),
         ["CommitUpload"] = typeof(CommandCommitUpload),
         ["AbortUpload"] = typeof(CommandAbortUpload),

@@ -14,3 +14,6 @@ public sealed record RegisterDataServer(string NodeId, string Address, long Capa
 /// <param name="ChunkCount">Number of chunks stored.</param>
 /// <param name="At">UTC time decided before logging.</param>
 public sealed record UpdateHeartbeat(string NodeId, long FreeBytes, int ChunkCount, DateTime At) : IMetadataCommand;
+
+/// <summary>Remove a replica only when enough other live locations remain.</summary>
+public sealed record RemoveExcessReplica(string NodeId, string ChunkId, int ReplicationFactor, DateTime At) : IMetadataCommand;

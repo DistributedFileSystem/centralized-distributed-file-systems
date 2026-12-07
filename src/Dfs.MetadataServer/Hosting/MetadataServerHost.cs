@@ -373,6 +373,21 @@ public sealed class MetadataServerHost : IAsyncDisposable
         return Array.Empty<string>();
     }
 
+    private IReadOnlyList<string> GetExcessReplicaChunkIds(string nodeId, IEnumerable<string> chunkIds)
+    {
+        if (Store is MetadataStore concreteStore)
+            return concreteStore.GetExcessReplicaChunkIds(nodeId, chunkIds, Config.ReplicationFactor);
+        return _raftStateAdapter?.GetExcessReplicaChunkIds(nodeId, chunkIds, Config.ReplicationFactor)
+            ?? Array.Empty<string>();
+    }
+
+    private bool CanDeleteUnassignedReplica(string nodeId, string chunkId)
+    {
+        if (Store is MetadataStore concreteStore)
+            return concreteStore.CanDeleteUnassignedReplica(nodeId, chunkId, Config.ReplicationFactor);
+        return _raftStateAdapter?.CanDeleteUnassignedReplica(nodeId, chunkId, Config.ReplicationFactor) == true;
+    }
+
     private async Task AcceptLoopAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested && _listener is not null)
@@ -547,10 +562,32 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     }
 
                     var servers = await Store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
-                    if (!servers.Any(s => string.Equals(s.NodeId, request.NodeId, StringComparison.Ordinal)))
+                    var reportingServer = servers.FirstOrDefault(s => string.Equals(s.NodeId, request.NodeId, StringComparison.Ordinal));
+                    if (reportingServer is null)
                         throw new DfsException(ErrorCode.NotFound, $"Data server '{request.NodeId}' is not registered.");
 
                     var unknownChunkIds = GetUnknownChunkIds(request.Chunks.Select(c => c.ChunkId));
+                    var excessChunkIds = GetExcessReplicaChunkIds(request.NodeId, request.Chunks.Select(c => c.ChunkId));
+                    var removableChunkIds = new List<string>();
+                    foreach (var chunkId in excessChunkIds)
+                    {
+                        var result = await Store.SubmitAsync(
+                            new RemoveExcessReplica(request.NodeId, chunkId, Config.ReplicationFactor,
+                                _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                        if (result.Success) removableChunkIds.Add(chunkId);
+                    }
+                    if (removableChunkIds.Count > 0)
+                    {
+                        try
+                        {
+                            await GarbageCollector.DeleteExcessReplicasAsync(reportingServer.Address, removableChunkIds,
+                                chunkId => CanDeleteUnassignedReplica(request.NodeId, chunkId), cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                        {
+                            // A later ChunkReport retries deletion of an unassigned replica.
+                        }
+                    }
                     var response = new ChunkReportResponse(request.RequestId, new ValueList<string>(unknownChunkIds));
                     await FrameCodec.WriteMessageAsync(stream, MessageType.ChunkReportResponse, response, cancellationToken).ConfigureAwait(false);
                     return;

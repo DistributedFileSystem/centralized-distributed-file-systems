@@ -60,9 +60,17 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
             CapacityBytes: 50L * 1024 * 1024 * 1024);
     }
 
-    private async Task InitializeClusterAsync(int keepVersions = MetadataServerConfig.DefaultKeepVersions, int replicationFactor = 1)
+    private async Task InitializeClusterAsync(
+        int keepVersions = MetadataServerConfig.DefaultKeepVersions,
+        int replicationFactor = 1,
+        bool allowSameHostReplicas = false)
     {
-        var config = _metaConfig with { KeepVersions = keepVersions, ReplicationFactor = replicationFactor };
+        var config = _metaConfig with
+        {
+            KeepVersions = keepVersions,
+            ReplicationFactor = replicationFactor,
+            AllowSameHostReplicas = allowSameHostReplicas
+        };
         _metaHost = new MetadataServerHost(config, _store);
         await _metaHost.StartAsync();
 
@@ -90,9 +98,9 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task UploadFileAsync_WithReplicationFactorThree_WritesAllReplicasThroughPipeline()
+    public async Task ReplicatedFile_DownloadFallsBackWhenFirstReplicaIsCorruptOrOffline()
     {
-        await InitializeClusterAsync(replicationFactor: 3);
+        await InitializeClusterAsync(replicationFactor: 3, allowSameHostReplicas: true);
         Assert.NotNull(_client);
 
         using var secondStorage = new ChunkStorage(Path.Combine(_dataDir, "second"), configuredCapacity: 10L * 1024 * 1024);
@@ -116,6 +124,17 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
         Assert.Equal(payload, (await _storage.ReadChunkAsync(chunk.ChunkId)).Data);
         Assert.Equal(payload, (await secondStorage.ReadChunkAsync(chunk.ChunkId)).Data);
         Assert.Equal(payload, (await thirdStorage.ReadChunkAsync(chunk.ChunkId)).Data);
+
+        await _storage.WriteChunkAsync(chunk.ChunkId, "damaged replica"u8.ToArray());
+        using var afterCorruption = new MemoryStream();
+        await _client.DownloadFileAsync("/replicated.txt", afterCorruption);
+        Assert.Equal(payload, afterCorruption.ToArray());
+
+        Assert.NotNull(_dataHost);
+        await _dataHost.StopAsync();
+        using var afterFailure = new MemoryStream();
+        await _client.DownloadFileAsync("/replicated.txt", afterFailure);
+        Assert.Equal(payload, afterFailure.ToArray());
     }
 
     [Fact]

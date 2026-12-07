@@ -106,9 +106,9 @@ public sealed class TransferHandlerTests : IAsyncDisposable
     [Fact]
     public async Task CreateUpload_WithReplicationFactorThree_SelectsThreeDistinctServers()
     {
-        await _store.SubmitAsync(new RegisterDataServer("ds-1", "127.0.0.1:7001", 100_000_000, 30_000_000, DateTime.UtcNow));
-        await _store.SubmitAsync(new RegisterDataServer("ds-2", "127.0.0.1:7002", 100_000_000, 20_000_000, DateTime.UtcNow));
-        await _store.SubmitAsync(new RegisterDataServer("ds-3", "127.0.0.1:7003", 100_000_000, 10_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-1", "192.168.10.11:7001", 100_000_000, 30_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-2", "192.168.10.12:7001", 100_000_000, 20_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-3", "192.168.10.13:7001", 100_000_000, 10_000_000, DateTime.UtcNow));
 
         _host = new MetadataServerHost(_config with { ReplicationFactor = 3 }, _store);
         await _host.StartAsync();
@@ -118,11 +118,83 @@ public sealed class TransferHandlerTests : IAsyncDisposable
         {
             var upload = await SendCreateUploadAsync(stream, session, "/replicated.bin", 100, 0);
             var chunk = Assert.Single(upload.Chunks);
-            Assert.Equal(["127.0.0.1:7001", "127.0.0.1:7002", "127.0.0.1:7003"], chunk.Servers);
+            Assert.Equal(["192.168.10.11:7001", "192.168.10.12:7001", "192.168.10.13:7001"], chunk.Servers);
 
             var planned = await _store.FindUploadAsync(upload.UploadId);
             Assert.NotNull(planned);
             Assert.Equal(chunk.Servers, Assert.Single(planned.Chunks).Servers);
+        }
+    }
+
+    [Fact]
+    public async Task CreateUpload_WithReplicationFactorThree_NeverPlacesTwoReplicasOnSameLaptop()
+    {
+        // Laptop 1 has two Data Servers with the highest free bytes; placement must pick only one from Laptop 1
+        // and spread the remaining replicas across Laptop 2 and Laptop 3.
+        await _store.SubmitAsync(new RegisterDataServer("ds-1a", "192.168.10.11:7001", 100_000_000, 50_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-1b", "192.168.10.11:7002", 100_000_000, 40_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-2", "192.168.10.12:7001", 100_000_000, 20_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-3", "192.168.10.13:7001", 100_000_000, 10_000_000, DateTime.UtcNow));
+
+        _host = new MetadataServerHost(_config with { ReplicationFactor = 3 }, _store);
+        await _host.StartAsync();
+        var (client, stream, session) = await ConnectAndLoginAsync(_host);
+        using (client)
+        await using (stream)
+        {
+            var upload = await SendCreateUploadAsync(stream, session, "/distinct-laptops.bin", 100, 0);
+            var chunk = Assert.Single(upload.Chunks);
+            Assert.Equal(["192.168.10.11:7001", "192.168.10.12:7001", "192.168.10.13:7001"], chunk.Servers);
+        }
+    }
+
+    [Fact]
+    public async Task CreateUpload_WithReplicationFactorThree_FailsUnavailable_WhenFewerThanThreeDistinctLaptops()
+    {
+        // 4 alive Data Servers, but only 2 distinct hosts (two on each laptop)
+        await _store.SubmitAsync(new RegisterDataServer("ds-1a", "192.168.10.11:7001", 100_000_000, 50_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-1b", "192.168.10.11:7002", 100_000_000, 40_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-2a", "192.168.10.12:7001", 100_000_000, 30_000_000, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-2b", "192.168.10.12:7002", 100_000_000, 20_000_000, DateTime.UtcNow));
+
+        _host = new MetadataServerHost(_config with { ReplicationFactor = 3 }, _store);
+        await _host.StartAsync();
+        var (client, stream, session) = await ConnectAndLoginAsync(_host);
+        using (client)
+        await using (stream)
+        {
+            var ex = await Assert.ThrowsAsync<DfsException>(() => SendCreateUploadAsync(stream, session, "/too-few-hosts.bin", 100, 0));
+            Assert.Equal(ErrorCode.Unavailable, ex.Code);
+        }
+    }
+
+    [Fact]
+    public async Task CreateUpload_WithReplicationFactorThree_MultiChunk_KeepsDistinctHostsPerChunk_AndHandlesHostAliases()
+    {
+        // Chunk size = 4MB; file = 6MB (2 chunks: 4MB + 2MB).
+        // Laptop 1 has ds-1a (5MB free -> fits chunk 0 only) and ds-1b (3MB free -> fits chunk 1).
+        // Laptop 2 has two aliases ("laptop2:7001" and "LAPTOP2:7002"); Laptop 3 uses IPv6 ("[fd00::3]:7001" and "[fd00:0:0:0:0:0:0:3]:7002").
+        // Loopback aliases ("127.0.0.1:7001" and "localhost:7002") are treated as 1 laptop, so only 1 replica is placed on loopback if picked.
+        await _store.SubmitAsync(new RegisterDataServer("ds-1a", "192.168.10.11:7001", 100_000_000, 5 * 1024 * 1024, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-1b", "192.168.10.11:7002", 100_000_000, 3 * 1024 * 1024, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-2a", "laptop2:7001", 100_000_000, 20 * 1024 * 1024, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-2b", "LAPTOP2:7002", 100_000_000, 15 * 1024 * 1024, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-3a", "[fd00::3]:7001", 100_000_000, 20 * 1024 * 1024, DateTime.UtcNow));
+        await _store.SubmitAsync(new RegisterDataServer("ds-3b", "[fd00:0:0:0:0:0:0:3]:7002", 100_000_000, 15 * 1024 * 1024, DateTime.UtcNow));
+
+        _host = new MetadataServerHost(_config with { ReplicationFactor = 3 }, _store);
+        await _host.StartAsync();
+        var (client, stream, session) = await ConnectAndLoginAsync(_host);
+        using (client)
+        await using (stream)
+        {
+            var upload = await SendCreateUploadAsync(stream, session, "/multichunk-hosts.bin", 6 * 1024 * 1024, 0);
+            Assert.Equal(2, upload.Chunks.Count);
+
+            // Chunk 0 picks ds-2a, ds-3a, ds-1a
+            Assert.Equal(["laptop2:7001", "[fd00::3]:7001", "192.168.10.11:7001"], upload.Chunks[0].Servers);
+            // Chunk 1 falls back to ds-1b on Laptop 1 because ds-1a has only 1MB left, still across 3 distinct laptops
+            Assert.Equal(["laptop2:7001", "[fd00::3]:7001", "192.168.10.11:7002"], upload.Chunks[1].Servers);
         }
     }
 

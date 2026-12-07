@@ -477,20 +477,25 @@ public class DfsClientTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task UnimplementedOperations_ThrowNotSupportedException()
+    public async Task AdminOperations_RequireLogin()
     {
         var client = Register(new DfsClient("127.0.0.1:7000"));
 
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.CreateUserAsync("u", "p"));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.ListUsersAsync());
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.SetUserDisabledAsync("u", true));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.ResetPasswordAsync("u", "p"));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.CreateGroupAsync("g"));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.ListGroupsAsync());
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.SetGroupMemberAsync("g", "u", true));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.CreateGrantAsync("r", SubjectType.User, "u"));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.ListGrantsAsync());
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.RevokeGrantAsync("g"));
+        Func<Task>[] operations =
+        [
+            () => client.CreateUserAsync("u", "p"),
+            () => client.ListUsersAsync(),
+            () => client.SetUserDisabledAsync("u", true),
+            () => client.ResetPasswordAsync("u", "p"),
+            () => client.CreateGroupAsync("g"),
+            () => client.ListGroupsAsync(),
+            () => client.SetGroupMemberAsync("g", "u", true),
+            () => client.CreateGrantAsync("r", SubjectType.User, "u"),
+            () => client.ListGrantsAsync(),
+            () => client.RevokeGrantAsync("g"),
+        ];
+        foreach (var operation in operations)
+            Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(operation)).Code);
     }
 
     [Fact]

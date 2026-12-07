@@ -63,6 +63,7 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
             new CreateUser("u-1", "alice", "hash-value", "salt-value", T0),
             new RegisterDataServer("ds-1", "127.0.0.1:7101", 10L * 1024 * 1024 * 1024, 5L * 1024 * 1024 * 1024, T0),
             new UpdateHeartbeat("ds-1", 4L * 1024 * 1024 * 1024, 12, T0.AddSeconds(5)),
+            new Dfs.Shared.Commands.ResetPassword("u-1", "new-hash", "new-salt", T0.AddSeconds(6)),
             new RemoveExcessReplica("ds-1", "c-0", 3, T0.AddSeconds(6)),
             new RenameItem("f-1", "projects-renamed", T0.AddSeconds(10)),
             new DeleteItem("f-1", T0.AddSeconds(15)),

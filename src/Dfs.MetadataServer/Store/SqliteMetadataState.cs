@@ -17,6 +17,7 @@ using SetGroupMember = Dfs.Shared.Commands.SetGroupMember;
 using UpdateRole = Dfs.Shared.Commands.UpdateRole;
 using RevokeGrant = Dfs.Shared.Commands.RevokeGrant;
 using SetUserDisabled = Dfs.Shared.Commands.SetUserDisabled;
+using ResetPassword = Dfs.Shared.Commands.ResetPassword;
 using CommandBeginUpload = Dfs.Shared.Commands.BeginUpload;
 using CommandCommitUpload = Dfs.Shared.Commands.CommitUpload;
 using CommandAbortUpload = Dfs.Shared.Commands.AbortUpload;
@@ -87,6 +88,10 @@ internal sealed class SqliteMetadataState : IDisposable
             : null,
         SetUserDisabled c => Scalar("SELECT 1 FROM users WHERE id = $id", ("$id", c.UserId)) is null
             ? CommandResult.Fail(ErrorCode.NotFound, "User not found.") : null,
+        ResetPassword c => string.IsNullOrWhiteSpace(c.PasswordHash) || string.IsNullOrWhiteSpace(c.Salt)
+            ? CommandResult.Fail(ErrorCode.BadRequest, "Password hash and salt are required.")
+            : Scalar("SELECT 1 FROM users WHERE id = $id", ("$id", c.UserId)) is null
+                ? CommandResult.Fail(ErrorCode.NotFound, "User not found.") : null,
         CreateGroup c => ValidateGroup(c),
         SetGroupMember c => ValidateGroupMember(c),
         CreateRole c => ValidateRole(c),
@@ -147,6 +152,9 @@ internal sealed class SqliteMetadataState : IDisposable
                 break;
             case SetUserDisabled c:
                 Exec("UPDATE users SET disabled = $disabled WHERE id = $id", ("$disabled", c.Disabled ? 1 : 0), ("$id", c.UserId));
+                break;
+            case ResetPassword c:
+                Exec("UPDATE users SET password_hash = $h, salt = $s WHERE id = $id", ("$h", c.PasswordHash), ("$s", c.Salt), ("$id", c.UserId));
                 break;
             case CreateGroup c:
                 Exec("INSERT INTO groups (id, name) VALUES ($id, $name)", ("$id", c.GroupId), ("$name", c.Name));

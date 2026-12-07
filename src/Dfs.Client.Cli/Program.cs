@@ -93,6 +93,11 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
                 PrintHelp();
                 return true;
 
+            case "clear":
+            case "cls":
+                Console.Clear();
+                return true;
+
             case "cluster":
             {
                 var status = await client.ClusterStatusDetailsAsync();
@@ -114,7 +119,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
 
             case "ls":
             {
-                var path = parts.Length > 1 ? parts[1] : "/";
+                var path = NormalizePath(parts.Length > 1 ? parts[1] : "/");
                 var items = await client.ListDirAsync(path);
                 Console.WriteLine($"Listing {path} ({items.Count} item(s)):");
                 foreach (var item in items)
@@ -127,7 +132,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "stat":
             {
                 RequireArgs(parts, 2, "stat <path>");
-                var item = await client.StatAsync(parts[1]);
+                var item = await client.StatAsync(NormalizePath(parts[1]));
                 Console.WriteLine($"Id={item.Id} Path={item.Path} Kind={item.Kind} Size={item.Size} Version={item.CurrentVersion} Owner={item.OwnerId} Modified={item.ModifiedAt:u}");
                 return true;
             }
@@ -135,7 +140,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "mkdir":
             {
                 RequireArgs(parts, 2, "mkdir <path>");
-                var item = await client.CreateFolderAsync(parts[1]);
+                var item = await client.CreateFolderAsync(NormalizePath(parts[1]));
                 Console.WriteLine($"Created folder: {item.Path} (id={item.Id})");
                 return true;
             }
@@ -144,10 +149,20 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             {
                 RequireArgs(parts, 3, "upload <localPath> <remotePath> [baseVersion]");
                 var localPath = parts[1];
-                var remotePath = parts[2];
-                var baseVersion = parts.Length > 3 ? int.Parse(parts[3]) : 0;
+                var remotePath = NormalizePath(parts[2]);
+                if (!File.Exists(localPath))
+                {
+                    Console.Error.WriteLine($"[ERROR] Local file not found: '{localPath}'");
+                    return false;
+                }
+                if (parts.Length > 3 && !int.TryParse(parts[3], out var baseVersion))
+                {
+                    Console.Error.WriteLine($"[ERROR] Invalid baseVersion '{parts[3]}' (expected integer, e.g. 0 for new file or 1 for v2).");
+                    return false;
+                }
+                var ver = parts.Length > 3 ? int.Parse(parts[3]) : 0;
                 await using var fs = File.OpenRead(localPath);
-                var res = await client.UploadFileAsync(remotePath, fs, baseVersion);
+                var res = await client.UploadFileAsync(remotePath, fs, ver);
                 Console.WriteLine($"Uploaded {localPath} -> {res.Item.Path} (v{res.Version}, {res.Item.Size} bytes)");
                 return true;
             }
@@ -155,8 +170,13 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "download":
             {
                 RequireArgs(parts, 3, "download <remotePath> <localPath> [version]");
-                var remotePath = parts[1];
+                var remotePath = NormalizePath(parts[1]);
                 var localPath = parts[2];
+                if (parts.Length > 3 && !int.TryParse(parts[3], out _))
+                {
+                    Console.Error.WriteLine($"[ERROR] Invalid version '{parts[3]}' (expected integer, 0 = latest).");
+                    return false;
+                }
                 var version = parts.Length > 3 ? int.Parse(parts[3]) : 0;
                 await using (var fs = File.Create(localPath))
                 {
@@ -171,7 +191,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "versions":
             {
                 RequireArgs(parts, 2, "versions <path>");
-                var versions = await client.ListVersionsAsync(parts[1]);
+                var versions = await client.ListVersionsAsync(NormalizePath(parts[1]));
                 foreach (var v in versions)
                 {
                     Console.WriteLine($"  v{v.Version,-3} size={v.Size,10} B  chunks={v.ChunkCount}  by={v.CreatedBy}  at={v.CreatedAt:u}");
@@ -182,7 +202,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "rename":
             {
                 RequireArgs(parts, 3, "rename <path> <newName>");
-                var item = await client.RenameAsync(parts[1], parts[2]);
+                var item = await client.RenameAsync(NormalizePath(parts[1]), parts[2]);
                 Console.WriteLine($"Renamed -> {item.Path}");
                 return true;
             }
@@ -190,7 +210,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "mv":
             {
                 RequireArgs(parts, 3, "mv <path> <newParentPath>");
-                var item = await client.MoveAsync(parts[1], parts[2]);
+                var item = await client.MoveAsync(NormalizePath(parts[1]), NormalizePath(parts[2]));
                 Console.WriteLine($"Moved -> {item.Path}");
                 return true;
             }
@@ -198,8 +218,39 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "rm":
             {
                 RequireArgs(parts, 2, "rm <path>");
-                await client.DeleteItemAsync(parts[1]);
-                Console.WriteLine($"Deleted: {parts[1]}");
+                var path = NormalizePath(parts[1]);
+                await client.DeleteItemAsync(path);
+                Console.WriteLine($"Deleted: {path}");
+                return true;
+            }
+
+            case "roles":
+            {
+                var roles = await client.ListRolesAsync();
+                Console.WriteLine($"Roles ({roles.Count}):");
+                foreach (var r in roles)
+                {
+                    Console.WriteLine($"  {r.Id,-18} {r.Name,-14} scope={r.Scope,-6} builtIn={r.BuiltIn,-5} perms=[{string.Join(", ", r.Permissions)}]");
+                }
+                return true;
+            }
+
+            case "create-role":
+            {
+                RequireArgs(parts, 4, "create-role <name> <System|Item> <perm1,perm2,...>");
+                var scope = Enum.Parse<RoleScope>(parts[2], ignoreCase: true);
+                var perms = parts[3].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var role = await client.CreateRoleAsync(parts[1], scope, perms);
+                Console.WriteLine($"Created role: {role.Id} ({role.Name}, scope={role.Scope}, perms=[{string.Join(", ", role.Permissions)}])");
+                return true;
+            }
+
+            case "update-role":
+            {
+                RequireArgs(parts, 3, "update-role <roleId> <perm1,perm2,...>");
+                var perms = parts[2].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var role = await client.UpdateRoleAsync(parts[1], perms);
+                Console.WriteLine($"Updated role: {role.Id} ({role.Name}, perms=[{string.Join(", ", role.Permissions)}])");
                 return true;
             }
 
@@ -235,6 +286,11 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
     catch (DfsException ex)
     {
         Console.Error.WriteLine($"[DFS ERROR] {ex.Code}: {ex.Message}");
+        return false;
+    }
+    catch (NotSupportedException ex)
+    {
+        Console.Error.WriteLine($"[NOT IMPLEMENTED] {ex.Message}");
         return false;
     }
     catch (Exception ex)
@@ -299,6 +355,12 @@ static async Task<bool> RunSmokeTestAsync(DfsClient client)
     return true;
 }
 
+static string NormalizePath(string path)
+{
+    if (string.IsNullOrWhiteSpace(path)) return "/";
+    return path.StartsWith('/') ? path : "/" + path;
+}
+
 static void RequireArgs(string[] parts, int minCount, string usage)
 {
     if (parts.Length < minCount)
@@ -358,8 +420,12 @@ static void PrintHelp()
       rename <path> <newName>              Rename item
       mv <path> <newParentPath>            Move item
       rm <path>                            Delete item
-      users                                List users
+      roles                                List RBAC roles & permissions
+      create-role <name> <Scope> <perms>   Create custom role (Scope: System|Item, comma-separated perms)
+      update-role <roleId> <perms>         Update role permissions (comma-separated)
       audit [limit]                        List recent audit logs (default: 20)
+      users                                List users (pending M2-13)
+      clear                                Clear the console screen
       exit                                 Quit interactive mode
     """);
 }

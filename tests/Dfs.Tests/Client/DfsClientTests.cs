@@ -477,20 +477,20 @@ public class DfsClientTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task UnimplementedOperations_ThrowNotSupportedException()
+    public async Task AdminOperations_ThrowUnauthorized_WhenNotLoggedIn()
     {
         var client = Register(new DfsClient("127.0.0.1:7000"));
 
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.CreateUserAsync("u", "p"));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.ListUsersAsync());
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.SetUserDisabledAsync("u", true));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.ResetPasswordAsync("u", "p"));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.CreateGroupAsync("g"));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.ListGroupsAsync());
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.SetGroupMemberAsync("g", "u", true));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.CreateGrantAsync("r", SubjectType.User, "u"));
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.ListGrantsAsync());
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.RevokeGrantAsync("g"));
+        Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.CreateUserAsync("u", "p"))).Code);
+        Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.ListUsersAsync())).Code);
+        Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.SetUserDisabledAsync("u", true))).Code);
+        Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.ResetPasswordAsync("u", "p"))).Code);
+        Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.CreateGroupAsync("g"))).Code);
+        Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.ListGroupsAsync())).Code);
+        Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.SetGroupMemberAsync("g", "u", true))).Code);
+        Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.CreateGrantAsync("r", SubjectType.User, "u"))).Code);
+        Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.ListGrantsAsync())).Code);
+        Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.RevokeGrantAsync("g"))).Code);
     }
 
     [Fact]

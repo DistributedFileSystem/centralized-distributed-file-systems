@@ -32,6 +32,7 @@ internal sealed class OpLog
         ["DeleteItem"] = typeof(DeleteItem),
         ["CreateUser"] = typeof(CreateUser),
         ["SetUserDisabled"] = typeof(SetUserDisabled),
+        ["ResetPassword"] = typeof(Dfs.Shared.Commands.ResetPassword),
         ["CreateGroup"] = typeof(CreateGroup),
         ["SetGroupMember"] = typeof(SetGroupMember),
         ["CreateRole"] = typeof(CreateRole),

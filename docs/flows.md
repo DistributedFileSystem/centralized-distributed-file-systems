@@ -53,6 +53,8 @@ sequenceDiagram
   C->>C: Verify SHA-256, ghép file
 ```
 
+Nếu một bản sao không đọc được hoặc sai kích thước/SHA-256, client gửi `ReportBadReplica` tới Metadata leader và thử địa chỉ kế tiếp của cùng chunk. Leader xác thực file, version, chunk và địa chỉ rồi lưu báo cáo vào audit log; lỗi gửi báo cáo không chặn việc đọc bản sao còn tốt.
+
 ## Save conflict
 
 ```mermaid

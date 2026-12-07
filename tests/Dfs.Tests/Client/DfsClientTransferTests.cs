@@ -129,12 +129,18 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
         using var afterCorruption = new MemoryStream();
         await _client.DownloadFileAsync("/replicated.txt", afterCorruption);
         Assert.Equal(payload, afterCorruption.ToArray());
+        var reports = await _store.ListAuditAsync(null, null, null, 100);
+        Assert.Contains(reports, entry => entry.Action == nameof(MessageType.ReportBadReplica) &&
+            entry.Target == $"{chunk.ChunkId}@127.0.0.1:{_dataHost!.BoundPort}:ChecksumMismatch");
 
         Assert.NotNull(_dataHost);
         await _dataHost.StopAsync();
         using var afterFailure = new MemoryStream();
         await _client.DownloadFileAsync("/replicated.txt", afterFailure);
         Assert.Equal(payload, afterFailure.ToArray());
+        reports = await _store.ListAuditAsync(null, null, null, 100);
+        Assert.Contains(reports, entry => entry.Action == nameof(MessageType.ReportBadReplica) &&
+            entry.Target == $"{chunk.ChunkId}@127.0.0.1:{_dataHost.BoundPort}:Unavailable");
     }
 
     [Fact]

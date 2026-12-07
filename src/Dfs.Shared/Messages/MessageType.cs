@@ -59,6 +59,10 @@ public enum MessageType : byte
     Open = 0x33,
     /// <summary>Response to <c>Open</c>.</summary>
     OpenResponse = 0xB3,
+    /// <summary>Client reports a failed replica read to Metadata.</summary>
+    ReportBadReplica = 0x34,
+    /// <summary>Response to <c>ReportBadReplica</c>.</summary>
+    ReportBadReplicaResponse = 0xB4,
     /// <summary>Request <c>WriteChunk</c>.</summary>
     WriteChunk = 0x40,
     /// <summary>Response to <c>WriteChunk</c>.</summary>

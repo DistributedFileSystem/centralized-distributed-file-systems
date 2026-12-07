@@ -65,7 +65,8 @@ public sealed class TransferHandler
         MessageType.CreateUpload or
         MessageType.CommitUpload or
         MessageType.AbortUpload or
-        MessageType.Open;
+        MessageType.Open or
+        MessageType.ReportBadReplica;
 
     /// <summary>Dispatches a transfer frame and returns the encoded response.</summary>
     public async Task<RawFrame> HandleAsync(RawFrame frame, CancellationToken cancellationToken = default)
@@ -96,9 +97,40 @@ public sealed class TransferHandler
                 var res = await OpenAsync(req, cancellationToken).ConfigureAwait(false);
                 return new RawFrame(MessageType.OpenResponse, FrameSerialization.SerializeJson(res));
             }
+            case MessageType.ReportBadReplica:
+            {
+                var req = FrameSerialization.DeserializeJson<ReportBadReplica>(frame.Payload);
+                var res = await ReportBadReplicaAsync(req, cancellationToken).ConfigureAwait(false);
+                return new RawFrame(MessageType.ReportBadReplicaResponse, FrameSerialization.SerializeJson(res));
+            }
             default:
                 throw new DfsException(ErrorCode.BadRequest, $"Unsupported transfer message type {frame.Type}.");
         }
+    }
+
+    /// <summary>Records a client's failed replica read on the Metadata leader.</summary>
+    public async Task<ReportBadReplicaResponse> ReportBadReplicaAsync(ReportBadReplica request, CancellationToken cancellationToken = default)
+    {
+        var userId = await ResolveUserAsync(request.RequestId, request.Session, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(request.ItemId) || request.Version < 1 ||
+            string.IsNullOrWhiteSpace(request.ChunkId) || string.IsNullOrWhiteSpace(request.Server) ||
+            request.Reason is not ("Unavailable" or "ChecksumMismatch"))
+            throw new DfsException(ErrorCode.BadRequest, "Invalid replica report.");
+
+        var item = await _store.FindItemByIdAsync(request.ItemId, cancellationToken).ConfigureAwait(false);
+        if (item is null || item.Kind != ItemKind.File)
+            throw new DfsException(ErrorCode.NotFound, "Reported file does not exist.");
+        await AuthorizeAsync(userId, Permission.FileRead, item.Id, cancellationToken).ConfigureAwait(false);
+        var chunks = await _store.GetVersionChunksAsync(item.Id, request.Version, cancellationToken).ConfigureAwait(false);
+        if (!chunks.Any(chunk => chunk.ChunkId == request.ChunkId && chunk.Servers.Contains(request.Server)))
+            throw new DfsException(ErrorCode.BadRequest, "Reported replica is not part of the file version.");
+
+        var result = await _store.SubmitAsync(new RecordAudit(userId, nameof(MessageType.ReportBadReplica),
+            $"{request.ChunkId}@{request.Server}:{request.Reason}", true,
+            _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+        if (!result.Success)
+            throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Failed to record replica report.", result.Details);
+        return new ReportBadReplicaResponse(request.RequestId);
     }
 
     /// <summary>Handles CreateUpload: allocates chunks on alive data servers and returns write tokens.</summary>

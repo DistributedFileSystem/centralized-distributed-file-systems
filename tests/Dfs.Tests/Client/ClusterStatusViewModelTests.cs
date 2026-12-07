@@ -177,6 +177,66 @@ public class ClusterStatusViewModelTests
         Assert.Single(vm.MetadataNodes, n => n.IsLeader);
     }
 
+    [Fact]
+    public async Task LoadClusterStatusAsync_DisplaysSeparateHealthBadges_AndUpdatesOnRefresh()
+    {
+        var responses = new Queue<ClusterStatusResponse>(
+        [
+            new ClusterStatusResponse("req-1", SampleDataServers(), new ValueList<MetadataNodeInfo>(
+            [
+                new MetadataNodeInfo("m1", "192.168.10.11:7000", MetadataNodeRole.Leader, true, 4, MetadataNodeHealth.Alive),
+                new MetadataNodeInfo("m2", "192.168.10.12:7000", MetadataNodeRole.Follower, false, 4, MetadataNodeHealth.Alive),
+                new MetadataNodeInfo("m3", "192.168.10.13:7000", MetadataNodeRole.Follower, false, 4, MetadataNodeHealth.Alive),
+            ])),
+            new ClusterStatusResponse("req-2", SampleDataServers(), new ValueList<MetadataNodeInfo>(
+            [
+                new MetadataNodeInfo("m1", "192.168.10.11:7000", MetadataNodeRole.Follower, false, 5, MetadataNodeHealth.Down),
+                new MetadataNodeInfo("m2", "192.168.10.12:7000", MetadataNodeRole.Follower, false, 5, MetadataNodeHealth.Alive),
+                new MetadataNodeInfo("m3", "192.168.10.13:7000", MetadataNodeRole.Leader, true, 5, MetadataNodeHealth.Alive),
+            ])),
+            new ClusterStatusResponse("req-3", SampleDataServers(), new ValueList<MetadataNodeInfo>(
+            [
+                new MetadataNodeInfo("m1", "192.168.10.11:7000", MetadataNodeRole.Follower, false, 5, MetadataNodeHealth.Alive),
+                new MetadataNodeInfo("m2", "192.168.10.12:7000", MetadataNodeRole.Follower, false, 5, MetadataNodeHealth.Unknown),
+                new MetadataNodeInfo("m3", "192.168.10.13:7000", MetadataNodeRole.Leader, true, 5, MetadataNodeHealth.Alive),
+            ])),
+        ]);
+        var stub = new StubClusterClient(() => Task.FromResult(responses.Dequeue()));
+        using var vm = new ClusterStatusViewModel(stub);
+
+        // 1. All 3 Alive
+        await vm.LoadClusterStatusAsync();
+        Assert.All(vm.MetadataNodes, n =>
+        {
+            Assert.True(n.IsAlive);
+            Assert.Equal("ALIVE", n.HealthText);
+        });
+
+        // 2. m1 Down, m3 Leader Alive
+        await vm.LoadClusterStatusAsync();
+        var m1Down = vm.MetadataNodes.Single(n => n.NodeId == "m1");
+        var m3Leader = vm.MetadataNodes.Single(n => n.NodeId == "m3");
+        Assert.True(m1Down.IsDown);
+        Assert.Equal("FOLLOWER", m1Down.RoleText);
+        Assert.Equal("DOWN", m1Down.HealthText);
+        Assert.True(m3Leader.IsLeader);
+        Assert.Equal("★ LEADER", m3Leader.RoleText);
+        Assert.Equal("ALIVE", m3Leader.HealthText);
+        Assert.NotEqual(m1Down.HealthBadgeBackground, m3Leader.HealthBadgeBackground);
+
+        // 3. m1 recovers to Alive; m2 has Unknown health
+        await vm.LoadClusterStatusAsync();
+        var m1Recovered = vm.MetadataNodes.Single(n => n.NodeId == "m1");
+        var m2Unknown = vm.MetadataNodes.Single(n => n.NodeId == "m2");
+        Assert.True(m1Recovered.IsAlive);
+        Assert.Equal("FOLLOWER", m1Recovered.RoleText);
+        Assert.Equal("ALIVE", m1Recovered.HealthText);
+        Assert.Equal(MetadataNodeHealth.Unknown, m2Unknown.Health);
+        Assert.Equal("UNKNOWN", m2Unknown.HealthText);
+        Assert.NotEqual(m2Unknown.HealthBadgeBackground, m1Recovered.HealthBadgeBackground);
+        Assert.NotEqual(m2Unknown.HealthBadgeBackground, m1Down.HealthBadgeBackground);
+    }
+
     private sealed class StubClusterClient(Func<Task<ClusterStatusResponse>> onClusterStatusDetails) : IDfsClient
     {
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken cancellationToken = default)

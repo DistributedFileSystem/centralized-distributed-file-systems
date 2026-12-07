@@ -67,6 +67,18 @@ public enum MetadataNodeRole
     Candidate,
 }
 
+/// <summary>Reachability / health status of a Metadata Server node (stage 2).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum MetadataNodeHealth
+{
+    /// <summary>Node is reachable / online.</summary>
+    Alive,
+    /// <summary>Node is unreachable / offline.</summary>
+    Down,
+    /// <summary>Node health cannot be determined.</summary>
+    Unknown,
+}
+
 /// <summary>Error code carried by <see cref="ErrorResponse"/> and <see cref="DfsException"/>.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ErrorCode

@@ -74,9 +74,9 @@ public sealed class FakeDfsClient : IDfsClient
         ]);
         var metadataNodes = new ValueList<MetadataNodeInfo>(
         [
-            new("m1", "127.0.0.1:7000", MetadataNodeRole.Leader, true, 1),
-            new("m2", "127.0.0.1:7010", MetadataNodeRole.Follower, false, 1),
-            new("m3", "127.0.0.1:7020", MetadataNodeRole.Follower, false, 1)
+            new("m1", "127.0.0.1:7000", MetadataNodeRole.Leader, true, 1, MetadataNodeHealth.Alive),
+            new("m2", "127.0.0.1:7010", MetadataNodeRole.Follower, false, 1, MetadataNodeHealth.Alive),
+            new("m3", "127.0.0.1:7020", MetadataNodeRole.Follower, false, 1, MetadataNodeHealth.Alive)
         ]);
         return Task.FromResult(new ClusterStatusResponse(Guid.NewGuid().ToString("D"), dataServers, metadataNodes));
     }

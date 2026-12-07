@@ -22,9 +22,10 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
     private readonly RaftClusterOptions _options;
     private readonly IMetadataStateApplier _state;
     private readonly RaftMetadataStateMachine _stateMachine;
-    private readonly WriteAheadLog _wal;
-    private readonly RaftCluster _cluster;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+    private WriteAheadLog? _wal;
+    private RaftCluster? _cluster;
     private int _started;
     private int _stopped;
     private int _disposed;
@@ -40,39 +41,6 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
             ? Path.Combine(_options.WalDirectory, "snapshots")
             : _options.SnapshotDirectory;
         _stateMachine = new RaftMetadataStateMachine(_state, snapshotDirectory, _options.SnapshotIntervalOps);
-#pragma warning disable CS0618 // Explicitly set for ADR-0005 durability parity
-        _wal = new WriteAheadLog(
-            new WriteAheadLog.Options
-            {
-                Location = _options.WalDirectory,
-                FlushOnCommit = true,
-            },
-            _stateMachine);
-#pragma warning restore CS0618
-
-        var membership = new EndPointConfigurationStorage();
-        var builder = membership.CreateInitialConfigurationBuilder();
-        foreach (var peer in _options.Peers)
-        {
-            builder.Add(peer.RaftEndPoint);
-        }
-
-        builder.Build();
-
-        var config = new RaftCluster.TcpConfiguration(_options.ListenEndPoint)
-        {
-            PublicEndPoint = _options.PublicRaftEndPoint,
-            LowerElectionTimeout = _options.LowerElectionTimeoutMs,
-            UpperElectionTimeout = _options.UpperElectionTimeoutMs,
-            HeartbeatThreshold = _options.HeartbeatThreshold,
-            ColdStart = false,
-            ConfigurationStorage = membership,
-        };
-
-        _cluster = new RaftCluster(config)
-        {
-            AuditTrail = _wal,
-        };
     }
 
     /// <summary>Returns true when this node currently holds Raft leadership.</summary>
@@ -85,13 +53,14 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
                 return false;
             }
 
-            var leader = _cluster.Leader;
-            if (leader is null)
+            var cluster = Volatile.Read(ref _cluster);
+            var leader = cluster?.Leader;
+            if (cluster is null || leader is null)
             {
                 return false;
             }
 
-            if (_cluster.LeadershipToken.IsCancellationRequested)
+            if (cluster.LeadershipToken.IsCancellationRequested)
             {
                 return false;
             }
@@ -105,7 +74,7 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
     {
         get
         {
-            var leader = _cluster.Leader;
+            var leader = Volatile.Read(ref _cluster)?.Leader;
             if (leader is null)
             {
                 return null;
@@ -116,7 +85,7 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
     }
 
     /// <summary>Returns the current Raft term.</summary>
-    public long CurrentTerm => _cluster.Term;
+    public long CurrentTerm => Volatile.Read(ref _cluster)?.Term ?? 0L;
 
     /// <summary>Returns the Raft log index of the latest persisted SQLite snapshot, or 0 if none exists.</summary>
     public long LastSnapshotIndex => _stateMachine.LastSnapshotIndex;
@@ -124,32 +93,139 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
     /// <summary>Returns the current view of all configured Metadata Server Raft peers.</summary>
     public IReadOnlyList<MetadataNodeInfo> GetMetadataNodes()
     {
-        var leaderEndPoint = _cluster.Leader?.EndPoint;
-        var term = _cluster.Term;
+        var cluster = Volatile.Read(ref _cluster);
+        var leaderEndPoint = cluster?.Leader?.EndPoint;
+        var term = cluster?.Term ?? 0L;
+        var members = cluster is IRaftCluster raftCluster ? raftCluster.Members : null;
+        var isStoppedOrDisposed = Volatile.Read(ref _stopped) != 0 || Volatile.Read(ref _disposed) != 0;
         var result = new List<MetadataNodeInfo>(_options.Peers.Count);
 
         foreach (var peer in _options.Peers)
         {
             var isLeader = leaderEndPoint is not null && EndpointsEqual(leaderEndPoint, peer.RaftEndPoint);
             var role = isLeader ? MetadataNodeRole.Leader : MetadataNodeRole.Follower;
-            result.Add(new MetadataNodeInfo(peer.NodeId, peer.ClientAddress, role, isLeader, term));
+            var health = ResolvePeerHealth(members, peer.RaftEndPoint, isStoppedOrDisposed);
+            result.Add(new MetadataNodeInfo(peer.NodeId, peer.ClientAddress, role, isLeader, term, health));
         }
 
         return result;
     }
 
-    /// <summary>Initializes the WAL and starts the Raft cluster node.</summary>
+    private static MetadataNodeHealth ResolvePeerHealth(
+        IReadOnlyCollection<IRaftClusterMember>? members,
+        EndPoint peerRaftEndPoint,
+        bool isStoppedOrDisposed)
+    {
+        if (isStoppedOrDisposed || members is null)
+        {
+            return MetadataNodeHealth.Unknown;
+        }
+
+        foreach (var member in members)
+        {
+            if (!EndpointsEqual(member.EndPoint, peerRaftEndPoint))
+            {
+                continue;
+            }
+
+            if (!member.IsRemote)
+            {
+                return MetadataNodeHealth.Alive;
+            }
+
+            return member.Status switch
+            {
+                ClusterMemberStatus.Available => MetadataNodeHealth.Alive,
+                ClusterMemberStatus.Unavailable => MetadataNodeHealth.Down,
+                _ => MetadataNodeHealth.Unknown,
+            };
+        }
+
+        return MetadataNodeHealth.Unknown;
+    }
+
+    /// <summary>Restores the state machine snapshot, initializes the WAL, and starts the Raft cluster node.</summary>
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
-        if (Interlocked.Exchange(ref _started, 1) != 0)
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (Volatile.Read(ref _started) != 0)
         {
             return;
         }
 
-        Directory.CreateDirectory(_options.WalDirectory);
-        await _stateMachine.RestoreAsync(cancellationToken).ConfigureAwait(false);
-        await _wal.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await _cluster.StartAsync(cancellationToken).ConfigureAwait(false);
+        await _lifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        WriteAheadLog? wal = null;
+        RaftCluster? cluster = null;
+        try
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (Volatile.Read(ref _started) != 0 || Volatile.Read(ref _stopped) != 0)
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(_options.WalDirectory);
+
+            // DotNext's WriteAheadLog constructor reads stateMachine.Snapshot synchronously
+            // to determine the replay starting index; RestoreAsync must complete first.
+            await _stateMachine.RestoreAsync(cancellationToken).ConfigureAwait(false);
+
+#pragma warning disable CS0618 // Explicitly set for ADR-0005 durability parity
+            wal = new WriteAheadLog(
+                new WriteAheadLog.Options
+                {
+                    Location = _options.WalDirectory,
+                    FlushOnCommit = true,
+                },
+                _stateMachine);
+#pragma warning restore CS0618
+
+            cluster = new RaftCluster(BuildClusterConfiguration())
+            {
+                AuditTrail = wal,
+            };
+
+            await wal.InitializeAsync(cancellationToken).ConfigureAwait(false);
+
+            Volatile.Write(ref _wal, wal);
+            Volatile.Write(ref _cluster, cluster);
+
+            await cluster.StartAsync(cancellationToken).ConfigureAwait(false);
+            Volatile.Write(ref _started, 1);
+        }
+        catch
+        {
+            Volatile.Write(ref _cluster, null);
+            Volatile.Write(ref _wal, null);
+
+            if (cluster is not null)
+            {
+                try
+                {
+                    await cluster.DisposeAsync().ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+            }
+
+            if (wal is not null)
+            {
+                try
+                {
+                    await wal.DisposeAsync().ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+            }
+
+            throw;
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
     }
 
     /// <summary>Gracefully stops the Raft cluster node.</summary>
@@ -160,14 +236,15 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
             return;
         }
 
-        if (Volatile.Read(ref _started) == 0)
+        var cluster = Volatile.Read(ref _cluster);
+        if (Volatile.Read(ref _started) == 0 || cluster is null)
         {
             return;
         }
 
         try
         {
-            await _cluster.StopAsync(cancellationToken).ConfigureAwait(false);
+            await cluster.StopAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -187,20 +264,50 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
 
         await StopAsync().ConfigureAwait(false);
 
+        var lifecycleAcquired = false;
         try
         {
-            await _cluster.DisposeAsync().ConfigureAwait(false);
+            lifecycleAcquired = await _lifecycleGate.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         }
-        catch
+        catch (ObjectDisposedException)
         {
+        }
+        finally
+        {
+            if (lifecycleAcquired)
+            {
+                try
+                {
+                    _lifecycleGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
         }
 
-        try
+        var cluster = Interlocked.Exchange(ref _cluster, null);
+        if (cluster is not null)
         {
-            await _wal.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await cluster.DisposeAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+            }
         }
-        catch
+
+        var wal = Interlocked.Exchange(ref _wal, null);
+        if (wal is not null)
         {
+            try
+            {
+                await wal.DisposeAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+            }
         }
 
         var acquired = false;
@@ -225,6 +332,7 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
             }
         }
 
+        _lifecycleGate.Dispose();
         _writeGate.Dispose();
         _state.Dispose();
     }
@@ -268,11 +376,18 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
                 return CommandResult.Fail(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
             }
 
-            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cluster.LeadershipToken);
-            var committedBeforeWrite = _wal.LastCommittedEntryIndex;
+            var cluster = Volatile.Read(ref _cluster);
+            var wal = Volatile.Read(ref _wal);
+            if (cluster is null || wal is null)
+            {
+                return CommandResult.Fail(ErrorCode.Unavailable, "RaftMetadataStore is not started or is disposed.");
+            }
+
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cluster.LeadershipToken);
+            var committedBeforeWrite = wal.LastCommittedEntryIndex;
             if (committedBeforeWrite > _state.AppliedSeq())
             {
-                await _wal.WaitForApplyAsync(committedBeforeWrite, linkedCts.Token).ConfigureAwait(false);
+                await wal.WaitForApplyAsync(committedBeforeWrite, linkedCts.Token).ConfigureAwait(false);
             }
 
             var rejected = _state.Validate(command);
@@ -282,13 +397,13 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
             }
 
             var applyTcs = new TaskCompletionSource<CommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            await _cluster.ReplicateAsync(
+            await cluster.ReplicateAsync(
                 new ReadOnlyMemory<byte>(payload),
                 context: applyTcs,
                 linkedCts.Token).ConfigureAwait(false);
 
-            var commitIndex = _wal.LastCommittedEntryIndex;
-            await _wal.WaitForApplyAsync(commitIndex, linkedCts.Token).ConfigureAwait(false);
+            var commitIndex = wal.LastCommittedEntryIndex;
+            await wal.WaitForApplyAsync(commitIndex, linkedCts.Token).ConfigureAwait(false);
             if (applyTcs.Task.IsCompleted)
             {
                 return await applyTcs.Task.ConfigureAwait(false);
@@ -435,14 +550,21 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
     private async Task EnsureLinearizableLeaderReadAsync(CancellationToken cancellationToken)
     {
         EnsureLeader();
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cluster.LeadershipToken);
+        var cluster = Volatile.Read(ref _cluster);
+        var wal = Volatile.Read(ref _wal);
+        if (cluster is null || wal is null)
+        {
+            throw new DfsException(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
+        }
+
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cluster.LeadershipToken);
         try
         {
-            await _cluster.ApplyReadBarrierAsync(linkedCts.Token).ConfigureAwait(false);
-            var committedIndex = _wal.LastCommittedEntryIndex;
+            await cluster.ApplyReadBarrierAsync(linkedCts.Token).ConfigureAwait(false);
+            var committedIndex = wal.LastCommittedEntryIndex;
             if (committedIndex > _state.AppliedSeq())
             {
-                await _wal.WaitForApplyAsync(committedIndex, linkedCts.Token).ConfigureAwait(false);
+                await wal.WaitForApplyAsync(committedIndex, linkedCts.Token).ConfigureAwait(false);
             }
         }
         catch (NotLeaderException)
@@ -523,6 +645,28 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
         }
 
         return host;
+    }
+
+    private RaftCluster.TcpConfiguration BuildClusterConfiguration()
+    {
+        var membership = new EndPointConfigurationStorage();
+        var builder = membership.CreateInitialConfigurationBuilder();
+        foreach (var peer in _options.Peers)
+        {
+            builder.Add(peer.RaftEndPoint);
+        }
+
+        builder.Build();
+
+        return new RaftCluster.TcpConfiguration(_options.ListenEndPoint)
+        {
+            PublicEndPoint = _options.PublicRaftEndPoint,
+            LowerElectionTimeout = _options.LowerElectionTimeoutMs,
+            UpperElectionTimeout = _options.UpperElectionTimeoutMs,
+            HeartbeatThreshold = _options.HeartbeatThreshold,
+            ColdStart = false,
+            ConfigurationStorage = membership,
+        };
     }
 
     private sealed class EndPointConfigurationStorage : InMemoryClusterConfigurationStorage<EndPoint>

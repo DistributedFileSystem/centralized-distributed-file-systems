@@ -345,8 +345,8 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
                 ClientAddress: peers[i].ClientAddress,
                 Peers: peers,
                 WalDirectory: walDir,
-                LowerElectionTimeoutMs: 150,
-                UpperElectionTimeoutMs: 300,
+                LowerElectionTimeoutMs: 1000,
+                UpperElectionTimeoutMs: 2000,
                 HeartbeatThreshold: 0.5);
 
             var state = new SqliteRaftStateAdapter(dbPaths[i]);

@@ -1,0 +1,441 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:Dfs.Client.Desktop.ViewModels"
+             xmlns:m="using:Dfs.Client.Desktop.Models"
+             mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="720"
+             x:Class="Dfs.Client.Desktop.Views.ClusterStatusView"
+             x:DataType="vm:ClusterStatusViewModel">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Background="#FFFFFF" Margin="24">
+        <!-- 1. Header & Refresh Controls -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
+            <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="Giám sát hạ tầng cụm lưu trữ (Cluster Status)"
+                           FontSize="20"
+                           FontWeight="Bold"
+                           Foreground="#0F172A" />
+                <TextBlock Text="{Binding MetadataSectionSubtitle}"
+                           FontSize="12"
+                           Foreground="#64748B" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <CheckBox IsChecked="{Binding IsAutoRefreshEnabled, Mode=TwoWay}"
+                          Content="Tự động làm mới (3s)"
+                          FontSize="12"
+                          Foreground="#334155"
+                          VerticalAlignment="Center" />
+
+                <Button Content="🔄 Làm mới"
+                        Command="{Binding RefreshCommand}"
+                        Padding="14,8"
+                        CornerRadius="6"
+                        Background="#F8FAFC"
+                        BorderBrush="#CBD5E1"
+                        BorderThickness="1"
+                        FontSize="12"
+                        FontWeight="SemiBold" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 2. Error & Dead Server Warning Banners -->
+        <StackPanel Grid.Row="1" Spacing="8" Margin="0,0,0,14">
+            <Border Background="#FEF2F2"
+                    BorderBrush="#FCA5A5"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="14,10"
+                    IsVisible="{Binding HasError}">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <TextBlock Grid.Column="0" Text="⚠️" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding ErrorMessage}"
+                               Foreground="#991B1B"
+                               FontWeight="Medium"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="2"
+                            Content="✕"
+                            Command="{Binding DismissErrorCommand}"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="#991B1B"
+                            Padding="6,2" />
+                </Grid>
+            </Border>
+
+            <Border Background="#FFFBEB"
+                    BorderBrush="#FDE68A"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="14,10"
+                    IsVisible="{Binding HasDeadServers}">
+                <Grid ColumnDefinitions="Auto,*">
+                    <TextBlock Grid.Column="0" Text="🚨" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding DeadServerWarningText}"
+                               Foreground="#92400E"
+                               FontWeight="SemiBold"
+                               FontSize="12"
+                               VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <Border Background="#EFF6FF"
+                    BorderBrush="#93C5FD"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="14,10"
+                    IsVisible="{Binding HasLeaderChange}">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <TextBlock Grid.Column="0" Text="ℹ️" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding LeaderChangeMessage}"
+                               Foreground="#1E40AF"
+                               FontWeight="SemiBold"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="2"
+                            Content="✕"
+                            Command="{Binding DismissLeaderChangeCommand}"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="#1E40AF"
+                            Padding="6,2" />
+                </Grid>
+            </Border>
+
+            <Border Background="#FEF2F2"
+                    BorderBrush="#FCA5A5"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="14,10"
+                    IsVisible="{Binding HasQuorumWarning}">
+                <Grid ColumnDefinitions="Auto,*">
+                    <TextBlock Grid.Column="0" Text="🛑" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="Mất Raft Quorum — Hệ thống tạm ngưng tiếp nhận thao tác ghi"
+                               Foreground="#991B1B"
+                               FontWeight="SemiBold"
+                               FontSize="12"
+                               VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+        </StackPanel>
+
+        <!-- 3. KPI Summary Cards -->
+        <Grid Grid.Row="2" ColumnDefinitions="*,*,*,*" Margin="0,0,0,16">
+            <!-- Card 1: Data Servers -->
+            <Border Grid.Column="0"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14,12"
+                    Margin="0,0,10,0">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="DATA SERVERS" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                    <TextBlock Text="{Binding ServerCountSummary}" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Border Background="#DCFCE7" CornerRadius="4" Padding="6,2">
+                            <TextBlock Text="{Binding AliveBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="#166534" />
+                        </Border>
+                        <Border Background="#FEE2E2" CornerRadius="4" Padding="6,2" IsVisible="{Binding HasDeadServers}">
+                            <TextBlock Text="{Binding DeadBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="#991B1B" />
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Card 2: Storage Capacity -->
+            <Border Grid.Column="1"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14,12"
+                    Margin="0,0,10,0">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="DUNG LƯỢNG LƯU TRỮ" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                    <TextBlock Text="{Binding StorageSummaryText}" FontSize="15" FontWeight="Bold" Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
+                    <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                        <ProgressBar Grid.Column="0"
+                                     Minimum="0"
+                                     Maximum="100"
+                                     Value="{Binding ClusterUsagePercent}"
+                                     Foreground="{Binding StorageBarColor}"
+                                     Background="#E2E8F0"
+                                     Height="6"
+                                     CornerRadius="3"
+                                     Margin="0,0,8,0" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding ClusterUsagePercentText}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="#475569" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Card 3: Total Chunks -->
+            <Border Grid.Column="2"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14,12"
+                    Margin="0,0,10,0">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="TỔNG SỐ KHỐI (CHUNKS)" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                    <TextBlock Text="{Binding TotalChunksText}" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
+                    <TextBlock Text="1 bản sao / chunk (Stage 1)" FontSize="11" Foreground="#64748B" />
+                </StackPanel>
+            </Border>
+
+            <!-- Card 4: Metadata Cluster -->
+            <Border Grid.Column="3"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14,12">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="METADATA CLUSTER" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                    <TextBlock Text="{Binding MetadataClusterSummaryText}" FontSize="14" FontWeight="Bold" Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding LastUpdatedText}" FontSize="11" Foreground="#64748B" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 3B. Raft Metadata Nodes (Stage 2) -->
+        <StackPanel Grid.Row="3"
+                    Spacing="8"
+                    Margin="0,0,0,16"
+                    IsVisible="{Binding HasMetadataNodes}">
+            <TextBlock Text="CỤM METADATA NODES (RAFT QUORUM)"
+                       FontSize="11"
+                       FontWeight="Bold"
+                       Foreground="#475569" />
+            <ItemsControl ItemsSource="{Binding MetadataNodes}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="3" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type m:UiMetadataNodeItem}">
+                        <Border Background="{Binding CardBackground}"
+                                BorderBrush="{Binding CardBorderBrush}"
+                                BorderThickness="{Binding CardBorderThickness}"
+                                CornerRadius="8"
+                                Padding="14,12"
+                                Margin="0,0,10,0">
+                            <StackPanel Spacing="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding NodeId}"
+                                               FontSize="14"
+                                               FontWeight="Bold"
+                                               FontFamily="Consolas, Cascadia Mono, monospace"
+                                               Foreground="#0F172A"
+                                               VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1"
+                                                Orientation="Horizontal"
+                                                Spacing="6"
+                                                VerticalAlignment="Center">
+                                        <Border Background="{Binding RoleBadgeBackground}"
+                                                CornerRadius="4"
+                                                Padding="8,3"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding RoleText}"
+                                                       FontSize="10"
+                                                       FontWeight="Bold"
+                                                       Foreground="{Binding RoleBadgeForeground}" />
+                                        </Border>
+                                        <Border Background="{Binding HealthBadgeBackground}"
+                                                CornerRadius="4"
+                                                Padding="8,3"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding HealthText}"
+                                                       FontSize="10"
+                                                       FontWeight="Bold"
+                                                       Foreground="{Binding HealthBadgeForeground}" />
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{Binding Address}"
+                                           FontSize="12"
+                                           FontFamily="Consolas, Cascadia Mono, monospace"
+                                           Foreground="#334155"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding TermText}"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="#475569" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+
+        <!-- 4. Table Header -->
+        <Border Grid.Row="4"
+                Background="#F1F5F9"
+                BorderBrush="#CBD5E1"
+                BorderThickness="1"
+                CornerRadius="6,6,0,0"
+                Padding="16,10">
+            <Grid ColumnDefinitions="1.2*,2*,1.2*,2.8*,1.1*,1.3*">
+                <TextBlock Grid.Column="0" Text="Node ID" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="1" Text="Địa chỉ (IP:Port)" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="2" Text="Trạng thái" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="3" Text="Dung lượng (Trống / Tổng)" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="4" Text="Số chunk" FontWeight="Bold" FontSize="12" Foreground="#334155" TextAlignment="Right" />
+                <TextBlock Grid.Column="5" Text="Nhịp tim cuối" FontWeight="Bold" FontSize="12" Foreground="#334155" TextAlignment="Right" />
+            </Grid>
+        </Border>
+
+        <!-- 5. Table Body & Empty/Loading State -->
+        <Border Grid.Row="5"
+                BorderBrush="#CBD5E1"
+                BorderThickness="1,0,1,1"
+                CornerRadius="0,0,6,6"
+                Background="#FFFFFF">
+            <Panel>
+                <ScrollViewer>
+                    <ItemsControl ItemsSource="{Binding DataServers}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type m:UiDataServerItem}">
+                                <Border BorderBrush="#E2E8F0"
+                                        BorderThickness="0,0,0,1"
+                                        Padding="16,12">
+                                    <Grid ColumnDefinitions="1.2*,2*,1.2*,2.8*,1.1*,1.3*" VerticalAlignment="Center">
+                                        <!-- Node ID -->
+                                        <TextBlock Grid.Column="0"
+                                                   Text="{Binding NodeId}"
+                                                   FontWeight="Bold"
+                                                   FontSize="13"
+                                                   FontFamily="Consolas, Cascadia Mono, monospace"
+                                                   Foreground="#0F172A"
+                                                   VerticalAlignment="Center" />
+
+                                        <!-- Address -->
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding Address}"
+                                                   FontSize="12"
+                                                   FontFamily="Consolas, Cascadia Mono, monospace"
+                                                   Foreground="#334155"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" />
+
+                                        <!-- Status Badge -->
+                                        <Border Grid.Column="2"
+                                                Background="{Binding StatusBadgeBackground}"
+                                                CornerRadius="4"
+                                                Padding="8,3"
+                                                HorizontalAlignment="Left"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding StatusText}"
+                                                       FontSize="11"
+                                                       FontWeight="Bold"
+                                                       Foreground="{Binding StatusBadgeForeground}" />
+                                        </Border>
+
+                                        <!-- Storage Capacity & Usage Bar -->
+                                        <StackPanel Grid.Column="3" Spacing="4" Margin="0,0,16,0" VerticalAlignment="Center">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding StorageSummaryText}"
+                                                           FontSize="12"
+                                                           Foreground="#334155"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding UsagePercentText}"
+                                                           FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="#64748B"
+                                                           Margin="8,0,0,0" />
+                                            </Grid>
+                                            <ProgressBar Minimum="0"
+                                                         Maximum="100"
+                                                         Value="{Binding UsagePercent}"
+                                                         Foreground="{Binding UsageBarColor}"
+                                                         Background="#E2E8F0"
+                                                         Height="6"
+                                                         CornerRadius="3" />
+                                        </StackPanel>
+
+                                        <!-- Chunk Count -->
+                                        <TextBlock Grid.Column="4"
+                                                   Text="{Binding ChunkCountText}"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#0F172A"
+                                                   TextAlignment="Right"
+                                                   VerticalAlignment="Center" />
+
+                                        <!-- Last Heartbeat -->
+                                        <TextBlock Grid.Column="5"
+                                                   Text="{Binding LastHeartbeatText}"
+                                                   FontSize="12"
+                                                   Foreground="#64748B"
+                                                   TextAlignment="Right"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <!-- Empty State -->
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="8"
+                            IsVisible="{Binding HasNoServers}">
+                    <TextBlock Text="🖥️" FontSize="32" HorizontalAlignment="Center" />
+                    <TextBlock Text="Chưa có Data Server nào đăng ký với Metadata Server."
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               Foreground="#475569"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="Hãy khởi động các Data Server và nhấn Làm mới để kiểm tra lại."
+                               FontSize="12"
+                               Foreground="#94A3B8"
+                               HorizontalAlignment="Center" />
+                </StackPanel>
+            </Panel>
+        </Border>
+
+        <!-- 6. Stage 2 Footer Note -->
+        <Border Grid.Row="6"
+                Background="#F8FAFC"
+                BorderBrush="#E2E8F0"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,8"
+                Margin="0,12,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0"
+                           Text="Ghi chú: Cụm Metadata vận hành theo Raft quorum; khi Leader thay đổi, client tự động chuyển hướng qua NotLeader. Data Server quá 9 giây (3 chu kỳ heartbeat) không phản hồi sẽ chuyển sang trạng thái DEAD."
+                           FontSize="11"
+                           Foreground="#64748B"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1"
+                           Text="Đang đồng bộ..."
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="#0284C7"
+                           Margin="12,0,0,0"
+                           VerticalAlignment="Center"
+                           IsVisible="{Binding IsLoading}" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

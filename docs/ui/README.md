@@ -74,6 +74,18 @@ Chi tiết cấu trúc, sơ đồ luồng và wireframe cụ thể của từng 
 
 ---
 
+## 3.1. Danh mục các màn hình mở rộng (Stage 2 – S1-09)
+
+Các màn hình bổ sung cho **Stage 2 (Raft HA, Replication x3, Self-Healing, Custom Role & Audit Log)**:
+
+9. [**08. Màn hình Cụm Raft & Trạng thái Metadata Nodes (S1-11)**](08-cluster-raft.md)
+10. [**09. Màn hình Trạng thái Nhân bản Theo Tệp (S2-08)**](09-replication-status.md)
+11. [**10. Màn hình Tiến độ Tự phục hồi Dữ liệu (S3-08)**](10-repair-progress.md)
+12. [**11. Màn hình Quản lý Vai trò & Quyền hạn – Role Editor (S1-10)**](11-role-editor.md)
+13. [**12. Màn hình Nhật ký Kiểm toán – Audit Log Viewer (S2-06)**](12-audit-log-viewer.md)
+
+---
+
 ## 4. Tài liệu tham chiếu
 - Yêu cầu chức năng: [docs/requirements.md](../requirements.md)
 - Kiến trúc tổng thể: [docs/architecture.md](../architecture.md)

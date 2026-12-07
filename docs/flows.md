@@ -34,6 +34,8 @@ sequenceDiagram
 
 Chunk của upload không bao giờ commit sẽ bị garbage collection xoá sau timeout.
 
+Ở Stage 2, nếu một Data Server trong pipeline trả `Unavailable`, client gọi `AbortUpload` để bỏ placement cũ, đợi leader phát hiện node chết rồi gọi lại `CreateUpload` để nhận placement mới. Client ghi lại các chunk và chỉ `CommitUpload` khi toàn bộ pipeline mới xác nhận. Client thử lại tối đa 5 lần, cách nhau 3 giây; hết lượt thử thì trả lỗi cho người dùng.
+
 ## Download
 
 ```mermaid
@@ -50,6 +52,8 @@ sequenceDiagram
   end
   C->>C: Verify SHA-256, ghép file
 ```
+
+Nếu một bản sao không đọc được hoặc sai kích thước/SHA-256, client gửi `ReportBadReplica` tới Metadata leader và thử địa chỉ kế tiếp của cùng chunk. Leader xác thực file, version, chunk và địa chỉ rồi lưu báo cáo vào audit log; lỗi gửi báo cáo không chặn việc đọc bản sao còn tốt.
 
 ## Save conflict
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using System.Windows.Input;
 
 namespace Dfs.Client.Desktop.ViewModels;
@@ -41,5 +42,60 @@ public sealed class RelayCommand : ICommand
     public void Execute(object? parameter) => _execute(parameter);
 
     public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+}
+
+public sealed class AsyncRelayCommand : ICommand
+{
+    private readonly Func<object?, Task> _executeAsync;
+    private readonly Func<object?, bool>? _canExecute;
+    private bool _isExecuting;
+    private Task? _lastExecution;
+
+    public AsyncRelayCommand(Func<Task> executeAsync, Func<bool>? canExecute = null)
+        : this(_ => executeAsync(), canExecute is null ? null : _ => canExecute())
+    {
+    }
+
+    public AsyncRelayCommand(Func<object?, Task> executeAsync, Func<object?, bool>? canExecute = null)
+    {
+        _executeAsync = executeAsync ?? throw new ArgumentNullException(nameof(executeAsync));
+        _canExecute = canExecute;
+    }
+
+    public event EventHandler? CanExecuteChanged;
+
+    public Task LastExecution => _lastExecution ?? Task.CompletedTask;
+
+    public bool CanExecute(object? parameter) => !_isExecuting && (_canExecute?.Invoke(parameter) ?? true);
+
+    public void Execute(object? parameter) => _ = ExecuteAsync(parameter);
+
+    public Task ExecuteAsync(object? parameter = null)
+    {
+        if (_isExecuting || !CanExecute(parameter))
+        {
+            return Task.CompletedTask;
+        }
+
+        _lastExecution = RunAsync(parameter);
+        return _lastExecution;
+    }
+
+    public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+
+    private async Task RunAsync(object? parameter)
+    {
+        _isExecuting = true;
+        RaiseCanExecuteChanged();
+        try
+        {
+            await _executeAsync(parameter);
+        }
+        finally
+        {
+            _isExecuting = false;
+            RaiseCanExecuteChanged();
+        }
+    }
 }
 

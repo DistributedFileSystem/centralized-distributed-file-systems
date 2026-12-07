@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Dfs.Shared\Dfs.Shared.csproj" />
+    <ProjectReference Include="..\Dfs.Consensus\Dfs.Consensus.csproj" />
   </ItemGroup>
 
   <ItemGroup>

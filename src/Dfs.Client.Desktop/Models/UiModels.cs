@@ -69,6 +69,7 @@ public sealed class UiFileItem
     public string Name => Raw.Name;
     public string Path => Raw.Path;
     public bool IsFolder => Raw.Kind == ItemKind.Folder;
+    public string NameFontWeight => IsFolder ? "SemiBold" : "Normal";
 
     public string IconGlyph
     {
@@ -113,6 +114,7 @@ public sealed class UiChunkItem : INotifyPropertyChanged
     private string _status = "Chờ truyền";
 
     public int ChunkIndex { get; set; }
+    public string ChunkId { get; set; } = "";
     public string ChunkSize { get; set; } = "4.0 MB";
     public string DataServer { get; set; } = "";
     public string Sha256 { get; set; } = "";
@@ -164,6 +166,12 @@ public sealed class UiTransferItem : INotifyPropertyChanged
     public string Direction { get; set; } = "Upload";
     public string TargetServers { get; set; } = "127.0.0.1:7001";
     public string SizeText { get; set; } = "0 B";
+    public long SizeBytes { get; set; }
+    public int BaseVersion { get; set; }
+    public int Version { get; set; }
+    public string? LocalFilePath { get; set; }
+    public Func<System.IO.Stream>? OpenLocalContent { get; set; }
+    public Func<System.IO.Stream>? OpenLocalDestination { get; set; }
     public ObservableCollection<UiChunkItem> Chunks { get; } = [];
 
     public System.Threading.CancellationTokenSource? Cts { get; set; }
@@ -342,6 +350,7 @@ public sealed class UiUserItem : INotifyPropertyChanged
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Disabled)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusText)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusColor)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusBadgeBackground)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ToggleActionText)));
             }
         }
@@ -349,6 +358,7 @@ public sealed class UiUserItem : INotifyPropertyChanged
 
     public string StatusText => Disabled ? "Đã khóa" : "Hoạt động";
     public string StatusColor => Disabled ? "#DC3545" : "#28A745";
+    public string StatusBadgeBackground => Disabled ? "#FEE2E2" : "#DCFCE7";
     public string ToggleActionText => Disabled ? "Mở khóa" : "Khóa tài khoản";
 
     public string GroupsText
@@ -443,6 +453,7 @@ public sealed class UiGrantItem
     public string TargetPath { get; }
     public string InheritText { get; }
     public string SourceText { get; }
+    public bool CanRevoke => !SourceText.StartsWith("Kế thừa", StringComparison.OrdinalIgnoreCase);
 
     public UiGrantItem(GrantInfo raw)
     {
@@ -462,5 +473,223 @@ public sealed class UiGrantItem
         TargetPath = path;
         InheritText = inherit ? "Có" : "Không";
         SourceText = source;
+    }
+}
+
+public sealed class UiVersionItem : INotifyPropertyChanged
+{
+    private bool _isSelected;
+
+    public int Version { get; }
+    public long Size { get; }
+    public string CreatedBy { get; }
+    public DateTime CreatedAt { get; }
+    public int ChunkCount { get; }
+    public bool IsCurrent { get; }
+
+    public string VersionLabel => IsCurrent ? $"v{Version} (Mới nhất)" : $"v{Version}";
+    public string BadgeBackground => IsCurrent ? "#DCFCE7" : "#F1F5F9";
+    public string BadgeForeground => IsCurrent ? "#166534" : "#475569";
+    public string FormattedSize => FormatBytes(Size);
+    public string FormattedCreatedAt => CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
+    public string ActionText => IsCurrent ? "Đang xem" : "Tải về";
+    public bool CanDownload => !IsCurrent;
+    public string ChunkCountText => $"{ChunkCount} chunks";
+
+    public ObservableCollection<UiChunkItem> Chunks { get; } = [];
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected != value)
+            {
+                _isSelected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+            }
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public UiVersionItem(VersionInfo raw, bool isCurrent = false)
+    {
+        Version = raw.Version;
+        Size = raw.Size;
+        CreatedBy = raw.CreatedBy;
+        CreatedAt = raw.CreatedAt;
+        ChunkCount = raw.ChunkCount;
+        IsCurrent = isCurrent;
+    }
+
+    public UiVersionItem(int version, long size, string createdBy, DateTime createdAt, int chunkCount, bool isCurrent = false)
+    {
+        Version = version;
+        Size = size;
+        CreatedBy = createdBy;
+        CreatedAt = createdAt;
+        ChunkCount = chunkCount;
+        IsCurrent = isCurrent;
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        return $"{bytes / (1024.0 * 1024.0):F2} MB";
+    }
+}
+
+public sealed class UiDataServerItem
+{
+    public DataServerInfo Raw { get; }
+
+    public string NodeId => Raw.NodeId;
+    public string Address => Raw.Address;
+    public DataServerStatus Status => Raw.Status;
+    public bool IsAlive => Raw.Status == DataServerStatus.Alive;
+    public bool IsDead => !IsAlive;
+
+    public string StatusText => IsAlive ? "ALIVE" : "DEAD";
+    public string StatusBadgeBackground => IsAlive ? "#DCFCE7" : "#FEE2E2";
+    public string StatusBadgeForeground => IsAlive ? "#166534" : "#991B1B";
+
+    public long CapacityBytes => Math.Max(0, Raw.CapacityBytes);
+    public long FreeBytes => CapacityBytes > 0 ? Math.Clamp(Raw.FreeBytes, 0, CapacityBytes) : Math.Max(0, Raw.FreeBytes);
+    public long UsedBytes => CapacityBytes > 0 ? Math.Max(0, CapacityBytes - FreeBytes) : 0;
+    public double UsagePercent => CapacityBytes > 0 ? Math.Clamp(UsedBytes * 100.0 / CapacityBytes, 0.0, 100.0) : 0.0;
+
+    public string UsagePercentText => CapacityBytes > 0 ? $"{UsagePercent:F1}%" : "--";
+    public string UsageBarColor => UsagePercent >= 90.0 ? "#DC2626" : UsagePercent >= 80.0 ? "#D97706" : "#0284C7";
+    public string FormattedCapacity => CapacityBytes > 0 ? FormatStorageBytes(CapacityBytes) : "--";
+    public string FormattedFree => IsAlive ? (CapacityBytes > 0 || FreeBytes > 0 ? FormatStorageBytes(FreeBytes) : "--") : "-- (Mất tín hiệu)";
+    public string FormattedUsed => CapacityBytes > 0 ? FormatStorageBytes(UsedBytes) : "--";
+    public string StorageSummaryText => !IsAlive
+        ? "-- (Mất tín hiệu)"
+        : (CapacityBytes > 0 ? $"{FormatStorageBytes(FreeBytes)} trống / {FormatStorageBytes(CapacityBytes)}" : "--");
+
+    public int ChunkCount => Math.Max(0, Raw.ChunkCount);
+    public string ChunkCountText => ChunkCount.ToString("N0");
+
+    public DateTime LastHeartbeatUtc => Raw.LastHeartbeat.Kind == DateTimeKind.Utc
+        ? Raw.LastHeartbeat
+        : (Raw.LastHeartbeat.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(Raw.LastHeartbeat, DateTimeKind.Utc)
+            : Raw.LastHeartbeat.ToUniversalTime());
+
+    public string LastHeartbeatText { get; }
+
+    public UiDataServerItem(DataServerInfo raw, DateTime? utcNow = null)
+    {
+        Raw = raw ?? throw new ArgumentNullException(nameof(raw));
+        LastHeartbeatText = FormatHeartbeatAge(LastHeartbeatUtc, utcNow ?? DateTime.UtcNow);
+    }
+
+    public static string FormatStorageBytes(long bytes)
+    {
+        if (bytes < 0) bytes = 0;
+        const double kb = 1024.0;
+        const double mb = kb * 1024.0;
+        const double gb = mb * 1024.0;
+        const double tb = gb * 1024.0;
+
+        if (bytes < kb) return $"{bytes} B";
+        if (bytes < mb) return $"{bytes / kb:F1} KB";
+        if (bytes < gb) return $"{bytes / mb:F2} MB";
+        if (bytes < tb) return $"{bytes / gb:F2} GB";
+        return $"{bytes / tb:F2} TB";
+    }
+
+    private static string FormatHeartbeatAge(DateTime lastHeartbeatUtc, DateTime utcNow)
+    {
+        if (lastHeartbeatUtc == DateTime.MinValue)
+            return "Chưa có";
+
+        var elapsed = utcNow - lastHeartbeatUtc;
+        if (elapsed < TimeSpan.Zero || elapsed.TotalSeconds < 1)
+            return "Vừa xong";
+        if (elapsed.TotalSeconds < 60)
+            return $"{(int)elapsed.TotalSeconds}s trước";
+        if (elapsed.TotalMinutes < 60)
+            return $"{(int)elapsed.TotalMinutes}m trước";
+        if (elapsed.TotalHours < 24)
+            return $"{(int)elapsed.TotalHours}h trước";
+        return $"{(int)elapsed.TotalDays}d trước";
+    }
+}
+
+public sealed class UiMetadataNodeItem
+{
+    public MetadataNodeInfo Raw { get; }
+
+    public string NodeId => Raw.NodeId;
+    public string Address => Raw.Address;
+    public MetadataNodeRole Role => Raw.Role;
+    public bool IsLeader => Raw.IsLeader || Raw.Role == MetadataNodeRole.Leader;
+    public bool IsCandidate => !IsLeader && Raw.Role == MetadataNodeRole.Candidate;
+    public long Term => Raw.Term;
+    public MetadataNodeHealth Health => Raw.Health;
+    public bool IsAlive => Raw.Health == MetadataNodeHealth.Alive;
+    public bool IsDown => Raw.Health == MetadataNodeHealth.Down;
+
+    public string RoleText => IsLeader
+        ? "★ LEADER"
+        : IsCandidate
+            ? "CANDIDATE"
+            : "FOLLOWER";
+
+    public string HealthText => Raw.Health switch
+    {
+        MetadataNodeHealth.Alive => "ALIVE",
+        MetadataNodeHealth.Down => "DOWN",
+        _ => "UNKNOWN",
+    };
+
+    public string HealthBadgeBackground => Raw.Health switch
+    {
+        MetadataNodeHealth.Alive => "#DCFCE7",
+        MetadataNodeHealth.Down => "#FEE2E2",
+        _ => "#F1F5F9",
+    };
+
+    public string HealthBadgeForeground => Raw.Health switch
+    {
+        MetadataNodeHealth.Alive => "#166534",
+        MetadataNodeHealth.Down => "#991B1B",
+        _ => "#475569",
+    };
+
+    public string TermText => $"Term {Term}";
+
+    public string RoleBadgeBackground => IsLeader
+        ? "#FEF3C7"
+        : IsCandidate
+            ? "#FFEDD5"
+            : "#F1F5F9";
+
+    public string RoleBadgeForeground => IsLeader
+        ? "#92400E"
+        : IsCandidate
+            ? "#C2410C"
+            : "#475569";
+
+    public string CardBackground => IsLeader
+        ? "#F0F9FF"
+        : IsCandidate
+            ? "#FFF7ED"
+            : "#F8FAFC";
+
+    public string CardBorderBrush => IsLeader
+        ? "#0284C7"
+        : IsCandidate
+            ? "#FDBA74"
+            : "#E2E8F0";
+
+    public string CardBorderThickness => IsLeader ? "2" : "1";
+
+    public UiMetadataNodeItem(MetadataNodeInfo raw)
+    {
+        Raw = raw ?? throw new ArgumentNullException(nameof(raw));
     }
 }

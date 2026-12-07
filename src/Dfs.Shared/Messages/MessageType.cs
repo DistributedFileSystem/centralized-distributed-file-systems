@@ -59,6 +59,10 @@ public enum MessageType : byte
     Open = 0x33,
     /// <summary>Response to <c>Open</c>.</summary>
     OpenResponse = 0xB3,
+    /// <summary>Client reports a failed replica read to Metadata.</summary>
+    ReportBadReplica = 0x34,
+    /// <summary>Response to <c>ReportBadReplica</c>.</summary>
+    ReportBadReplicaResponse = 0xB4,
     /// <summary>Request <c>WriteChunk</c>.</summary>
     WriteChunk = 0x40,
     /// <summary>Response to <c>WriteChunk</c>.</summary>
@@ -143,10 +147,14 @@ public enum MessageType : byte
     ClusterStatus = 0x6E,
     /// <summary>Response to <c>ClusterStatus</c>.</summary>
     ClusterStatusResponse = 0xEE,
-    /// <summary>Stage 2 request <c>ForwardChunk</c> (fields not defined yet).</summary>
+    /// <summary>Stage 2 request <c>ForwardChunk</c>.</summary>
     ForwardChunk = 0x70,
-    /// <summary>Stage 2 request <c>CopyChunk</c> (fields not defined yet).</summary>
+    /// <summary>Stage 2 response to <c>ForwardChunk</c>.</summary>
+    ForwardChunkResponse = 0xF0,
+    /// <summary>Stage 2 request <c>CopyChunk</c>.</summary>
     CopyChunk = 0x71,
+    /// <summary>Stage 2 response to <c>CopyChunk</c>.</summary>
+    CopyChunkResponse = 0xF1,
     /// <summary>Error response that replaces any normal response.</summary>
     Error = 0xFF,
 }

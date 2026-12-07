@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text.Json;
+using Dfs.Consensus;
 using Dfs.MetadataServer.Config;
 using Dfs.MetadataServer.Handlers;
 using Dfs.MetadataServer.Security;
@@ -11,6 +13,10 @@ using Dfs.Shared.Framing;
 using Dfs.Shared.Messages;
 using Dfs.Shared.Metadata;
 using Dfs.Shared.Security;
+using CreateRoleCommand = Dfs.Shared.Commands.CreateRole;
+using CreateRoleRequest = Dfs.Shared.Messages.CreateRole;
+using UpdateRoleCommand = Dfs.Shared.Commands.UpdateRole;
+using UpdateRoleRequest = Dfs.Shared.Messages.UpdateRole;
 
 namespace Dfs.MetadataServer.Hosting;
 
@@ -21,21 +27,28 @@ namespace Dfs.MetadataServer.Hosting;
 public sealed class MetadataServerHost : IAsyncDisposable
 {
     private readonly bool _ownsStore;
+    private readonly SqliteRaftStateAdapter? _raftStateAdapter;
     private readonly NamespaceHandler _namespaceHandler;
+    private readonly TransferHandler _transferHandler;
     private readonly SessionService _sessions;
-    private readonly IAuthorizer? _authorizer;
+    private readonly IAuthorizer _authorizer;
     private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<Task, bool> _activeConnections = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private Task? _acceptLoopTask;
     private Task? _heartbeatMonitorTask;
+    private Task? _raftSeedTask;
+    private int _disposed;
 
     /// <summary>Server configuration.</summary>
     public MetadataServerConfig Config { get; }
 
     /// <summary>The metadata store backing this server instance.</summary>
     public IMetadataStore Store { get; }
+
+    /// <summary>Background garbage collector sending DeleteChunk requests for orphaned chunks.</summary>
+    public ChunkGarbageCollector GarbageCollector { get; }
 
     /// <summary>Actual TCP port bound by the listener.</summary>
     public int BoundPort { get; private set; }
@@ -48,12 +61,12 @@ public sealed class MetadataServerHost : IAsyncDisposable
     /// </summary>
     /// <param name="config">The configuration parameters.</param>
     /// <param name="store">Optional existing store instance; if null, creates a default MetadataStore.</param>
-    /// <param name="authorizer">Optional authorizer used to enforce RBAC permissions on incoming requests.</param>
+    /// <param name="authorizer">Optional override for the default RBAC authorizer.</param>
     /// <param name="timeProvider">Optional time provider used for timestamps and heartbeat monitoring.</param>
     public MetadataServerHost(MetadataServerConfig config, IMetadataStore? store = null, IAuthorizer? authorizer = null, TimeProvider? timeProvider = null)
     {
         Config = config;
-        _authorizer = authorizer;
+        TlsTransport.ValidateServerConfiguration(config.TlsCertificatePath, config.TlsCaCertificatePath);
         _timeProvider = timeProvider ?? TimeProvider.System;
         if (store is not null)
         {
@@ -63,11 +76,34 @@ public sealed class MetadataServerHost : IAsyncDisposable
         else
         {
             Directory.CreateDirectory(config.DataDir);
-            Store = new MetadataStore(config.OpLogPath, config.DatabasePath);
+            var hasRaftPort = config.RaftPort > 0;
+            var hasRaftPeers = config.RaftPeers is { Count: > 0 };
+            if (hasRaftPort != hasRaftPeers)
+            {
+                throw new InvalidOperationException("Both RAFT_PORT (> 0) and RAFT_PEERS (non-empty) must be configured together to enable Raft mode.");
+            }
+
+            if (hasRaftPort && hasRaftPeers)
+            {
+                var raftOptions = BuildRaftOptions(config);
+                _raftStateAdapter = new SqliteRaftStateAdapter(config.DatabasePath);
+                Store = new RaftMetadataStore(raftOptions, _raftStateAdapter);
+            }
+            else
+            {
+                Store = new MetadataStore(config.OpLogPath, config.DatabasePath, config.SnapshotDir, config.SnapshotIntervalOps);
+            }
             _ownsStore = true;
         }
 
-        _namespaceHandler = new NamespaceHandler(Store, authorizer);
+        _authorizer = authorizer ?? new RbacAuthorizer(Store);
+        GarbageCollector = new ChunkGarbageCollector(
+            isLeader: () => Store is not RaftMetadataStore raft || raft.IsLeader,
+            isChunkLive: IsChunkLive,
+            tlsCaCertificatePath: Config.TlsCaCertificatePath);
+        _namespaceHandler = new NamespaceHandler(Store, _authorizer, GarbageCollector);
+        var tokenSigner = new DataTokenSigner(Config.TokenKey, _timeProvider);
+        _transferHandler = new TransferHandler(Store, tokenSigner, _authorizer, _timeProvider, keepVersions: Config.KeepVersions, garbageCollector: GarbageCollector, replicationFactor: Config.ReplicationFactor, allowSameHostReplicas: Config.AllowSameHostReplicas);
         _sessions = new SessionService(Store, _timeProvider);
     }
 
@@ -82,9 +118,17 @@ public sealed class MetadataServerHost : IAsyncDisposable
             throw new InvalidOperationException("MetadataServerHost is already running.");
         }
 
-        await new BuiltInRoleSeeder(Store).SeedAsync(cancellationToken).ConfigureAwait(false);
-        await _sessions.BootstrapAdminAsync(Config.AdminUser, Config.AdminPassword, cancellationToken)
-            .ConfigureAwait(false);
+        RaftMetadataStore? raftStore = Store as RaftMetadataStore;
+        if (raftStore is not null)
+        {
+            await raftStore.StartAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await new BuiltInRoleSeeder(Store).SeedAsync(cancellationToken).ConfigureAwait(false);
+            await _sessions.BootstrapAdminAsync(Config.AdminUser, Config.AdminPassword, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _listener = new TcpListener(IPAddress.Any, Config.ListenPort);
@@ -93,6 +137,11 @@ public sealed class MetadataServerHost : IAsyncDisposable
         BoundPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
         _acceptLoopTask = Task.Run(() => AcceptLoopAsync(_cts.Token), CancellationToken.None);
         _heartbeatMonitorTask = Task.Run(() => HeartbeatMonitorLoopAsync(_cts.Token), CancellationToken.None);
+        GarbageCollector.Start(_cts.Token);
+        if (raftStore is not null)
+        {
+            _raftSeedTask = Task.Run(() => SeedRaftClusterWhenLeaderAsync(raftStore, _cts.Token), CancellationToken.None);
+        }
 
     }
 
@@ -169,6 +218,20 @@ public sealed class MetadataServerHost : IAsyncDisposable
             }
         }
 
+        await GarbageCollector.StopAsync().ConfigureAwait(false);
+
+        if (_raftSeedTask is not null)
+        {
+            try
+            {
+                await _raftSeedTask.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Ignore Raft seed task shutdown errors
+            }
+        }
+
         var activeTasks = _activeConnections.Keys.ToArray();
         if (activeTasks.Length > 0)
         {
@@ -185,6 +248,19 @@ public sealed class MetadataServerHost : IAsyncDisposable
         _listener = null;
         _acceptLoopTask = null;
         _heartbeatMonitorTask = null;
+        _raftSeedTask = null;
+
+        if (_ownsStore && Store is RaftMetadataStore raftStore)
+        {
+            try
+            {
+                await raftStore.StopAsync().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Ignore Raft shutdown errors
+            }
+        }
     }
 
     /// <summary>
@@ -198,7 +274,59 @@ public sealed class MetadataServerHost : IAsyncDisposable
         {
             return concreteStore.MarkDeadServers(cutoff);
         }
+        if (_raftStateAdapter is not null && Store is RaftMetadataStore { IsLeader: true })
+        {
+            return _raftStateAdapter.MarkDeadServers(cutoff);
+        }
         return 0;
+    }
+
+    /// <summary>
+    /// Expires in-flight uploads older than <see cref="MetadataServerConfig.UploadTimeoutMinutes"/>
+    /// and queues their chunks for garbage collection.
+    /// </summary>
+    /// <returns>The number of expired uploads aborted.</returns>
+    public async Task<int> CollectExpiredUploadsAsync(CancellationToken cancellationToken = default)
+    {
+        if (Config.UploadTimeoutMinutes <= 0)
+        {
+            return 0;
+        }
+
+        if (Store is RaftMetadataStore { IsLeader: false })
+        {
+            return 0;
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var cutoff = now - TimeSpan.FromMinutes(Config.UploadTimeoutMinutes);
+
+        IReadOnlyList<UploadRecord> expired;
+        if (Store is MetadataStore concreteStore)
+        {
+            expired = concreteStore.ListExpiredUploads(cutoff);
+        }
+        else if (_raftStateAdapter is not null && Store is RaftMetadataStore { IsLeader: true })
+        {
+            expired = _raftStateAdapter.ListExpiredUploads(cutoff);
+        }
+        else
+        {
+            return 0;
+        }
+
+        var aborted = 0;
+        foreach (var upload in expired)
+        {
+            var res = await Store.SubmitAsync(new Dfs.Shared.Commands.AbortUpload(upload.UploadId, now), cancellationToken).ConfigureAwait(false);
+            if (res.Success)
+            {
+                GarbageCollector.EnqueuePlannedChunks(upload.Chunks);
+                aborted++;
+            }
+        }
+
+        return aborted;
     }
 
     private async Task HeartbeatMonitorLoopAsync(CancellationToken cancellationToken)
@@ -209,6 +337,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
             {
                 await Task.Delay(TimeSpan.FromSeconds(1), _timeProvider, cancellationToken).ConfigureAwait(false);
                 CheckDeadServers();
+                await CollectExpiredUploadsAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -219,6 +348,32 @@ public sealed class MetadataServerHost : IAsyncDisposable
                 // Keep monitor loop alive
             }
         }
+    }
+
+    private bool IsChunkLive(string chunkId)
+    {
+        if (Store is MetadataStore concreteStore)
+        {
+            return concreteStore.IsChunkLive(chunkId);
+        }
+        if (_raftStateAdapter is not null)
+        {
+            return _raftStateAdapter.IsChunkLive(chunkId);
+        }
+        return false;
+    }
+
+    private IReadOnlyList<string> GetUnknownChunkIds(IEnumerable<string> chunkIds)
+    {
+        if (Store is MetadataStore concreteStore)
+        {
+            return concreteStore.GetUnknownChunkIds(chunkIds);
+        }
+        if (_raftStateAdapter is not null)
+        {
+            return _raftStateAdapter.GetUnknownChunkIds(chunkIds);
+        }
+        return Array.Empty<string>();
     }
 
     private async Task AcceptLoopAsync(CancellationToken cancellationToken)
@@ -255,7 +410,10 @@ public sealed class MetadataServerHost : IAsyncDisposable
     private async Task HandleConnectionAsync(TcpClient client, CancellationToken cancellationToken)
     {
         using (client)
-        await using (var stream = client.GetStream())
+        try
+        {
+        await using (var stream = await TlsTransport.OpenServerAsync(client.GetStream(),
+            Config.TlsCertificatePath, Config.TlsCertificatePassword, cancellationToken).ConfigureAwait(false))
         {
             try
             {
@@ -308,6 +466,11 @@ public sealed class MetadataServerHost : IAsyncDisposable
             {
                 // Client dropped connection
             }
+        }
+        }
+        catch (Exception ex) when (ex is AuthenticationException or IOException)
+        {
+            // Reject connections that do not complete TLS authentication.
         }
     }
 
@@ -378,6 +541,31 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     await FrameCodec.WriteMessageAsync(stream, MessageType.HeartbeatResponse, response, cancellationToken).ConfigureAwait(false);
                     return;
                 }
+                case MessageType.ChunkReport:
+                {
+                    var request = FrameSerialization.DeserializeJson<ChunkReport>(frame.Payload);
+                    if (string.IsNullOrWhiteSpace(request.RequestId))
+                        throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+                    if (string.IsNullOrWhiteSpace(request.NodeId))
+                        throw new DfsException(ErrorCode.BadRequest, "NodeId must not be empty.");
+                    if (request.Chunks is null)
+                        throw new DfsException(ErrorCode.BadRequest, "Chunks must not be null.");
+
+                    foreach (var reported in request.Chunks)
+                    {
+                        if (reported is null || string.IsNullOrWhiteSpace(reported.ChunkId))
+                            throw new DfsException(ErrorCode.BadRequest, "Reported chunk entries must have a non-empty ChunkId.");
+                    }
+
+                    var servers = await Store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
+                    if (!servers.Any(s => string.Equals(s.NodeId, request.NodeId, StringComparison.Ordinal)))
+                        throw new DfsException(ErrorCode.NotFound, $"Data server '{request.NodeId}' is not registered.");
+
+                    var unknownChunkIds = GetUnknownChunkIds(request.Chunks.Select(c => c.ChunkId));
+                    var response = new ChunkReportResponse(request.RequestId, new ValueList<string>(unknownChunkIds));
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ChunkReportResponse, response, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
                 case MessageType.ClusterStatus:
                 {
                     var request = FrameSerialization.DeserializeJson<ClusterStatus>(frame.Payload);
@@ -385,16 +573,73 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
 
                     var user = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
-                    if (_authorizer is not null)
-                    {
-                        var auth = await _authorizer.AuthorizeAsync(user.Id, Permission.ClusterView, null, cancellationToken).ConfigureAwait(false);
-                        if (!auth.Allowed)
-                            throw new DfsException(ErrorCode.Forbidden, "Forbidden: requires cluster.view permission.");
-                    }
+                    var auth = await _authorizer.AuthorizeAsync(user.Id, Permission.ClusterView, null, cancellationToken).ConfigureAwait(false);
+                    if (!auth.Allowed)
+                        throw new DfsException(ErrorCode.Forbidden, "Forbidden: requires cluster.view permission.");
 
                     var servers = await Store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
-                    var response = new ClusterStatusResponse(request.RequestId, new ValueList<DataServerInfo>(servers));
+                    var metadataNodes = Store is RaftMetadataStore raftStore
+                        ? new ValueList<MetadataNodeInfo>(raftStore.GetMetadataNodes())
+                        : null;
+                    var response = new ClusterStatusResponse(request.RequestId, new ValueList<DataServerInfo>(servers), metadataNodes);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.ClusterStatusResponse, response, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListAudit:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListAudit>(frame.Payload);
+                    if (string.IsNullOrWhiteSpace(request.RequestId) || request.Limit < 1 || request.Limit > 1000 ||
+                        (request.From is not null && request.To is not null && request.From > request.To))
+                        throw new DfsException(ErrorCode.BadRequest, "Invalid audit query.");
+                    var user = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var decision = await _authorizer.AuthorizeAsync(user.Id, Permission.AuditView, null, cancellationToken).ConfigureAwait(false);
+                    if (!decision.Allowed)
+                        throw new DfsException(ErrorCode.Forbidden, decision.Reason);
+                    var entries = await Store.ListAuditAsync(request.From, request.To, request.UserId, request.Limit, cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListAuditResponse,
+                        new ListAuditResponse(request.RequestId, new ValueList<AuditEntry>(entries)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.CreateRole:
+                {
+                    var request = FrameSerialization.DeserializeJson<CreateRoleRequest>(frame.Payload);
+                    if (string.IsNullOrWhiteSpace(request.RequestId))
+                        throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var roleId = "r-" + Guid.NewGuid().ToString("N");
+                    await SubmitRoleCommandAsync(new CreateRoleCommand(roleId, request.Name, request.Scope,
+                        request.Permissions, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    var role = new RoleInfo(roleId, request.Name, request.Scope, false,
+                        new ValueList<string>(request.Permissions));
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, roleId).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.CreateRoleResponse,
+                        new CreateRoleResponse(request.RequestId, role), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListRoles:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListRoles>(frame.Payload);
+                    if (string.IsNullOrWhiteSpace(request.RequestId))
+                        throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var roles = await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListRolesResponse,
+                        new ListRolesResponse(request.RequestId, new ValueList<RoleInfo>(roles)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.UpdateRole:
+                {
+                    var request = FrameSerialization.DeserializeJson<UpdateRoleRequest>(frame.Payload);
+                    if (string.IsNullOrWhiteSpace(request.RequestId))
+                        throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    await SubmitRoleCommandAsync(new UpdateRoleCommand(request.RoleId, request.Permissions,
+                        _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    var role = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false))
+                        .Single(r => r.Id == request.RoleId);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.UpdateRoleResponse,
+                        new UpdateRoleResponse(request.RequestId, role), cancellationToken).ConfigureAwait(false);
                     return;
                 }
                 default:
@@ -402,6 +647,15 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     if (NamespaceHandler.CanHandle(frame.Type))
                     {
                         var response = await _namespaceHandler.HandleAsync(frame, cancellationToken).ConfigureAwait(false);
+                        if (IsAuditedMutation(frame.Type)) await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
+                        await FrameCodec.WriteRawFrameAsync(stream, response.Type, response.Payload, cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+
+                    if (TransferHandler.CanHandle(frame.Type))
+                    {
+                        var response = await _transferHandler.HandleAsync(frame, cancellationToken).ConfigureAwait(false);
+                        if (IsAuditedMutation(frame.Type)) await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
                         await FrameCodec.WriteRawFrameAsync(stream, response.Type, response.Payload, cancellationToken).ConfigureAwait(false);
                         return;
                     }
@@ -412,12 +666,61 @@ public sealed class MetadataServerHost : IAsyncDisposable
         }
         catch (DfsException ex)
         {
+            if (ex.Code == ErrorCode.Forbidden)
+                await RecordRequestAuditAsync(frame, false, cancellationToken).ConfigureAwait(false);
             await WriteErrorAsync(stream, ExtractRequestId(frame.Payload), ex.Code, ex.Message, ex.Details, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             await WriteErrorAsync(stream, ExtractRequestId(frame.Payload), ErrorCode.Internal, "Internal server error.", null, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private static bool IsAuditedMutation(MessageType type) => type is
+        MessageType.CreateFolder or MessageType.Rename or MessageType.Move or MessageType.DeleteItem or
+        MessageType.CreateUpload or MessageType.CommitUpload or MessageType.AbortUpload;
+
+    private async Task RequireRoleManagerAsync(string session, CancellationToken cancellationToken)
+    {
+        var user = await _sessions.RequireActiveUserAsync(session, cancellationToken).ConfigureAwait(false);
+        var decision = await _authorizer.AuthorizeAsync(user.Id, Permission.RoleManage, null, cancellationToken).ConfigureAwait(false);
+        if (!decision.Allowed)
+            throw new DfsException(ErrorCode.Forbidden, decision.Reason);
+    }
+
+    private async Task SubmitRoleCommandAsync(IMetadataCommand command, CancellationToken cancellationToken)
+    {
+        var result = await Store.SubmitAsync(command, cancellationToken).ConfigureAwait(false);
+        if (!result.Success)
+            throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Role change failed.", result.Details);
+    }
+
+    private async Task RecordRequestAuditAsync(RawFrame frame, bool allowed, CancellationToken cancellationToken, string? targetOverride = null)
+    {
+        using var document = JsonDocument.Parse(frame.Payload);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("session", out var session) || session.ValueKind != JsonValueKind.String)
+            return;
+        var token = session.GetString();
+        if (string.IsNullOrWhiteSpace(token)) return;
+        var record = await Store.FindSessionAsync(token, cancellationToken).ConfigureAwait(false);
+        if (record is null) return;
+        var target = targetOverride ?? "/";
+        if (targetOverride is null)
+        {
+            foreach (var property in new[] { "path", "uploadId", "grantId", "userId", "groupId", "roleId", "name" })
+            {
+                if (root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String)
+                {
+                    target = value.GetString() ?? "/";
+                    break;
+                }
+            }
+        }
+        var result = await Store.SubmitAsync(new RecordAudit(record.UserId, frame.Type.ToString(), target,
+            allowed, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+        if (!result.Success)
+            throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Failed to record audit.", result.Details);
     }
 
     private static Task WriteErrorAsync(
@@ -460,12 +763,160 @@ public sealed class MetadataServerHost : IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await StopAsync().ConfigureAwait(false);
+        await GarbageCollector.DisposeAsync().ConfigureAwait(false);
         _cts?.Dispose();
-        if (_ownsStore && Store is IDisposable disposableStore)
+        if (_ownsStore && Store is MetadataStore ms)
+        {
+            try
+            {
+                if (ms.AppliedSeq > 0)
+                {
+                    ms.TakeSnapshot();
+                }
+            }
+            catch
+            {
+                // Best-effort snapshot on graceful shutdown
+            }
+        }
+        if (_ownsStore && Store is IAsyncDisposable asyncDisposableStore)
+        {
+            await asyncDisposableStore.DisposeAsync().ConfigureAwait(false);
+        }
+        else if (_ownsStore && Store is IDisposable disposableStore)
         {
             disposableStore.Dispose();
         }
     }
-}
 
+    private static RaftClusterOptions BuildRaftOptions(MetadataServerConfig config)
+    {
+        var peers = new List<RaftPeerConfig>();
+        foreach (var raw in config.RaftPeers!)
+        {
+            peers.Add(ParseRaftPeer(raw));
+        }
+
+        var selfPeer = peers.FirstOrDefault(p => string.Equals(p.NodeId, config.NodeId, StringComparison.Ordinal));
+        var publicRaftEndPoint = selfPeer?.RaftEndPoint ?? ParseEndPoint($"{config.AdvertiseHost}:{config.RaftPort}");
+        var clientAddress = selfPeer?.ClientAddress ?? $"{config.AdvertiseHost}:{config.ListenPort}";
+
+        return new RaftClusterOptions(
+            NodeId: config.NodeId,
+            ListenEndPoint: new IPEndPoint(IPAddress.Any, config.RaftPort),
+            PublicRaftEndPoint: publicRaftEndPoint,
+            ClientAddress: clientAddress,
+            Peers: peers,
+            WalDirectory: config.RaftWalDir,
+            SnapshotDirectory: config.SnapshotDir,
+            SnapshotIntervalOps: config.SnapshotIntervalOps);
+    }
+
+    private static RaftPeerConfig ParseRaftPeer(string entry)
+    {
+        var eqIdx = entry.IndexOf('=');
+        var pipeIdx = entry.IndexOf('|', eqIdx + 1);
+        if (eqIdx <= 0 || pipeIdx <= eqIdx + 1 || pipeIdx >= entry.Length - 1)
+        {
+            throw new FormatException($"Invalid RAFT_PEERS entry '{entry}'. Expected 'nodeId=raftHost:raftPort|clientHost:clientPort'.");
+        }
+
+        var nodeId = entry[..eqIdx].Trim();
+        var raftAddr = entry[(eqIdx + 1)..pipeIdx].Trim();
+        var clientAddr = entry[(pipeIdx + 1)..].Trim();
+        if (string.IsNullOrWhiteSpace(nodeId) || string.IsNullOrWhiteSpace(raftAddr) || string.IsNullOrWhiteSpace(clientAddr))
+        {
+            throw new FormatException($"Invalid RAFT_PEERS entry '{entry}'. NodeId, Raft endpoint, and client address must be non-empty.");
+        }
+
+        _ = ParseEndPoint(clientAddr);
+        return new RaftPeerConfig(nodeId, ParseEndPoint(raftAddr), clientAddr);
+    }
+
+    private static EndPoint ParseEndPoint(string hostPort)
+    {
+        var lastColon = hostPort.LastIndexOf(':');
+        if (lastColon <= 0 || lastColon >= hostPort.Length - 1 ||
+            !int.TryParse(hostPort[(lastColon + 1)..], out var port) ||
+            port is <= 0 or > 65535)
+        {
+            throw new FormatException($"Invalid endpoint '{hostPort}'. Expected 'host:port' with port in 1..65535.");
+        }
+
+        var host = hostPort[..lastColon].Trim().Trim('[', ']');
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            throw new FormatException($"Invalid endpoint '{hostPort}'. Host must not be empty.");
+        }
+
+        return IPAddress.TryParse(host, out var ip)
+            ? new IPEndPoint(ip, port)
+            : new DnsEndPoint(host, port);
+    }
+
+    private async Task SeedRaftClusterWhenLeaderAsync(RaftMetadataStore raftStore, CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (!raftStore.IsLeader)
+                {
+                    await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                await new BuiltInRoleSeeder(Store).SeedAsync(cancellationToken).ConfigureAwait(false);
+                await _sessions.BootstrapAdminAsync(Config.AdminUser, Config.AdminPassword, cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            }
+            catch (DfsException ex) when (ex.Code == ErrorCode.NotLeader)
+            {
+                try
+                {
+                    await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+            catch (InvalidOperationException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                if (raftStore.IsLeader)
+                {
+                    Console.Error.WriteLine($"[MetadataServerHost] Permanent error during Raft startup seeding: {ex.Message}");
+                    return;
+                }
+
+                try
+                {
+                    await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                // Transient leadership cancellation while seeding; delay and retry if still running.
+                try
+                {
+                    await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+        }
+    }
+}

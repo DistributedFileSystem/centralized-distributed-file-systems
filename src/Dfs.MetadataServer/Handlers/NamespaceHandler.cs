@@ -1,3 +1,4 @@
+using Dfs.MetadataServer.Hosting;
 using Dfs.MetadataServer.Store;
 using Dfs.Shared.Commands;
 using Dfs.Shared.Framing;
@@ -27,21 +28,25 @@ public sealed class NamespaceHandler
         DateTime.UnixEpoch);
 
     private readonly IMetadataStore _store;
-    private readonly IAuthorizer? _authorizer;
+    private readonly IAuthorizer _authorizer;
+    private readonly ChunkGarbageCollector? _garbageCollector;
 
     /// <summary>Initializes a new instance of <see cref="NamespaceHandler"/>.</summary>
     /// <param name="store">The metadata store backing all queries and deterministic commands.</param>
-    /// <param name="authorizer">Optional authorizer used to enforce RBAC permissions when configured.</param>
-    public NamespaceHandler(IMetadataStore store, IAuthorizer? authorizer = null)
+    /// <param name="authorizer">Authorizer required for every namespace operation.</param>
+    /// <param name="garbageCollector">Optional garbage collector for deleted chunk reclamation.</param>
+    public NamespaceHandler(IMetadataStore store, IAuthorizer authorizer, ChunkGarbageCollector? garbageCollector = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
-        _authorizer = authorizer;
+        _authorizer = authorizer ?? throw new ArgumentNullException(nameof(authorizer));
+        _garbageCollector = garbageCollector;
     }
 
     /// <summary>Returns true when <paramref name="type"/> is a supported namespace message type.</summary>
     public static bool CanHandle(MessageType type) => type is
         MessageType.ListDir or
         MessageType.Stat or
+        MessageType.ListVersions or
         MessageType.CreateFolder or
         MessageType.Rename or
         MessageType.Move or
@@ -63,6 +68,12 @@ public sealed class NamespaceHandler
                 var req = FrameSerialization.DeserializeJson<Stat>(frame.Payload);
                 var res = await StatAsync(req, cancellationToken).ConfigureAwait(false);
                 return new RawFrame(MessageType.StatResponse, FrameSerialization.SerializeJson(res));
+            }
+            case MessageType.ListVersions:
+            {
+                var req = FrameSerialization.DeserializeJson<ListVersions>(frame.Payload);
+                var res = await ListVersionsAsync(req, cancellationToken).ConfigureAwait(false);
+                return new RawFrame(MessageType.ListVersionsResponse, FrameSerialization.SerializeJson(res));
             }
             case MessageType.CreateFolder:
             {
@@ -105,7 +116,7 @@ public sealed class NamespaceHandler
         string folderId;
         if (segments.Length == 0)
         {
-            await AuthorizeAsync(userId, Permission.ItemList, null, cancellationToken).ConfigureAwait(false);
+            await AuthorizeAsync(userId, Permission.ItemList, SqliteMetadataState.RootId, cancellationToken).ConfigureAwait(false);
             folderId = SqliteMetadataState.RootId;
         }
         else
@@ -120,7 +131,21 @@ public sealed class NamespaceHandler
         }
 
         var children = await _store.ListChildrenAsync(folderId, cancellationToken).ConfigureAwait(false);
-        return new ListDirResponse(request.RequestId, new ValueList<ItemInfo>(children));
+        var visible = new List<ItemInfo>();
+        foreach (var child in children)
+        {
+            var decision = await _authorizer.AuthorizeAsync(userId, Permission.ItemList, child.Id, cancellationToken)
+                .ConfigureAwait(false);
+            if (decision.Allowed) visible.Add(child);
+            else
+            {
+                var audit = await _store.SubmitAsync(new RecordAudit(userId, nameof(MessageType.ListDir), child.Path,
+                    false, DateTime.UtcNow), cancellationToken).ConfigureAwait(false);
+                if (!audit.Success)
+                    throw new DfsException(audit.Error ?? ErrorCode.Internal, audit.Message ?? "Failed to record audit.", audit.Details);
+            }
+        }
+        return new ListDirResponse(request.RequestId, new ValueList<ItemInfo>(visible));
     }
 
     /// <summary>Returns metadata for an item path (or the synthetic root item for <c>"/"</c>).</summary>
@@ -134,13 +159,34 @@ public sealed class NamespaceHandler
 
         if (segments.Length == 0)
         {
-            await AuthorizeAsync(userId, Permission.ItemList, null, cancellationToken).ConfigureAwait(false);
+            await AuthorizeAsync(userId, Permission.ItemList, SqliteMetadataState.RootId, cancellationToken).ConfigureAwait(false);
             return new StatResponse(request.RequestId, RootItem);
         }
 
         var item = await FindRequiredItemAsync(request.Path, cancellationToken).ConfigureAwait(false);
         await AuthorizeAsync(userId, Permission.ItemList, item.Id, cancellationToken).ConfigureAwait(false);
         return new StatResponse(request.RequestId, item);
+    }
+
+    /// <summary>Lists retained versions of a file ordered newest first.</summary>
+    public async Task<ListVersionsResponse> ListVersionsAsync(ListVersions request, CancellationToken cancellationToken = default)
+    {
+        var userId = await ResolveUserAsync(request.RequestId, request.Session, cancellationToken).ConfigureAwait(false);
+        if (!NamespacePath.TryParseAbsolute(request.Path, out var segments) || segments.Length == 0)
+        {
+            throw new DfsException(ErrorCode.BadRequest, $"Invalid file path '{request.Path}'.");
+        }
+
+        var normalizedPath = "/" + string.Join('/', segments);
+        var item = await FindRequiredItemAsync(normalizedPath, cancellationToken).ConfigureAwait(false);
+        await AuthorizeAsync(userId, Permission.FileRead, item.Id, cancellationToken).ConfigureAwait(false);
+        if (item.Kind != ItemKind.File)
+        {
+            throw new DfsException(ErrorCode.BadRequest, $"Path '{normalizedPath}' is not a file.");
+        }
+
+        var versions = await _store.ListVersionsAsync(item.Id, cancellationToken).ConfigureAwait(false);
+        return new ListVersionsResponse(request.RequestId, new ValueList<VersionInfo>(versions));
     }
 
     /// <summary>Creates a new folder via deterministic command submission to <see cref="IMetadataStore"/>.</summary>
@@ -152,8 +198,10 @@ public sealed class NamespaceHandler
             throw new DfsException(ErrorCode.BadRequest, $"Invalid folder path '{request.Path}'.");
         }
 
-        var (parentId, parentAuthId) = await ResolveFolderAsync(parentPath, cancellationToken).ConfigureAwait(false);
-        await AuthorizeAsync(userId, Permission.ItemCreate, parentAuthId, cancellationToken).ConfigureAwait(false);
+        var parent = parentPath == "/" ? null : await FindRequiredItemAsync(parentPath, cancellationToken).ConfigureAwait(false);
+        await AuthorizeAsync(userId, Permission.ItemCreate, parent?.Id ?? SqliteMetadataState.RootId, cancellationToken).ConfigureAwait(false);
+        EnsureFolder(parent, parentPath);
+        var parentId = parent?.Id ?? SqliteMetadataState.RootId;
 
         var itemId = "i-" + Guid.NewGuid().ToString("N");
         var cmd = new CommandCreateFolder(itemId, parentId, name, userId, DateTime.UtcNow);
@@ -202,10 +250,12 @@ public sealed class NamespaceHandler
         }
 
         var item = await FindRequiredItemAsync(request.Path, cancellationToken).ConfigureAwait(false);
-        var (newParentId, destAuthId) = await ResolveFolderAsync(request.NewParentPath, cancellationToken).ConfigureAwait(false);
-
         await AuthorizeAsync(userId, Permission.ItemRename, item.Id, cancellationToken).ConfigureAwait(false);
-        await AuthorizeAsync(userId, Permission.ItemCreate, destAuthId, cancellationToken).ConfigureAwait(false);
+        var destination = request.NewParentPath == "/" ? null :
+            await FindRequiredItemAsync(request.NewParentPath, cancellationToken).ConfigureAwait(false);
+        await AuthorizeAsync(userId, Permission.ItemCreate, destination?.Id ?? SqliteMetadataState.RootId, cancellationToken).ConfigureAwait(false);
+        EnsureFolder(destination, request.NewParentPath);
+        var newParentId = destination?.Id ?? SqliteMetadataState.RootId;
 
         var cmd = new MoveItem(item.Id, newParentId, DateTime.UtcNow);
         await SubmitOrThrowAsync(cmd, "Failed to move item.", cancellationToken).ConfigureAwait(false);
@@ -226,10 +276,53 @@ public sealed class NamespaceHandler
         var item = await FindRequiredItemAsync(request.Path, cancellationToken).ConfigureAwait(false);
         await AuthorizeAsync(userId, Permission.ItemDelete, item.Id, cancellationToken).ConfigureAwait(false);
 
+        var chunksToCollect = _garbageCollector is not null
+            ? await CollectSubtreeChunksAsync(item, cancellationToken).ConfigureAwait(false)
+            : null;
+
         var cmd = new CommandDeleteItem(item.Id, DateTime.UtcNow);
         await SubmitOrThrowAsync(cmd, "Failed to delete item.", cancellationToken).ConfigureAwait(false);
 
+        if (chunksToCollect is { Count: > 0 })
+        {
+            _garbageCollector!.EnqueueChunks(chunksToCollect);
+        }
+
         return new DeleteItemResponse(request.RequestId);
+    }
+
+    private async Task<List<ChunkRecord>> CollectSubtreeChunksAsync(ItemInfo root, CancellationToken cancellationToken)
+    {
+        var collected = new List<ChunkRecord>();
+        var stack = new Stack<ItemInfo>();
+        stack.Push(root);
+
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (current.Kind == ItemKind.File)
+            {
+                var versions = await _store.ListVersionsAsync(current.Id, cancellationToken).ConfigureAwait(false);
+                foreach (var version in versions)
+                {
+                    var chunks = await _store.GetVersionChunksAsync(current.Id, version.Version, cancellationToken).ConfigureAwait(false);
+                    if (chunks.Count > 0)
+                    {
+                        collected.AddRange(chunks);
+                    }
+                }
+            }
+            else if (current.Kind == ItemKind.Folder)
+            {
+                var children = await _store.ListChildrenAsync(current.Id, cancellationToken).ConfigureAwait(false);
+                foreach (var child in children)
+                {
+                    stack.Push(child);
+                }
+            }
+        }
+
+        return collected;
     }
 
     private async Task<string> ResolveUserAsync(string? requestId, string? session, CancellationToken cancellationToken)
@@ -263,31 +356,16 @@ public sealed class NamespaceHandler
         await _store.FindItemByPathAsync(path, cancellationToken).ConfigureAwait(false)
         ?? throw new DfsException(ErrorCode.NotFound, $"Path '{path}' not found.");
 
-    private async Task<(string FolderId, string? AuthItemId)> ResolveFolderAsync(string path, CancellationToken cancellationToken)
+    private static void EnsureFolder(ItemInfo? folder, string path)
     {
-        if (path == "/")
-        {
-            return (SqliteMetadataState.RootId, null);
-        }
-
-        var folder = await _store.FindItemByPathAsync(path, cancellationToken).ConfigureAwait(false)
-            ?? throw new DfsException(ErrorCode.NotFound, $"Folder '{path}' not found.");
-
-        if (folder.Kind != ItemKind.Folder)
+        if (folder is not null && folder.Kind != ItemKind.Folder)
         {
             throw new DfsException(ErrorCode.BadRequest, $"Path '{path}' is not a folder.");
         }
-
-        return (folder.Id, folder.Id);
     }
 
     private async Task AuthorizeAsync(string userId, string permission, string? itemId, CancellationToken cancellationToken)
     {
-        if (_authorizer is null)
-        {
-            return;
-        }
-
         var result = await _authorizer.AuthorizeAsync(userId, permission, itemId, cancellationToken).ConfigureAwait(false);
         if (!result.Allowed)
         {
@@ -300,7 +378,7 @@ public sealed class NamespaceHandler
         var result = await _store.SubmitAsync(command, cancellationToken).ConfigureAwait(false);
         if (!result.Success)
         {
-            throw new DfsException(result.Error ?? ErrorCode.BadRequest, result.Message ?? defaultMessage);
+            throw new DfsException(result.Error ?? ErrorCode.BadRequest, result.Message ?? defaultMessage, result.Details);
         }
     }
 
@@ -308,4 +386,3 @@ public sealed class NamespaceHandler
         await _store.FindItemByIdAsync(itemId, cancellationToken).ConfigureAwait(false)
         ?? throw new DfsException(ErrorCode.Internal, $"Item '{itemId}' was not found after commit.");
 }
-

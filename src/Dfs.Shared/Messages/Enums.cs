@@ -55,6 +55,30 @@ public enum DataServerStatus
     Dead,
 }
 
+/// <summary>Raft role of a Metadata Server node (stage 2).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum MetadataNodeRole
+{
+    /// <summary>Node is the current Raft leader.</summary>
+    Leader,
+    /// <summary>Node is a Raft follower.</summary>
+    Follower,
+    /// <summary>Node is a Raft candidate in an election.</summary>
+    Candidate,
+}
+
+/// <summary>Reachability / health status of a Metadata Server node (stage 2).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum MetadataNodeHealth
+{
+    /// <summary>Node is reachable / online.</summary>
+    Alive,
+    /// <summary>Node is unreachable / offline.</summary>
+    Down,
+    /// <summary>Node health cannot be determined.</summary>
+    Unknown,
+}
+
 /// <summary>Error code carried by <see cref="ErrorResponse"/> and <see cref="DfsException"/>.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ErrorCode

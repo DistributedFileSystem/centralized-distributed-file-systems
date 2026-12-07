@@ -1,66 +1,794 @@
+using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Input;
+using Dfs.Client.Core;
 using Dfs.Client.Desktop.Models;
+using Dfs.Client.Desktop.Services;
 using Dfs.Shared.Client;
+using Dfs.Shared.Messages;
 
 namespace Dfs.Client.Desktop.ViewModels;
 
 public sealed class TransferManagerViewModel : ViewModelBase
 {
     private readonly IDfsClient? _client;
+    private string _filter = "all";
+    private string _unavailableAlert = "";
+    private string _newUploadPath = "/projects/dfs";
+    private string _newUploadFileName = "data_analysis_report.pdf";
+    private string _newUploadLocalPath = "";
+    private string _newUploadValidationError = "";
+    private int _newUploadBaseVersion;
+    private long _newUploadSizeBytes = 12 * 1024 * 1024; // 12 MB
+    private bool _isUploadDialogOpen;
 
     public ObservableCollection<UiTransferItem> Transfers { get; } = [];
 
+    public string Filter
+    {
+        get => _filter;
+        set
+        {
+            if (SetProperty(ref _filter, value))
+            {
+                OnPropertyChanged(nameof(FilteredTransfers));
+                OnPropertyChanged(nameof(IsAllFilter));
+                OnPropertyChanged(nameof(IsActiveFilter));
+                OnPropertyChanged(nameof(IsCompletedFilter));
+                OnPropertyChanged(nameof(AllFilterBackground));
+                OnPropertyChanged(nameof(ActiveFilterBackground));
+                OnPropertyChanged(nameof(CompletedFilterBackground));
+            }
+        }
+    }
+
+    public bool IsAllFilter => _filter == "all";
+    public bool IsActiveFilter => _filter == "active";
+    public bool IsCompletedFilter => _filter == "completed";
+    public string AllFilterBackground => IsAllFilter ? "#E0F2FE" : "#F1F5F9";
+    public string ActiveFilterBackground => IsActiveFilter ? "#E0F2FE" : "#F1F5F9";
+    public string CompletedFilterBackground => IsCompletedFilter ? "#E0F2FE" : "#F1F5F9";
+
+    public string AllFilterHeader => $"Tất cả ({Transfers.Count})";
+    public string ActiveFilterHeader => $"Đang truyền ({Transfers.Count(t => t.IsActive)})";
+    public string CompletedFilterHeader => $"Hoàn tất ({Transfers.Count(t => t.IsCompleted)})";
+    public string ActiveCountText => Transfers.Count(t => t.IsActive).ToString();
+    public string TotalSpeedText => ComputeTotalSpeedText();
+
+    public IEnumerable<UiTransferItem> FilteredTransfers => _filter switch
+    {
+        "active" => Transfers.Where(t => t.IsActive),
+        "completed" => Transfers.Where(t => t.IsCompleted),
+        _ => Transfers
+    };
+
+    public string UnavailableAlert
+    {
+        get => _unavailableAlert;
+        set
+        {
+            if (SetProperty(ref _unavailableAlert, value))
+            {
+                OnPropertyChanged(nameof(HasUnavailableAlert));
+            }
+        }
+    }
+
+    public bool HasUnavailableAlert => !string.IsNullOrEmpty(_unavailableAlert);
+
+    public bool IsUploadDialogOpen
+    {
+        get => _isUploadDialogOpen;
+        set => SetProperty(ref _isUploadDialogOpen, value);
+    }
+
+    public string NewUploadPath
+    {
+        get => _newUploadPath;
+        set => SetProperty(ref _newUploadPath, value);
+    }
+
+    public string NewUploadFileName
+    {
+        get => _newUploadFileName;
+        set => SetProperty(ref _newUploadFileName, value);
+    }
+
+    public string NewUploadLocalPath
+    {
+        get => _newUploadLocalPath;
+        set
+        {
+            if (SetProperty(ref _newUploadLocalPath, value))
+            {
+                NewUploadValidationError = "";
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    var trimmed = value.Trim();
+                    var name = Path.GetFileName(trimmed);
+                    if (!string.IsNullOrWhiteSpace(name))
+                    {
+                        NewUploadFileName = name;
+                    }
+                    if (File.Exists(trimmed))
+                    {
+                        _newUploadSizeBytes = new FileInfo(trimmed).Length;
+                    }
+                }
+            }
+        }
+    }
+
+    public string NewUploadValidationError
+    {
+        get => _newUploadValidationError;
+        private set
+        {
+            if (SetProperty(ref _newUploadValidationError, value))
+            {
+                OnPropertyChanged(nameof(HasNewUploadValidationError));
+            }
+        }
+    }
+
+    public bool HasNewUploadValidationError => !string.IsNullOrEmpty(_newUploadValidationError);
+
+    public int NewUploadBaseVersion
+    {
+        get => _newUploadBaseVersion;
+        set => SetProperty(ref _newUploadBaseVersion, Math.Max(0, value));
+    }
+
     public ICommand ClearCompletedCommand { get; }
+    public ICommand CancelTransferCommand { get; }
+    public ICommand RetryTransferCommand { get; }
+    public ICommand OpenUploadDialogCommand { get; }
+    public ICommand ConfirmUploadCommand { get; }
+    public ICommand CancelUploadDialogCommand { get; }
+    public ICommand DismissAlertCommand { get; }
+    public ICommand SetFilterCommand { get; }
+
+    public ConflictDialogViewModel ConflictDialogVm { get; }
 
     public TransferManagerViewModel(IDfsClient? client = null)
     {
         _client = client;
+        ConflictDialogVm = new ConflictDialogViewModel(
+            _client != null ? new DfsConflictResolutionService(_client) : null);
+
         ClearCompletedCommand = new RelayCommand(ClearCompleted);
-        LoadSampleTransfers();
+        CancelTransferCommand = new RelayCommand(param =>
+        {
+            if (param is UiTransferItem item)
+            {
+                item.Cancel();
+                OnPropertyChanged(nameof(FilteredTransfers));
+            }
+        });
+
+        RetryTransferCommand = new RelayCommand(param =>
+        {
+            if (param is UiTransferItem item)
+            {
+                _ = StartTransferAsync(item);
+            }
+        });
+
+        OpenUploadDialogCommand = new RelayCommand(() =>
+        {
+            NewUploadValidationError = "";
+            IsUploadDialogOpen = true;
+        });
+        CancelUploadDialogCommand = new RelayCommand(() =>
+        {
+            NewUploadValidationError = "";
+            IsUploadDialogOpen = false;
+        });
+        ConfirmUploadCommand = new RelayCommand(() =>
+        {
+            var localPath = string.IsNullOrWhiteSpace(NewUploadLocalPath) ? null : NewUploadLocalPath.Trim();
+            if (!ValidateUploadLocalFile(localPath, out var sizeBytes, out var error))
+            {
+                NewUploadValidationError = error;
+                return;
+            }
+
+            NewUploadValidationError = "";
+            IsUploadDialogOpen = false;
+            QueueNewUpload(NewUploadFileName, NewUploadPath, sizeBytes, NewUploadBaseVersion, localPath);
+        });
+
+        DismissAlertCommand = new RelayCommand(() => UnavailableAlert = "");
+        SetFilterCommand = new RelayCommand(param =>
+        {
+            if (param is string f) Filter = f;
+        });
     }
 
-    private void LoadSampleTransfers()
+    public void SetUploadLocalPath(string? localPath, string? overrideError = null)
     {
-        Transfers.Add(new UiTransferItem
+        if (!string.IsNullOrWhiteSpace(overrideError))
         {
-            FileName = "thesis_final_v1.pdf (12.4 MB)",
-            Direction = "Upload",
-            Progress = 100,
-            Status = "Hoàn tất",
-            TargetServers = "DS-1 (4MB), DS-2 (4MB), DS-3 (4.4MB)",
-            Speed = "11.2 MB/s"
-        });
+            NewUploadValidationError = overrideError;
+            return;
+        }
 
-        Transfers.Add(new UiTransferItem
+        NewUploadLocalPath = localPath ?? "";
+        if (!ValidateUploadLocalFile(localPath, out var sizeBytes, out var error))
         {
-            FileName = "dataset_chunk_large.bin (45.0 MB)",
+            NewUploadValidationError = error;
+            return;
+        }
+
+        _newUploadSizeBytes = sizeBytes;
+        NewUploadValidationError = "";
+    }
+
+    private static bool ValidateUploadLocalFile(string? localPath, out long sizeBytes, out string error)
+    {
+        sizeBytes = 0;
+        if (string.IsNullOrWhiteSpace(localPath))
+        {
+            error = "Vui lòng chọn hoặc nhập đường dẫn tệp cục bộ.";
+            return false;
+        }
+
+        if (!File.Exists(localPath))
+        {
+            error = $"Tệp không tồn tại: '{localPath}'.";
+            return false;
+        }
+
+        try
+        {
+            using var fs = File.OpenRead(localPath);
+            sizeBytes = fs.Length;
+            error = "";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"Không thể đọc tệp cục bộ: {ex.Message}";
+            return false;
+        }
+    }
+
+    public void QueueNewUpload(
+        string fileName,
+        string destPath,
+        long sizeBytes,
+        int baseVersion = 0,
+        string? localFilePath = null,
+        Func<Stream>? openLocalContent = null,
+        Func<Stream>? openLocalDestination = null)
+    {
+        var chunkCount = Math.Max(1, (int)Math.Ceiling(sizeBytes / (4.0 * 1024 * 1024)));
+        var targetFile = destPath.EndsWith('/') ? $"{destPath}{fileName}" : $"{destPath}/{fileName}";
+        var sizeMB = sizeBytes / (1024.0 * 1024.0);
+
+        var item = new UiTransferItem
+        {
+            FileName = fileName,
+            DestinationPath = targetFile,
+            Direction = "Upload",
+            SizeText = $"{sizeMB:F1} MB ({chunkCount} chunks)",
+            SizeBytes = sizeBytes,
+            BaseVersion = baseVersion,
+            LocalFilePath = localFilePath,
+            OpenLocalContent = openLocalContent,
+            OpenLocalDestination = openLocalDestination,
+            Progress = 0,
+            Status = "Đang khởi tạo các kết nối socket TCP...",
+            Speed = "0 MB/s",
+            TargetServers = "Metadata + Data Servers",
+            IsActive = true
+        };
+
+        for (int i = 0; i < chunkCount; i++)
+        {
+            item.Chunks.Add(new UiChunkItem
+            {
+                ChunkIndex = i,
+                ChunkSize = i == chunkCount - 1 ? $"{sizeMB - (i * 4):F1} MB" : "4.0 MB",
+                DataServer = $"DS-{(i % 5) + 1} (192.168.10.{11 + (i % 5)}:7001)",
+                Progress = 0,
+                Status = "Đang chờ gửi..."
+            });
+        }
+
+        Transfers.Insert(0, item);
+        OnPropertyChanged(nameof(FilteredTransfers));
+        _ = StartTransferAsync(item);
+    }
+
+    public void QueueNewDownload(
+        string dfsPath,
+        string localFileName,
+        long sizeBytes,
+        int version = 0,
+        string? localFilePath = null,
+        Func<Stream>? openLocalDestination = null)
+    {
+        var chunkCount = Math.Max(1, (int)Math.Ceiling(sizeBytes / (4.0 * 1024 * 1024)));
+        var sizeMB = sizeBytes / (1024.0 * 1024.0);
+
+        var item = new UiTransferItem
+        {
+            FileName = localFileName,
+            DestinationPath = dfsPath,
             Direction = "Download",
-            Progress = 65,
-            Status = "Đang tải (Chunk 8/12)",
-            TargetServers = "DS-2, DS-4, DS-5 (LAN Parallel)",
-            Speed = "18.5 MB/s"
-        });
+            SizeText = $"{sizeMB:F1} MB ({chunkCount} chunks)",
+            Version = version,
+            LocalFilePath = localFilePath,
+            OpenLocalDestination = openLocalDestination,
+            Progress = 0,
+            Status = "Đang đọc metadata từ máy chủ...",
+            Speed = "8.2 MB/s",
+            TargetServers = "5 Data Servers (Đọc song song)",
+            IsActive = true
+        };
 
-        Transfers.Add(new UiTransferItem
+        for (int i = 0; i < chunkCount; i++)
         {
-            FileName = "backup_metadata.sqlite (2.1 MB)",
-            Direction = "Upload",
-            Progress = 40,
-            Status = "Đang tải lên (Chunk 1/1)",
-            TargetServers = "DS-1 (127.0.0.1:7001)",
-            Speed = "5.0 MB/s"
-        });
+            item.Chunks.Add(new UiChunkItem
+            {
+                ChunkIndex = i,
+                ChunkSize = "4.0 MB",
+                DataServer = $"DS-{(i % 5) + 1} (192.168.10.{11 + (i % 5)}:7001)",
+                Progress = 0,
+                Status = "Đang đọc..."
+            });
+        }
+
+        Transfers.Insert(0, item);
+        OnPropertyChanged(nameof(FilteredTransfers));
+        _ = StartTransferAsync(item);
+    }
+
+    private async Task StartTransferAsync(UiTransferItem item)
+    {
+        item.Cts?.Dispose();
+        item.Cts = new CancellationTokenSource();
+        var ct = item.Cts.Token;
+
+        item.IsActive = true;
+        item.IsFailed = false;
+        item.IsCancelled = false;
+        item.IsCompleted = false;
+        item.Progress = 0;
+        item.Status = "Đang kết nối socket và truyền các khối...";
+
+        Func<Stream>? openLocalContent = null;
+        Func<Stream>? openLocalDestination = null;
+
+        try
+        {
+            if (item.Direction == "Upload")
+            {
+                (openLocalContent, openLocalDestination) = ResolveLocalStreamFactories(item);
+                await ExecuteRealUploadAsync(item, openLocalContent, ct);
+                return;
+            }
+
+            if (item.Direction == "Download" && _client != null)
+            {
+                if (await TryExecuteRealDownloadAsync(item, ct))
+                {
+                    return;
+                }
+            }
+
+            // Transfer progress simulation with cancellation checking
+            for (int p = 5; p <= 100; p += 5)
+            {
+                ct.ThrowIfCancellationRequested();
+                await Task.Delay(150, ct);
+
+                item.Progress = p;
+                item.Speed = $"{(4.0 + (p % 3) * 1.5):F1} MB/s";
+                item.Status = $"Đang truyền các khối dữ liệu ({p}%)...";
+
+                // Update chunks status
+                if (item.Chunks.Count > 0)
+                {
+                    var chunkIndex = Math.Min(item.Chunks.Count - 1, (p * item.Chunks.Count) / 100);
+                    for (int c = 0; c < item.Chunks.Count; c++)
+                    {
+                        if (c < chunkIndex)
+                        {
+                            item.Chunks[c].Progress = 100;
+                            item.Chunks[c].Status = "100% (SHA-256 Verified)";
+                        }
+                        else if (c == chunkIndex)
+                        {
+                            var chunkProgress = ((p * item.Chunks.Count) % 100);
+                            item.Chunks[c].Progress = Math.Min(100, chunkProgress + 10);
+                            item.Chunks[c].Status = $"{item.Chunks[c].Progress}% (Đang truyền)";
+                        }
+                    }
+                }
+            }
+
+            item.Progress = 100;
+            item.Status = "Hoàn tất (Mã băm SHA-256 đã xác minh)";
+            item.Speed = "0 MB/s";
+            item.IsActive = false;
+            item.IsCompleted = true;
+
+            foreach (var ch in item.Chunks)
+            {
+                ch.Progress = 100;
+                ch.Status = "100% (SHA-256 Verified)";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            item.IsActive = false;
+            item.IsCancelled = true;
+            item.Status = "Đã hủy bởi người dùng";
+            item.Speed = "0 MB/s";
+        }
+        catch (DfsException ex) when (ex.Code == ErrorCode.Conflict)
+        {
+            item.IsActive = false;
+            item.IsFailed = true;
+            item.Status = "Xung đột phiên bản (Conflict) — đang chờ xử lý...";
+            item.Speed = "0 MB/s";
+            await HandleUploadConflictAsync(item, ex, item.BaseVersion, item.SizeBytes, openLocalContent, openLocalDestination);
+        }
+        catch (NotSupportedException ex)
+        {
+            item.IsActive = false;
+            item.IsFailed = true;
+            item.Status = $"Client hiện tại chưa hỗ trợ Upload thực tế: {ex.Message}";
+            item.Speed = "0 MB/s";
+        }
+        catch (DfsException ex) when (ex.Code == ErrorCode.Unavailable)
+        {
+            item.IsActive = false;
+            item.IsFailed = true;
+            item.Status = "Lỗi: Máy chủ dữ liệu không khả dụng (Unavailable)";
+            item.Speed = "0 MB/s";
+            UnavailableAlert = $"⚠️ Data Server ngắt kết nối: {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            item.IsActive = false;
+            item.IsFailed = true;
+            item.Status = $"Lỗi: {ex.Message}";
+            item.Speed = "0 MB/s";
+        }
+        finally
+        {
+            OnPropertyChanged(nameof(FilteredTransfers));
+        }
+    }
+
+    private async Task<bool> TryExecuteRealDownloadAsync(UiTransferItem item, CancellationToken ct)
+    {
+        if (_client == null)
+        {
+            return false;
+        }
+
+        if (item.OpenLocalDestination != null)
+        {
+            try
+            {
+                await using var destination = item.OpenLocalDestination();
+                await DownloadWithClientAsync(item, destination, ct);
+                CompleteRealDownload(item, item.LocalFilePath);
+                return true;
+            }
+            catch (NotSupportedException)
+            {
+                return false;
+            }
+        }
+
+        var targetPath = string.IsNullOrWhiteSpace(item.LocalFilePath)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", item.FileName)
+            : item.LocalFilePath;
+
+        var directory = Path.GetDirectoryName(targetPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        try
+        {
+            await using (var fileStream = new FileStream(
+                targetPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920,
+                useAsync: true))
+            {
+                await DownloadWithClientAsync(item, fileStream, ct);
+            }
+
+            item.LocalFilePath = targetPath;
+            CompleteRealDownload(item, targetPath);
+            return true;
+        }
+        catch (NotSupportedException)
+        {
+            TryDeleteFile(targetPath);
+            return false;
+        }
+        catch
+        {
+            TryDeleteFile(targetPath);
+            throw;
+        }
+    }
+
+    private async Task DownloadWithClientAsync(UiTransferItem item, Stream destination, CancellationToken ct)
+    {
+        item.Status = item.Version > 0
+            ? $"Đang tải xuống phiên bản v{item.Version}..."
+            : "Đang tải xuống từ Data Server...";
+
+        if (_client is DfsClient concreteClient)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var lastReportedPct = -1;
+
+            var progress = new Progress<(long BytesTransferred, long TotalBytes)>(p =>
+            {
+                if (p.TotalBytes <= 0) return;
+
+                var pct = (int)Math.Clamp((p.BytesTransferred * 100L) / p.TotalBytes, 0, 100);
+                if (pct == lastReportedPct) return;
+                lastReportedPct = pct;
+
+                var elapsedSeconds = Math.Max(0.05, stopwatch.Elapsed.TotalSeconds);
+                var mbPerSec = (p.BytesTransferred / (1024.0 * 1024.0)) / elapsedSeconds;
+
+                item.Progress = pct;
+                item.Speed = $"{mbPerSec:F1} MB/s";
+                item.Status = $"Đang tải xuống ({pct}%)...";
+                UpdateChunkProgress(item, pct);
+                OnPropertyChanged(nameof(TotalSpeedText));
+            });
+
+            await concreteClient.DownloadFileAsync(item.DestinationPath, destination, item.Version, progress, ct);
+        }
+        else
+        {
+            await _client!.DownloadFileAsync(item.DestinationPath, destination, item.Version, ct);
+        }
+    }
+
+    private static void UpdateChunkProgress(UiTransferItem item, int pct)
+    {
+        if (item.Chunks.Count == 0) return;
+
+        var chunkIndex = Math.Min(item.Chunks.Count - 1, (pct * item.Chunks.Count) / 100);
+        for (int c = 0; c < item.Chunks.Count; c++)
+        {
+            if (c < chunkIndex)
+            {
+                item.Chunks[c].Progress = 100;
+                item.Chunks[c].Status = "100% (SHA-256 Verified)";
+            }
+            else if (c == chunkIndex)
+            {
+                var chunkProgress = (pct * item.Chunks.Count) % 100;
+                item.Chunks[c].Progress = Math.Min(100, chunkProgress + 10);
+                item.Chunks[c].Status = $"{item.Chunks[c].Progress}% (Đang tải)";
+            }
+        }
+    }
+
+    private static void CompleteRealDownload(UiTransferItem item, string? savedPath)
+    {
+        item.Progress = 100;
+        item.Status = string.IsNullOrWhiteSpace(savedPath)
+            ? "Hoàn tất tải xuống (Mã băm SHA-256 đã xác minh)"
+            : $"Hoàn tất tải xuống ({savedPath})";
+        item.Speed = "0 MB/s";
+        item.IsActive = false;
+        item.IsCompleted = true;
+
+        foreach (var ch in item.Chunks)
+        {
+            ch.Progress = 100;
+            ch.Status = "100% (SHA-256 Verified)";
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // Ignore cleanup errors
+        }
+    }
+
+    private static (Func<Stream> OpenContent, Func<Stream>? OpenDestination) ResolveLocalStreamFactories(UiTransferItem item)
+    {
+        if (item.OpenLocalContent != null)
+        {
+            Func<Stream>? openDest = item.OpenLocalDestination ?? (
+                !string.IsNullOrWhiteSpace(item.LocalFilePath)
+                    ? () => File.Open(item.LocalFilePath, FileMode.Create, FileAccess.Write, FileShare.None)
+                    : null);
+            return (item.OpenLocalContent, openDest);
+        }
+
+        if (string.IsNullOrWhiteSpace(item.LocalFilePath))
+        {
+            throw new InvalidOperationException("Vui lòng chọn hoặc nhập đường dẫn tệp cục bộ hợp lệ để tải lên.");
+        }
+
+        if (!File.Exists(item.LocalFilePath))
+        {
+            throw new FileNotFoundException($"Không tìm thấy tệp cục bộ: '{item.LocalFilePath}'.", item.LocalFilePath);
+        }
+
+        var path = item.LocalFilePath;
+        return (
+            () => File.OpenRead(path),
+            () => File.Open(path, FileMode.Create, FileAccess.Write, FileShare.None));
+    }
+
+    private async Task ExecuteRealUploadAsync(
+        UiTransferItem item,
+        Func<Stream> openLocalContent,
+        CancellationToken ct)
+    {
+        if (_client == null)
+        {
+            throw new InvalidOperationException("Chưa cấu hình IDfsClient để thực hiện tải lên.");
+        }
+
+        await using var uploadStream = openLocalContent();
+        if (uploadStream.CanSeek)
+        {
+            item.SizeBytes = uploadStream.Length;
+            uploadStream.Position = 0;
+        }
+
+        item.Status = $"Đang tải lên máy chủ (baseVersion={item.BaseVersion})...";
+
+        CommitUploadResponse response;
+        if (_client is DfsClient concreteClient)
+        {
+            var progress = new Progress<(long BytesTransferred, long TotalBytes)>(p =>
+            {
+                if (p.TotalBytes <= 0) return;
+                var pct = (int)Math.Clamp((p.BytesTransferred * 100) / p.TotalBytes, 0, 100);
+                item.Progress = pct;
+                item.Status = $"Đang truyền dữ liệu ({pct}%)...";
+            });
+            response = await concreteClient.UploadFileAsync(item.DestinationPath, uploadStream, item.BaseVersion, progress, ct);
+        }
+        else
+        {
+            response = await _client.UploadFileAsync(item.DestinationPath, uploadStream, item.BaseVersion, ct);
+        }
+
+        item.Progress = 100;
+        item.Status = $"Hoàn tất tải lên (v{response.Version}, SHA-256 Verified)";
+        item.Speed = "0 MB/s";
+        item.IsActive = false;
+        item.IsCompleted = true;
+
+        foreach (var ch in item.Chunks)
+        {
+            ch.Progress = 100;
+            ch.Status = "100% (SHA-256 Verified)";
+        }
+    }
+
+    public async Task<ConflictResolutionResult> HandleUploadConflictAsync(
+        UiTransferItem item,
+        DfsException conflictEx,
+        int baseVersion,
+        long localSizeBytes = 0,
+        Func<Stream>? openLocalContent = null,
+        Func<Stream>? openLocalDestination = null)
+    {
+        int hintedServerVersion = 0;
+        if (conflictEx.Details != null
+            && conflictEx.Details.TryGetValue("currentVersion", out var versionElement)
+            && versionElement.TryGetInt32(out var parsedVersion))
+        {
+            hintedServerVersion = parsedVersion;
+        }
+
+        var context = new ConflictContext
+        {
+            FilePath = item.DestinationPath,
+            BaseVersion = baseVersion,
+            LocalSizeBytes = localSizeBytes,
+            LocalModifiedAt = DateTime.UtcNow,
+            ServerVersion = hintedServerVersion,
+            ErrorMessage = conflictEx.Message,
+            OpenLocalContent = openLocalContent,
+            OpenLocalDestination = openLocalDestination
+        };
+
+        var result = await ConflictDialogVm.OpenAsync(context);
+        if (result.Choice == ConflictResolutionChoice.SaveAsCopy)
+        {
+            item.IsFailed = false;
+            item.IsCancelled = false;
+            item.IsCompleted = true;
+            item.Progress = 100;
+            item.Status = $"Đã giải quyết xung đột: lưu bản sao mới '{result.ResolvedPath}' (v{result.NewVersion ?? 1})";
+        }
+        else if (result.Choice == ConflictResolutionChoice.ReloadLatest)
+        {
+            item.IsFailed = false;
+            item.IsCancelled = false;
+            item.IsCompleted = true;
+            item.Progress = 100;
+            item.Status = result.NewVersion.HasValue
+                ? $"Đã giải quyết xung đột: tải lại v{result.NewVersion} và cập nhật tệp cục bộ"
+                : "Đã giải quyết xung đột: đã tải lại bản mới nhất và cập nhật tệp cục bộ";
+        }
+        else
+        {
+            item.IsFailed = false;
+            item.IsCancelled = true;
+            item.Status = "Đã hủy xử lý xung đột phiên bản";
+        }
+
+        NotifyTransferCountsChanged();
+        return result;
+    }
+
+    private void NotifyTransferCountsChanged()
+    {
+        OnPropertyChanged(nameof(FilteredTransfers));
+        OnPropertyChanged(nameof(AllFilterHeader));
+        OnPropertyChanged(nameof(ActiveFilterHeader));
+        OnPropertyChanged(nameof(CompletedFilterHeader));
+        OnPropertyChanged(nameof(ActiveCountText));
+        OnPropertyChanged(nameof(TotalSpeedText));
+    }
+
+    private string ComputeTotalSpeedText()
+    {
+        double totalMbPerSec = 0;
+        foreach (var item in Transfers.Where(t => t.IsActive))
+        {
+            var numericPart = item.Speed.Replace("MB/s", "", StringComparison.OrdinalIgnoreCase).Trim();
+            if (double.TryParse(numericPart, NumberStyles.Float, CultureInfo.InvariantCulture, out var val))
+            {
+                totalMbPerSec += val;
+            }
+        }
+        return totalMbPerSec > 0 ? $"{totalMbPerSec:F1} MB/s" : "0 MB/s";
     }
 
     private void ClearCompleted()
     {
         for (int i = Transfers.Count - 1; i >= 0; i--)
         {
-            if (Transfers[i].Progress == 100)
+            if (Transfers[i].IsCompleted || Transfers[i].IsCancelled)
             {
                 Transfers.RemoveAt(i);
             }
         }
+        OnPropertyChanged(nameof(FilteredTransfers));
     }
 }

@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Dfs.Shared.Client;
 using Dfs.Shared.Framing;
@@ -19,7 +20,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     private readonly object _sessionLock = new();
 
     private TcpClient? _tcpClient;
-    private NetworkStream? _stream;
+    private Stream? _stream;
     private string? _connectedEndpoint;
     private string? _connectedNodeId;
 
@@ -180,7 +181,10 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         }
     }
 
-    private async Task ConnectInternalAsync(CancellationToken cancellationToken)
+    private async Task ConnectInternalAsync(
+        CancellationToken cancellationToken,
+        IEnumerable<string>? candidates = null,
+        ISet<string>? failedEndpoints = null)
     {
         if (IsConnected)
         {
@@ -193,21 +197,28 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         DfsException? versionMismatchError = null;
         DfsException? badRequestError = null;
 
-        foreach (var endpoint in _endpoints)
+        var endpoints = candidates?.ToArray() ?? _endpoints;
+        foreach (var endpoint in endpoints)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var endpointKey = endpoint?.Trim() ?? string.Empty;
+            if (failedEndpoints?.Contains(endpointKey) == true)
+            {
+                continue;
+            }
 
             TcpClient? tcpClient = null;
             try
             {
-                var (host, port) = ParseEndpoint(endpoint);
+                var (host, port) = ParseEndpoint(endpointKey);
 
                 tcpClient = new TcpClient();
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeoutCts.CancelAfter(_options.ConnectTimeout);
 
                 await tcpClient.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
-                var stream = tcpClient.GetStream();
+                var stream = await TlsTransport.OpenClientAsync(tcpClient.GetStream(), host,
+                    _options.TlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);
 
                 var helloReqId = Guid.NewGuid().ToString("D");
                 var hello = new Hello(helloReqId, ProtocolConstants.CurrentProtocolVersion, NodeType.Client);
@@ -236,7 +247,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
 
                 _tcpClient = tcpClient;
                 _stream = stream;
-                _connectedEndpoint = endpoint;
+                _connectedEndpoint = endpointKey;
                 _connectedNodeId = response.NodeId;
                 return;
             }
@@ -248,18 +259,21 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             catch (DfsException ex) when (ex.Code == ErrorCode.VersionMismatch)
             {
                 tcpClient?.Dispose();
+                failedEndpoints?.Add(endpointKey);
                 versionMismatchError ??= ex;
                 errors.Add(ex);
             }
             catch (DfsException ex) when (ex.Code == ErrorCode.BadRequest)
             {
                 tcpClient?.Dispose();
+                failedEndpoints?.Add(endpointKey);
                 badRequestError ??= ex;
                 errors.Add(ex);
             }
             catch (Exception ex)
             {
                 tcpClient?.Dispose();
+                failedEndpoints?.Add(endpointKey);
                 errors.Add(new InvalidOperationException($"Endpoint '{endpoint}' failed: {ex.Message}", ex));
             }
         }
@@ -276,7 +290,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
 
         throw new DfsException(
             ErrorCode.Unavailable,
-            $"Could not connect to any metadata server endpoint ({string.Join(", ", _endpoints)}).");
+            $"Could not connect to any metadata server endpoint ({string.Join(", ", endpoints)}).");
     }
 
     /// <inheritdoc />
@@ -303,68 +317,23 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     public async Task LogoutAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
-
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        linkedCts.CancelAfter(_options.RequestTimeout);
-        var token = linkedCts.Token;
-
-        await _streamLock.WaitAsync(token).ConfigureAwait(false);
+        var requestId = Guid.NewGuid().ToString("D");
         try
         {
-            string? sessionToRevoke;
-            lock (_sessionLock)
-            {
-                sessionToRevoke = _session;
-            }
-
-            if (sessionToRevoke is null)
-            {
-                return;
-            }
-
-            try
-            {
-                await EnsureConnectedInternalAsync(token).ConfigureAwait(false);
-
-                var reqId = Guid.NewGuid().ToString("D");
-                var req = new Logout(reqId, sessionToRevoke);
-
-                await FrameCodec.WriteMessageAsync(_stream!, MessageType.Logout, req, token).ConfigureAwait(false);
-                var rawFrame = await FrameCodec.ReadRawFrameAsync(_stream!, token).ConfigureAwait(false);
-                if (rawFrame is null)
-                {
-                    DisconnectInternal();
-                }
-                else if (rawFrame.Type != MessageType.LogoutResponse && rawFrame.Type != MessageType.Error)
-                {
-                    DisconnectInternal();
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                DisconnectInternal();
-                throw;
-            }
-            catch (Exception)
-            {
-                // Disconnect on any failure/timeout during logout to ensure no dirty bytes remain on the socket
-                DisconnectInternal();
-            }
-            finally
-            {
-                lock (_sessionLock)
-                {
-                    ClearSessionLocked(expired: false);
-                }
-            }
+            await SendAndReceiveAsync<Logout, LogoutResponse>(
+                requestId, MessageType.Logout, MessageType.LogoutResponse,
+                session => new Logout(requestId, session!),
+                requiresSession: false, cancellationToken,
+                responseWhenSessionMissing: new LogoutResponse(requestId)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        finally
+        catch (Exception)
         {
-            _streamLock.Release();
+            // A failed logout still drops the local session. The shared request path
+            // disconnects if the socket may contain an incomplete response.
         }
     }
 
@@ -482,26 +451,402 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     /// <inheritdoc />
     public async Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken cancellationToken = default)
     {
+        var res = await ClusterStatusDetailsAsync(cancellationToken).ConfigureAwait(false);
+        return res.DataServers;
+    }
+
+    /// <inheritdoc />
+    public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken cancellationToken = default)
+    {
         ThrowIfDisposed();
 
         var reqId = Guid.NewGuid().ToString("D");
-        var res = await SendAndReceiveAsync<ClusterStatus, ClusterStatusResponse>(
+        return SendAndReceiveAsync<ClusterStatus, ClusterStatusResponse>(
             reqId,
             MessageType.ClusterStatus,
             MessageType.ClusterStatusResponse,
             session => new ClusterStatus(reqId, session!),
             requiresSession: true,
-            cancellationToken).ConfigureAwait(false);
-        return res.DataServers;
+            cancellationToken);
     }
 
     /// <inheritdoc />
     public Task<CommitUploadResponse> UploadFileAsync(string path, Stream content, int baseVersion, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("UploadFileAsync is not supported yet (scheduled for M2-10).");
+        UploadFileAsync(path, content, baseVersion, progress: null, cancellationToken);
+
+    /// <summary>Uploads content with optional transfer progress tracking.</summary>
+    public async Task<CommitUploadResponse> UploadFileAsync(
+        string path,
+        Stream content,
+        int baseVersion,
+        IProgress<(long BytesTransferred, long TotalBytes)>? progress,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(content);
+
+        byte[] fullContent;
+        if (content is MemoryStream ms && ms.TryGetBuffer(out var seg))
+        {
+            var offset = seg.Offset + (int)ms.Position;
+            var count = (int)(ms.Length - ms.Position);
+            fullContent = count <= 0 ? Array.Empty<byte>() : seg.Array![offset..(offset + count)];
+        }
+        else
+        {
+            using var buffer = new MemoryStream();
+            await content.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+            fullContent = buffer.ToArray();
+        }
+
+        // A broken replication pipeline leaves its planned locations unsuitable for commit.
+        // Abort that upload and ask the Metadata leader for a fresh placement after failover detection.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await UploadFileAttemptAsync(path, fullContent, baseVersion, progress, cancellationToken).ConfigureAwait(false);
+            }
+            catch (PipelineWriteUnavailableException) when (attempt < 5 && !cancellationToken.IsCancellationRequested)
+            {
+                progress?.Report((0, fullContent.Length));
+                await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+            }
+            catch (PipelineWriteUnavailableException ex)
+            {
+                throw ex.Cause;
+            }
+        }
+    }
+
+    private async Task<CommitUploadResponse> UploadFileAttemptAsync(
+        string path,
+        byte[] fullContent,
+        int baseVersion,
+        IProgress<(long BytesTransferred, long TotalBytes)>? progress,
+        CancellationToken cancellationToken)
+    {
+        var totalSize = (long)fullContent.Length;
+
+        // Step 1: CreateUpload
+        var createReqId = Guid.NewGuid().ToString("D");
+        var createResponse = await SendAndReceiveAsync<CreateUpload, CreateUploadResponse>(
+            createReqId,
+            MessageType.CreateUpload,
+            MessageType.CreateUploadResponse,
+            session => new CreateUpload(createReqId, session!, path, totalSize, baseVersion),
+            requiresSession: true,
+            cancellationToken).ConfigureAwait(false);
+
+        var uploadId = createResponse.UploadId;
+        var chunkSize = createResponse.ChunkSize;
+        var uploadChunks = createResponse.Chunks;
+        var replicated = uploadChunks.Any(chunk => chunk.Servers.Count > 1);
+
+        if (uploadChunks.Count == 0)
+        {
+            progress?.Report((0, 0));
+        }
+
+        // Step 2: Transfer chunks in parallel
+        var checksums = new ChecksumInfo[uploadChunks.Count];
+        long bytesTransferred = 0;
+        var uploadProgressLock = new object();
+
+        try
+        {
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount),
+                CancellationToken = cancellationToken
+            };
+
+            await Parallel.ForEachAsync(uploadChunks, parallelOptions, async (chunk, ct) =>
+            {
+                var offset = (long)chunk.Index * chunkSize;
+                var count = (int)Math.Min((long)chunkSize, totalSize - offset);
+                var chunkData = new ReadOnlyMemory<byte>(fullContent, (int)offset, count);
+                var expectedSha = Convert.ToHexStringLower(SHA256.HashData(chunkData.Span));
+
+                var checksum = await WriteChunkToDataServerAsync(chunk, chunkData, expectedSha, ct).ConfigureAwait(false);
+                checksums[chunk.Index] = checksum;
+
+                lock (uploadProgressLock)
+                {
+                    bytesTransferred += count;
+                    progress?.Report((bytesTransferred, totalSize));
+                }
+            }).ConfigureAwait(false);
+        }
+        catch (DfsException ex) when (ex.Code == ErrorCode.Unavailable && replicated && !cancellationToken.IsCancellationRequested)
+        {
+            await TryAbortUploadAsync(uploadId).ConfigureAwait(false);
+            throw new PipelineWriteUnavailableException(ex);
+        }
+        catch
+        {
+            await TryAbortUploadAsync(uploadId).ConfigureAwait(false);
+            throw;
+        }
+
+        // Step 3: CommitUpload
+        try
+        {
+            var commitReqId = Guid.NewGuid().ToString("D");
+            var commitResponse = await SendAndReceiveAsync<CommitUpload, CommitUploadResponse>(
+                commitReqId,
+                MessageType.CommitUpload,
+                MessageType.CommitUploadResponse,
+                session => new CommitUpload(commitReqId, session!, uploadId, new ValueList<ChecksumInfo>(checksums)),
+                requiresSession: true,
+                cancellationToken).ConfigureAwait(false);
+
+            return commitResponse;
+        }
+        catch (DfsException ex) when (ex.Code is ErrorCode.Conflict or ErrorCode.AlreadyExists or ErrorCode.BadRequest or ErrorCode.Forbidden)
+        {
+            await TryAbortUploadAsync(uploadId).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private sealed class PipelineWriteUnavailableException(DfsException cause) : Exception
+    {
+        public DfsException Cause { get; } = cause;
+    }
+
+    private async Task TryAbortUploadAsync(string uploadId)
+    {
+        try
+        {
+            var abortReqId = Guid.NewGuid().ToString("D");
+            await SendAndReceiveAsync<AbortUpload, AbortUploadResponse>(
+                abortReqId,
+                MessageType.AbortUpload,
+                MessageType.AbortUploadResponse,
+                session => new AbortUpload(abortReqId, session!, uploadId),
+                requiresSession: true,
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task<ChecksumInfo> WriteChunkToDataServerAsync(
+        UploadChunk chunk,
+        ReadOnlyMemory<byte> chunkData,
+        string expectedSha,
+        CancellationToken cancellationToken)
+    {
+        Exception? lastEx = null;
+        // A replicated upload must use the ordered pipeline chosen by Metadata.
+        // Retrying a different entry as a standalone write would leave some planned replicas unwritten.
+        var candidates = chunk.Servers.Count > 1 ? chunk.Servers.Take(1) : chunk.Servers;
+        foreach (var serverEndpoint in candidates)
+        {
+            try
+            {
+                using var client = new TcpClient();
+                var (host, port) = ParseEndpoint(serverEndpoint);
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(_options.RequestTimeout);
+
+                await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
+                await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,
+                    _options.TlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);
+
+                var helloReqId = Guid.NewGuid().ToString("D");
+                var hello = new Hello(helloReqId, ProtocolConstants.CurrentProtocolVersion, NodeType.Client);
+                var helloRes = await HandshakeHandler.ClientHandshakeAsync(stream, hello, timeoutCts.Token).ConfigureAwait(false);
+                if (helloRes.NodeType != NodeType.Data)
+                {
+                    throw new DfsException(ErrorCode.BadRequest, $"Expected Data node, got {helloRes.NodeType}.");
+                }
+
+                var writeReqId = Guid.NewGuid().ToString("D");
+                var targets = chunk.Servers.Count > 1 ? new ValueList<string>(chunk.Servers.Skip(1)) : null;
+                var header = new WriteChunk(writeReqId, chunk.ChunkId, chunk.Token, chunkData.Length, targets);
+                await FrameCodec.WriteChunkFrameAsync(stream, MessageType.WriteChunk, header, chunkData, timeoutCts.Token).ConfigureAwait(false);
+
+                var writeRes = await FrameCodec.ReadMessageAsync<WriteChunkResponse>(stream, MessageType.WriteChunkResponse, timeoutCts.Token).ConfigureAwait(false);
+                if (writeRes is null)
+                    throw new DfsException(ErrorCode.Unavailable, $"Data server '{serverEndpoint}' closed the connection without a WriteChunkResponse.");
+                if (writeRes.RequestId != writeReqId)
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned a mismatched requestId.");
+                if (writeRes.ChunkId != chunk.ChunkId)
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned a mismatched chunkId.");
+                if (writeRes.Size != chunkData.Length)
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned a mismatched size.");
+                if (!string.Equals(writeRes.Sha256, expectedSha, StringComparison.OrdinalIgnoreCase))
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned a mismatched sha256.");
+
+                return new ChecksumInfo(chunk.ChunkId, chunkData.Length, writeRes.Sha256);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                lastEx = ex;
+            }
+        }
+
+        if (lastEx is DfsException dfsEx) throw dfsEx;
+        throw new DfsException(ErrorCode.Unavailable, $"Failed to write chunk '{chunk.ChunkId}' to any data server: {lastEx?.Message}");
+    }
 
     /// <inheritdoc />
     public Task DownloadFileAsync(string path, Stream destination, int version = 0, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("DownloadFileAsync is not supported yet (scheduled for M2-10).");
+        DownloadFileAsync(path, destination, version, progress: null, cancellationToken);
+
+    /// <summary>Downloads a file version with optional transfer progress tracking.</summary>
+    public async Task DownloadFileAsync(
+        string path,
+        Stream destination,
+        int version,
+        IProgress<(long BytesTransferred, long TotalBytes)>? progress,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(destination);
+
+        // Step 1: Open
+        var openReqId = Guid.NewGuid().ToString("D");
+        var openResponse = await SendAndReceiveAsync<Open, OpenResponse>(
+            openReqId,
+            MessageType.Open,
+            MessageType.OpenResponse,
+            session => new Open(openReqId, session!, path, version),
+            requiresSession: true,
+            cancellationToken).ConfigureAwait(false);
+
+        var totalSize = openResponse.Size;
+        var chunks = openResponse.Chunks;
+
+        if (chunks.Count == 0)
+        {
+            progress?.Report((0, 0));
+            return;
+        }
+
+        // Step 2: Download chunks in parallel
+        var chunkBuffers = new byte[chunks.Count][];
+        long bytesDownloaded = 0;
+        var downloadProgressLock = new object();
+
+        var parallelOptions = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount),
+            CancellationToken = cancellationToken
+        };
+
+        await Parallel.ForEachAsync(chunks, parallelOptions, async (chunk, ct) =>
+        {
+            var data = await ReadChunkFromDataServerAsync(openResponse.Item.Id, openResponse.Version, chunk, ct).ConfigureAwait(false);
+            chunkBuffers[chunk.Index] = data;
+
+            lock (downloadProgressLock)
+            {
+                bytesDownloaded += data.Length;
+                progress?.Report((bytesDownloaded, totalSize));
+            }
+        }).ConfigureAwait(false);
+
+        // Step 3: Write sequentially to destination
+        for (var i = 0; i < chunkBuffers.Length; i++)
+        {
+            await destination.WriteAsync(chunkBuffers[i], cancellationToken).ConfigureAwait(false);
+        }
+        await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<byte[]> ReadChunkFromDataServerAsync(
+        string itemId,
+        int version,
+        OpenChunk chunk,
+        CancellationToken cancellationToken)
+    {
+        Exception? lastEx = null;
+        foreach (var serverEndpoint in chunk.Servers)
+        {
+            var checksumMismatch = false;
+            try
+            {
+                using var client = new TcpClient();
+                var (host, port) = ParseEndpoint(serverEndpoint);
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(_options.RequestTimeout);
+
+                await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
+                await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,
+                    _options.TlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);
+
+                var helloReqId = Guid.NewGuid().ToString("D");
+                var hello = new Hello(helloReqId, ProtocolConstants.CurrentProtocolVersion, NodeType.Client);
+                var helloRes = await HandshakeHandler.ClientHandshakeAsync(stream, hello, timeoutCts.Token).ConfigureAwait(false);
+                if (helloRes.NodeType != NodeType.Data)
+                {
+                    throw new DfsException(ErrorCode.BadRequest, $"Expected Data node, got {helloRes.NodeType}.");
+                }
+
+                var readReqId = Guid.NewGuid().ToString("D");
+                var request = new ReadChunk(readReqId, chunk.ChunkId, chunk.Token);
+                await FrameCodec.WriteMessageAsync(stream, MessageType.ReadChunk, request, timeoutCts.Token).ConfigureAwait(false);
+
+                var frame = await FrameCodec.ReadChunkFrameAsync<ReadChunkResponse>(stream, MessageType.ReadChunkResponse, timeoutCts.Token).ConfigureAwait(false);
+                if (frame is null)
+                {
+                    throw new DfsException(ErrorCode.Unavailable, $"Data server '{serverEndpoint}' closed the connection while reading chunk '{chunk.ChunkId}'.");
+                }
+                if (frame.Header.RequestId != readReqId || frame.Header.ChunkId != chunk.ChunkId)
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned invalid metadata for chunk '{chunk.ChunkId}'.");
+                if (frame.Header.Size != chunk.Size || frame.ChunkBytes.Length != chunk.Size)
+                {
+                    checksumMismatch = true;
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned an invalid size for chunk '{chunk.ChunkId}'.");
+                }
+
+                var bytes = frame.ChunkBytes.ToArray();
+
+                var actualSha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                if (!string.Equals(actualSha, chunk.Sha256, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(frame.Header.Sha256, chunk.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    checksumMismatch = true;
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned a checksum mismatch for chunk '{chunk.ChunkId}'.");
+                }
+
+                return bytes;
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                lastEx = ex;
+                if (ex is not DfsException { Code: ErrorCode.TokenInvalid or ErrorCode.TokenExpired or ErrorCode.BadRequest })
+                    await TryReportBadReplicaAsync(itemId, version, chunk.ChunkId, serverEndpoint,
+                        checksumMismatch ? "ChecksumMismatch" : "Unavailable", cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (lastEx is DfsException dfsEx) throw dfsEx;
+        throw new DfsException(ErrorCode.Unavailable, $"Failed to read chunk '{chunk.ChunkId}' from any data server: {lastEx?.Message}");
+    }
+
+    private async Task TryReportBadReplicaAsync(
+        string itemId, int version, string chunkId, string server, string reason, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var requestId = Guid.NewGuid().ToString("D");
+            await SendAndReceiveAsync<ReportBadReplica, ReportBadReplicaResponse>(
+                requestId, MessageType.ReportBadReplica, MessageType.ReportBadReplicaResponse,
+                session => new ReportBadReplica(requestId, session!, itemId, version, chunkId, server, reason),
+                requiresSession: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Reporting must not prevent a healthy replica from serving the read.
+        }
+    }
 
     /// <inheritdoc />
     public Task<UserInfo> CreateUserAsync(string username, string password, CancellationToken cancellationToken = default) =>
@@ -532,16 +877,42 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         throw new NotSupportedException("Admin operations are scheduled for M2-13.");
 
     /// <inheritdoc />
-    public Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(permissions);
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<CreateRole, CreateRoleResponse>(
+            requestId, MessageType.CreateRole, MessageType.CreateRoleResponse,
+            session => new CreateRole(requestId, session!, name, scope, new ValueList<string>(permissions)),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+        return response.Role;
+    }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<ListRoles, ListRolesResponse>(
+            requestId, MessageType.ListRoles, MessageType.ListRolesResponse,
+            session => new ListRoles(requestId, session!),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+        return response.Roles;
+    }
 
     /// <inheritdoc />
-    public Task<RoleInfo> UpdateRoleAsync(string roleId, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<RoleInfo> UpdateRoleAsync(string roleId, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(permissions);
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<UpdateRole, UpdateRoleResponse>(
+            requestId, MessageType.UpdateRole, MessageType.UpdateRoleResponse,
+            session => new UpdateRole(requestId, session!, roleId, new ValueList<string>(permissions)),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+        return response.Role;
+    }
 
     /// <inheritdoc />
     public Task<GrantInfo> CreateGrantAsync(string roleId, SubjectType subjectType, string subjectId, string? path = null, CancellationToken cancellationToken = default) =>
@@ -556,8 +927,16 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         throw new NotSupportedException("Admin operations are scheduled for M2-13.");
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from = null, DateTime? to = null, string? userId = null, int limit = 100, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from = null, DateTime? to = null, string? userId = null, int limit = 100, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<ListAudit, ListAuditResponse>(
+            requestId, MessageType.ListAudit, MessageType.ListAuditResponse,
+            session => new ListAudit(requestId, session!, from, to, userId, limit),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+        return response.Entries;
+    }
 
     private async Task EnsureConnectedInternalAsync(CancellationToken cancellationToken)
     {
@@ -611,7 +990,8 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         MessageType expectedResponseType,
         Func<string?, TReq> requestFactory,
         bool requiresSession,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TRes? responseWhenSessionMissing = null)
         where TReq : class
         where TRes : class
     {
@@ -630,51 +1010,106 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             string? session;
             lock (_sessionLock)
             {
+                CheckSessionExpiryLocked();
                 session = _session;
             }
 
+            if (session is null && responseWhenSessionMissing is not null)
+            {
+                return responseWhenSessionMissing;
+            }
+
             var request = requestFactory(session);
+            var rejectedEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            RawFrame rawFrame;
+            while (true)
+            {
+                await EnsureConnectedInternalAsync(token).ConfigureAwait(false);
 
-            await EnsureConnectedInternalAsync(token).ConfigureAwait(false);
-
-            try
-            {
-                await FrameCodec.WriteMessageAsync(_stream!, requestType, request, token).ConfigureAwait(false);
-            }
-            catch
-            {
-                DisconnectInternal();
-                throw;
-            }
-
-            RawFrame? rawFrame;
-            try
-            {
-                rawFrame = await FrameCodec.ReadRawFrameAsync(_stream!, token).ConfigureAwait(false);
-            }
-            catch
-            {
-                DisconnectInternal();
-                throw;
-            }
-
-            if (rawFrame is null)
-            {
-                DisconnectInternal();
-                throw new DfsException(ErrorCode.Unavailable, "Connection closed by metadata server (EOF).");
-            }
-
-            if (rawFrame.Type == MessageType.Error)
-            {
-                ErrorResponse error;
                 try
                 {
-                    error = FrameSerialization.DeserializeJson<ErrorResponse>(rawFrame.Payload);
+                    await FrameCodec.WriteMessageAsync(_stream!, requestType, request, token).ConfigureAwait(false);
                 }
                 catch
                 {
                     DisconnectInternal();
                     throw;
+                }
+
+                RawFrame? receivedFrame;
+                try
+                {
+                    receivedFrame = await FrameCodec.ReadRawFrameAsync(_stream!, token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    DisconnectInternal();
+                    throw;
+                }
+
+                if (receivedFrame is null)
+                {
+                    DisconnectInternal();
+                    throw new DfsException(ErrorCode.Unavailable, "Connection closed by metadata server (EOF).");
+                }
+
+                if (receivedFrame.Type != MessageType.Error)
+                {
+                    rawFrame = receivedFrame;
+                    break;
+                }
+
+                ErrorResponse error;
+                try
+                {
+                    error = FrameSerialization.DeserializeJson<ErrorResponse>(receivedFrame.Payload);
+                }
+                catch
+                {
+                    DisconnectInternal();
+                    throw;
+                }
+
+                if (error.Code == ErrorCode.NotLeader)
+                {
+                    rejectedEndpoints.Add(_connectedEndpoint!);
+                    if (rejectedEndpoints.Count >= Math.Max(3, _endpoints.Count * 2))
+                    {
+                        DisconnectInternal();
+                        throw new DfsException(error.Code, error.Message, error.Details);
+                    }
+
+                    var candidates = new List<string>();
+                    if (error.Details is not null &&
+                        error.Details.TryGetValue("leader", out var leaderValue) &&
+                        leaderValue.ValueKind == JsonValueKind.String)
+                    {
+                        var leader = leaderValue.GetString()?.Trim();
+                        if (!string.IsNullOrWhiteSpace(leader) && !rejectedEndpoints.Contains(leader))
+                        {
+                            try
+                            {
+                                ParseEndpoint(leader);
+                                candidates.Add(leader);
+                            }
+                            catch (ArgumentException)
+                            {
+                                // An invalid hint must not prevent trying configured endpoints.
+                            }
+                        }
+                    }
+
+                    candidates.AddRange(_endpoints.Select(endpoint => endpoint?.Trim() ?? string.Empty)
+                        .Where(endpoint => !rejectedEndpoints.Contains(endpoint) &&
+                            !candidates.Contains(endpoint, StringComparer.OrdinalIgnoreCase)));
+                    DisconnectInternal();
+                    if (candidates.Count == 0)
+                    {
+                        throw new DfsException(error.Code, error.Message, error.Details);
+                    }
+
+                    await ConnectInternalAsync(token, candidates, rejectedEndpoints).ConfigureAwait(false);
+                    continue;
                 }
 
                 if (requiresSession && error.Code == ErrorCode.Unauthorized)
@@ -751,6 +1186,14 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         }
         finally
         {
+            if (requestType == MessageType.Logout)
+            {
+                lock (_sessionLock)
+                {
+                    ClearSessionLocked(expired: false);
+                }
+            }
+
             _streamLock.Release();
         }
     }

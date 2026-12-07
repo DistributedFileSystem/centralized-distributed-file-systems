@@ -170,4 +170,9 @@ public interface IDfsClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>All registered Data Servers.</returns>
     Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Gets the full cluster status including Data Servers and Metadata Nodes.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The <see cref="ClusterStatusResponse"/> containing registered Data Servers and Raft Metadata Nodes.</returns>
+    Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken cancellationToken = default);
 }

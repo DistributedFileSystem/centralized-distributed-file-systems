@@ -1,0 +1,202 @@
+x-dfs-service: &dfs-service
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  networks:
+    - dfs-net
+
+services:
+  metadata-1:
+    <<: *dfs-service
+    container_name: dfs-metadata-1
+    profiles: ["metadata"]
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:7000:7000"
+    volumes:
+      - metadata-1-data:/data
+    environment:
+      NODE_ROLE: metadata
+      NODE_ID: m1
+      LISTEN_PORT: "7000"
+      ADVERTISE_HOST: metadata-1
+      RAFT_PORT: "7100"
+      RAFT_PEERS: "m1=metadata-1:7100|metadata-1:7000,m2=metadata-2:7100|metadata-2:7000,m3=metadata-3:7100|metadata-3:7000"
+      METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
+      DATA_DIR: /data
+      TOKEN_KEY: ${TOKEN_KEY:-}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      KEEP_VERSIONS: ${KEEP_VERSIONS:-5}
+      REPLICATION_FACTOR: ${REPLICATION_FACTOR:-1}
+      ALLOW_SAME_HOST_REPLICAS: ${ALLOW_SAME_HOST_REPLICAS:-true}
+      SNAPSHOT_INTERVAL_OPS: ${SNAPSHOT_INTERVAL_OPS:-100}
+      UPLOAD_TIMEOUT_MINUTES: ${UPLOAD_TIMEOUT_MINUTES:-60}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/7000'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  metadata-2:
+    <<: *dfs-service
+    container_name: dfs-metadata-2
+    profiles: ["metadata"]
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:7010:7000"
+    volumes:
+      - metadata-2-data:/data
+    environment:
+      NODE_ROLE: metadata
+      NODE_ID: m2
+      LISTEN_PORT: "7000"
+      ADVERTISE_HOST: metadata-2
+      RAFT_PORT: "7100"
+      RAFT_PEERS: "m1=metadata-1:7100|metadata-1:7000,m2=metadata-2:7100|metadata-2:7000,m3=metadata-3:7100|metadata-3:7000"
+      METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
+      DATA_DIR: /data
+      TOKEN_KEY: ${TOKEN_KEY:-}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      KEEP_VERSIONS: ${KEEP_VERSIONS:-5}
+      REPLICATION_FACTOR: ${REPLICATION_FACTOR:-1}
+      ALLOW_SAME_HOST_REPLICAS: ${ALLOW_SAME_HOST_REPLICAS:-true}
+      SNAPSHOT_INTERVAL_OPS: ${SNAPSHOT_INTERVAL_OPS:-100}
+      UPLOAD_TIMEOUT_MINUTES: ${UPLOAD_TIMEOUT_MINUTES:-60}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/7000'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  metadata-3:
+    <<: *dfs-service
+    container_name: dfs-metadata-3
+    profiles: ["metadata"]
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:7020:7000"
+    volumes:
+      - metadata-3-data:/data
+    environment:
+      NODE_ROLE: metadata
+      NODE_ID: m3
+      LISTEN_PORT: "7000"
+      ADVERTISE_HOST: metadata-3
+      RAFT_PORT: "7100"
+      RAFT_PEERS: "m1=metadata-1:7100|metadata-1:7000,m2=metadata-2:7100|metadata-2:7000,m3=metadata-3:7100|metadata-3:7000"
+      METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
+      DATA_DIR: /data
+      TOKEN_KEY: ${TOKEN_KEY:-}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      KEEP_VERSIONS: ${KEEP_VERSIONS:-5}
+      REPLICATION_FACTOR: ${REPLICATION_FACTOR:-1}
+      ALLOW_SAME_HOST_REPLICAS: ${ALLOW_SAME_HOST_REPLICAS:-true}
+      SNAPSHOT_INTERVAL_OPS: ${SNAPSHOT_INTERVAL_OPS:-100}
+      UPLOAD_TIMEOUT_MINUTES: ${UPLOAD_TIMEOUT_MINUTES:-60}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/7000'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  data-1:
+    <<: *dfs-service
+    container_name: dfs-data-1
+    profiles: ["data"]
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:7001:7001"
+    volumes:
+      - data-1-data:/data
+    environment:
+      NODE_ROLE: data
+      NODE_ID: ds-1
+      LISTEN_PORT: "7001"
+      ADVERTISE_HOST: ${DATA_ADVERTISE_HOST:-127.0.0.1}
+      METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
+      DATA_DIR: /data
+      TOKEN_KEY: ${TOKEN_KEY:-}
+
+  data-2:
+    <<: *dfs-service
+    container_name: dfs-data-2
+    profiles: ["data"]
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:7002:7002"
+    volumes:
+      - data-2-data:/data
+    environment:
+      NODE_ROLE: data
+      NODE_ID: ds-2
+      LISTEN_PORT: "7002"
+      ADVERTISE_HOST: ${DATA_ADVERTISE_HOST:-127.0.0.1}
+      METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
+      DATA_DIR: /data
+      TOKEN_KEY: ${TOKEN_KEY:-}
+
+  data-3:
+    <<: *dfs-service
+    container_name: dfs-data-3
+    profiles: ["data"]
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:7003:7003"
+    volumes:
+      - data-3-data:/data
+    environment:
+      NODE_ROLE: data
+      NODE_ID: ds-3
+      LISTEN_PORT: "7003"
+      ADVERTISE_HOST: ${DATA_ADVERTISE_HOST:-127.0.0.1}
+      METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
+      DATA_DIR: /data
+      TOKEN_KEY: ${TOKEN_KEY:-}
+
+  data-4:
+    <<: *dfs-service
+    container_name: dfs-data-4
+    profiles: ["data"]
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:7004:7004"
+    volumes:
+      - data-4-data:/data
+    environment:
+      NODE_ROLE: data
+      NODE_ID: ds-4
+      LISTEN_PORT: "7004"
+      ADVERTISE_HOST: ${DATA_ADVERTISE_HOST:-127.0.0.1}
+      METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
+      DATA_DIR: /data
+      TOKEN_KEY: ${TOKEN_KEY:-}
+
+  data-5:
+    <<: *dfs-service
+    container_name: dfs-data-5
+    profiles: ["data"]
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:7005:7005"
+    volumes:
+      - data-5-data:/data
+    environment:
+      NODE_ROLE: data
+      NODE_ID: ds-5
+      LISTEN_PORT: "7005"
+      ADVERTISE_HOST: ${DATA_ADVERTISE_HOST:-127.0.0.1}
+      METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
+      DATA_DIR: /data
+      TOKEN_KEY: ${TOKEN_KEY:-}
+
+networks:
+  dfs-net:
+    driver: bridge
+
+volumes:
+  metadata-1-data:
+  metadata-2-data:
+  metadata-3-data:
+  data-1-data:
+  data-2-data:
+  data-3-data:
+  data-4-data:
+  data-5-data:

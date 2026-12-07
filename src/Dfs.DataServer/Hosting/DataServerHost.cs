@@ -376,6 +376,17 @@ public sealed class DataServerHost : IAsyncDisposable
             if (!string.Equals(response.Sha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
                 throw new DfsException(ErrorCode.Internal, $"Replication target '{target}' returned a mismatched sha256.");
         }
+        catch (DfsException ex) when (ex.Code == ErrorCode.Internal &&
+                                      ex.Message.Contains("handshake", StringComparison.OrdinalIgnoreCase) &&
+                                      !cancellationToken.IsCancellationRequested)
+        {
+            // A target can close the connection during handshake, which the framing
+            // layer reports as an Internal error. From the pipeline's perspective
+            // that target is unavailable and the client must re-plan the upload.
+            throw new DfsException(
+                ErrorCode.Unavailable,
+                $"Replication target '{target}' is unavailable: {ex.Message}");
+        }
         catch (Exception ex) when ((ex is SocketException or IOException or OperationCanceledException) && !cancellationToken.IsCancellationRequested)
         {
             throw new DfsException(ErrorCode.Unavailable, $"Replication target '{target}' is unavailable: {ex.Message}");

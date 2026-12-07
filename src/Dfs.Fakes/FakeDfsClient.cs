@@ -65,6 +65,22 @@ public sealed class FakeDfsClient : IDfsClient
             [new("d-demo", "127.0.0.1:7001", DataServerStatus.Alive, 1024 * 1024, 1024 * 1024 - FakeSamples.Content.Length, 1, DateTime.UtcNow)]);
     }
 
+    public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken cancellationToken = default)
+    {
+        RequireLogin(cancellationToken);
+        var dataServers = new ValueList<DataServerInfo>(
+        [
+            new("d-demo", "127.0.0.1:7001", DataServerStatus.Alive, 1024 * 1024, 1024 * 1024 - FakeSamples.Content.Length, 1, DateTime.UtcNow)
+        ]);
+        var metadataNodes = new ValueList<MetadataNodeInfo>(
+        [
+            new("m1", "127.0.0.1:7000", MetadataNodeRole.Leader, true, 1),
+            new("m2", "127.0.0.1:7010", MetadataNodeRole.Follower, false, 1),
+            new("m3", "127.0.0.1:7020", MetadataNodeRole.Follower, false, 1)
+        ]);
+        return Task.FromResult(new ClusterStatusResponse(Guid.NewGuid().ToString("D"), dataServers, metadataNodes));
+    }
+
     private static ItemInfo Find(string path) => FakeSamples.Items.FirstOrDefault(item => item.Path == path)
         ?? throw new DfsException(ErrorCode.NotFound, $"No demo item at {path}.");
 

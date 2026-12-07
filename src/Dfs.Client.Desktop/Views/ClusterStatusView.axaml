@@ -8,7 +8,7 @@
              x:Class="Dfs.Client.Desktop.Views.ClusterStatusView"
              x:DataType="vm:ClusterStatusViewModel">
 
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Background="#FFFFFF" Margin="24">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Background="#FFFFFF" Margin="24">
         <!-- 1. Header & Refresh Controls -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
             <StackPanel Grid.Column="0" Spacing="4">
@@ -16,7 +16,7 @@
                            FontSize="20"
                            FontWeight="Bold"
                            Foreground="#0F172A" />
-                <TextBlock Text="Theo dõi trạng thái nhịp tim (Heartbeat), dung lượng khả dụng và số lượng chunk trên các Data Server"
+                <TextBlock Text="{Binding MetadataSectionSubtitle}"
                            FontSize="12"
                            Foreground="#64748B" />
             </StackPanel>
@@ -78,6 +78,48 @@
                     <TextBlock Grid.Column="1"
                                Text="{Binding DeadServerWarningText}"
                                Foreground="#92400E"
+                               FontWeight="SemiBold"
+                               FontSize="12"
+                               VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <Border Background="#EFF6FF"
+                    BorderBrush="#93C5FD"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="14,10"
+                    IsVisible="{Binding HasLeaderChange}">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <TextBlock Grid.Column="0" Text="ℹ️" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding LeaderChangeMessage}"
+                               Foreground="#1E40AF"
+                               FontWeight="SemiBold"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="2"
+                            Content="✕"
+                            Command="{Binding DismissLeaderChangeCommand}"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="#1E40AF"
+                            Padding="6,2" />
+                </Grid>
+            </Border>
+
+            <Border Background="#FEF2F2"
+                    BorderBrush="#FCA5A5"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="14,10"
+                    IsVisible="{Binding HasQuorumWarning}">
+                <Grid ColumnDefinitions="Auto,*">
+                    <TextBlock Grid.Column="0" Text="🛑" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="Mất Raft Quorum — Hệ thống tạm ngưng tiếp nhận thao tác ghi"
+                               Foreground="#991B1B"
                                FontWeight="SemiBold"
                                FontSize="12"
                                VerticalAlignment="Center" />
@@ -154,7 +196,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- Card 4: Metadata Architecture -->
+            <!-- Card 4: Metadata Cluster -->
             <Border Grid.Column="3"
                     Background="#F8FAFC"
                     BorderBrush="#E2E8F0"
@@ -162,15 +204,74 @@
                     CornerRadius="8"
                     Padding="14,12">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="METADATA SERVER" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
-                    <TextBlock Text="1 Metadata Server" FontSize="16" FontWeight="Bold" Foreground="#0F172A" />
+                    <TextBlock Text="METADATA CLUSTER" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                    <TextBlock Text="{Binding MetadataClusterSummaryText}" FontSize="14" FontWeight="Bold" Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding LastUpdatedText}" FontSize="11" Foreground="#64748B" />
                 </StackPanel>
             </Border>
         </Grid>
 
+        <!-- 3B. Raft Metadata Nodes (Stage 2) -->
+        <StackPanel Grid.Row="3"
+                    Spacing="8"
+                    Margin="0,0,0,16"
+                    IsVisible="{Binding HasMetadataNodes}">
+            <TextBlock Text="CỤM METADATA NODES (RAFT QUORUM)"
+                       FontSize="11"
+                       FontWeight="Bold"
+                       Foreground="#475569" />
+            <ItemsControl ItemsSource="{Binding MetadataNodes}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="3" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type m:UiMetadataNodeItem}">
+                        <Border Background="{Binding CardBackground}"
+                                BorderBrush="{Binding CardBorderBrush}"
+                                BorderThickness="{Binding CardBorderThickness}"
+                                CornerRadius="8"
+                                Padding="14,12"
+                                Margin="0,0,10,0">
+                            <StackPanel Spacing="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding NodeId}"
+                                               FontSize="14"
+                                               FontWeight="Bold"
+                                               FontFamily="Consolas, Cascadia Mono, monospace"
+                                               Foreground="#0F172A"
+                                               VerticalAlignment="Center" />
+                                    <Border Grid.Column="1"
+                                            Background="{Binding RoleBadgeBackground}"
+                                            CornerRadius="4"
+                                            Padding="8,3"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding RoleText}"
+                                                   FontSize="10"
+                                                   FontWeight="Bold"
+                                                   Foreground="{Binding RoleBadgeForeground}" />
+                                    </Border>
+                                </Grid>
+                                <TextBlock Text="{Binding Address}"
+                                           FontSize="12"
+                                           FontFamily="Consolas, Cascadia Mono, monospace"
+                                           Foreground="#334155"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding TermText}"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="#475569" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+
         <!-- 4. Table Header -->
-        <Border Grid.Row="3"
+        <Border Grid.Row="4"
                 Background="#F1F5F9"
                 BorderBrush="#CBD5E1"
                 BorderThickness="1"
@@ -187,7 +288,7 @@
         </Border>
 
         <!-- 5. Table Body & Empty/Loading State -->
-        <Border Grid.Row="4"
+        <Border Grid.Row="5"
                 BorderBrush="#CBD5E1"
                 BorderThickness="1,0,1,1"
                 CornerRadius="0,0,6,6"
@@ -298,8 +399,8 @@
             </Panel>
         </Border>
 
-        <!-- 6. Stage 1 Footer Note -->
-        <Border Grid.Row="5"
+        <!-- 6. Stage 2 Footer Note -->
+        <Border Grid.Row="6"
                 Background="#F8FAFC"
                 BorderBrush="#E2E8F0"
                 BorderThickness="1"
@@ -308,7 +409,7 @@
                 Margin="0,12,0,0">
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0"
-                           Text="Ghi chú Stage 1: Hệ thống vận hành với 1 Metadata Server và 1 bản sao/chunk. Data Server quá 9 giây (3 chu kỳ heartbeat) không phản hồi sẽ chuyển sang trạng thái DEAD."
+                           Text="Ghi chú: Cụm Metadata vận hành theo Raft quorum; khi Leader thay đổi, client tự động chuyển hướng qua NotLeader. Data Server quá 9 giây (3 chu kỳ heartbeat) không phản hồi sẽ chuyển sang trạng thái DEAD."
                            FontSize="11"
                            Foreground="#64748B"
                            TextWrapping="Wrap"

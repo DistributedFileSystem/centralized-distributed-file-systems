@@ -740,7 +740,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
 
         await Parallel.ForEachAsync(chunks, parallelOptions, async (chunk, ct) =>
         {
-            var data = await ReadChunkFromDataServerAsync(chunk, ct).ConfigureAwait(false);
+            var data = await ReadChunkFromDataServerAsync(openResponse.Item.Id, openResponse.Version, chunk, ct).ConfigureAwait(false);
             chunkBuffers[chunk.Index] = data;
 
             lock (downloadProgressLock)
@@ -759,12 +759,15 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     }
 
     private async Task<byte[]> ReadChunkFromDataServerAsync(
+        string itemId,
+        int version,
         OpenChunk chunk,
         CancellationToken cancellationToken)
     {
         Exception? lastEx = null;
         foreach (var serverEndpoint in chunk.Servers)
         {
+            var checksumMismatch = false;
             try
             {
                 using var client = new TcpClient();
@@ -792,9 +795,13 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 {
                     throw new DfsException(ErrorCode.Unavailable, $"Data server '{serverEndpoint}' closed the connection while reading chunk '{chunk.ChunkId}'.");
                 }
-                if (frame.Header.RequestId != readReqId || frame.Header.ChunkId != chunk.ChunkId ||
-                    frame.Header.Size != chunk.Size || frame.ChunkBytes.Length != chunk.Size)
+                if (frame.Header.RequestId != readReqId || frame.Header.ChunkId != chunk.ChunkId)
                     throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned invalid metadata for chunk '{chunk.ChunkId}'.");
+                if (frame.Header.Size != chunk.Size || frame.ChunkBytes.Length != chunk.Size)
+                {
+                    checksumMismatch = true;
+                    throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned an invalid size for chunk '{chunk.ChunkId}'.");
+                }
 
                 var bytes = frame.ChunkBytes.ToArray();
 
@@ -802,6 +809,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 if (!string.Equals(actualSha, chunk.Sha256, StringComparison.OrdinalIgnoreCase) ||
                     !string.Equals(frame.Header.Sha256, chunk.Sha256, StringComparison.OrdinalIgnoreCase))
                 {
+                    checksumMismatch = true;
                     throw new DfsException(ErrorCode.Internal, $"Data server '{serverEndpoint}' returned a checksum mismatch for chunk '{chunk.ChunkId}'.");
                 }
 
@@ -810,11 +818,31 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 lastEx = ex;
+                if (ex is not DfsException { Code: ErrorCode.TokenInvalid or ErrorCode.TokenExpired or ErrorCode.BadRequest })
+                    await TryReportBadReplicaAsync(itemId, version, chunk.ChunkId, serverEndpoint,
+                        checksumMismatch ? "ChecksumMismatch" : "Unavailable", cancellationToken).ConfigureAwait(false);
             }
         }
 
         if (lastEx is DfsException dfsEx) throw dfsEx;
         throw new DfsException(ErrorCode.Unavailable, $"Failed to read chunk '{chunk.ChunkId}' from any data server: {lastEx?.Message}");
+    }
+
+    private async Task TryReportBadReplicaAsync(
+        string itemId, int version, string chunkId, string server, string reason, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var requestId = Guid.NewGuid().ToString("D");
+            await SendAndReceiveAsync<ReportBadReplica, ReportBadReplicaResponse>(
+                requestId, MessageType.ReportBadReplica, MessageType.ReportBadReplicaResponse,
+                session => new ReportBadReplica(requestId, session!, itemId, version, chunkId, server, reason),
+                requiresSession: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Reporting must not prevent a healthy replica from serving the read.
+        }
     }
 
     /// <inheritdoc />

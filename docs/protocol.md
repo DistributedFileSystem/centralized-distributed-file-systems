@@ -47,6 +47,7 @@
 | `0x31` | `CommitUpload` | Client → Metadata | 1 |
 | `0x32` | `AbortUpload` | Client → Metadata | 1 |
 | `0x33` | `Open` | Client → Metadata | 1 |
+| `0x34` | `ReportBadReplica` | Client → Metadata | 2 |
 | `0x40` | `WriteChunk` | Client → Data Server | 1 |
 | `0x41` | `ReadChunk` | Client → Data Server | 1 |
 | `0x42` | `DeleteChunk` | Metadata → Data Server | 1 |
@@ -184,6 +185,8 @@ Response: `{ "requestId": "…", "chunkId": "c-01H…", "size": 4194304, "sha256
 
 **ReadChunk** — request (JSON thường): `{ "requestId": "…", "chunkId": "c-01H…", "token": "…" }`.
 Response dạng chunk framing, header: `{ "requestId": "…", "chunkId": "c-01H…", "size": 4194304, "sha256": "9f86d0…" }` + raw bytes. Chunk không có → `NotFound`.
+
+**ReportBadReplica** — sau khi một bản sao đọc lỗi hoặc sai checksum, client gửi tới Metadata leader: `{ "requestId": "…", "session": "…", "itemId": "…", "version": 1, "chunkId": "…", "server": "192.168.10.13:7001", "reason": "ChecksumMismatch" }` → `{ "requestId": "…" }`. `reason` là `ChecksumMismatch` hoặc `Unavailable`. Leader xác thực session và quyền `file.read`, kiểm tra bản sao thuộc đúng version, rồi ghi báo cáo vào audit log. Client tiếp tục đọc bản sao kế tiếp dù gửi báo cáo thất bại.
 
 **DeleteChunk** (Metadata → Data Server, không dùng token của user) — `{ "requestId": "…", "chunkIds": ["c-01H…"] }` → `{ "requestId": "…", "deleted": 1 }`. Chunk không tồn tại được coi là đã xoá. Stage 1: Data Server tin Metadata Server trong LAN.
 

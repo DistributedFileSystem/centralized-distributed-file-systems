@@ -53,3 +53,9 @@ public sealed record Open(string RequestId, string Session, string Path, int Ver
 /// <param name="ChunkSize">Chunk size in bytes.</param>
 /// <param name="Chunks">Chunks to read, each with locations and a read token.</param>
 public sealed record OpenResponse(string RequestId, ItemInfo Item, int Version, long Size, int ChunkSize, ValueList<OpenChunk> Chunks);
+
+/// <summary>Report a replica that failed a read or checksum verification (0x34).</summary>
+public sealed record ReportBadReplica(string RequestId, string Session, string ItemId, int Version, string ChunkId, string Server, string Reason);
+
+/// <summary>Acknowledges a replica failure report (0xB4).</summary>
+public sealed record ReportBadReplicaResponse(string RequestId);

@@ -3,9 +3,10 @@ using System.Text;
 using Dfs.Client.Core;
 using Dfs.Shared.Messages;
 
-string server = Environment.GetEnvironmentVariable("METADATA_ENDPOINTS") ?? "127.0.0.1:7000";
+string server = Environment.GetEnvironmentVariable("METADATA_ENDPOINTS") ?? DfsClientOptions.DefaultEndpoint;
 string user = Environment.GetEnvironmentVariable("ADMIN_USER") ?? "admin";
 string? password = Environment.GetEnvironmentVariable("ADMIN_PASSWORD");
+string? tlsCaPath = Environment.GetEnvironmentVariable("TLS_CA_CERT_PATH");
 var cmdArgs = new List<string>();
 
 for (int i = 0; i < args.Length; i++)
@@ -24,6 +25,9 @@ for (int i = 0; i < args.Length; i++)
         case "--password":
             if (i + 1 < args.Length) password = args[++i];
             break;
+        case "--ca":
+            if (i + 1 < args.Length) tlsCaPath = args[++i];
+            break;
         case "-h":
         case "--help":
             PrintHelp();
@@ -40,7 +44,13 @@ if (string.IsNullOrEmpty(password))
     password = ReadPassword();
 }
 
-await using var client = new DfsClient(server);
+var options = new DfsClientOptions
+{
+    MetadataEndpoints = DfsClientOptions.ParseEndpoints(server),
+    TlsCaCertificatePath = string.IsNullOrWhiteSpace(tlsCaPath) ? null : tlsCaPath
+};
+
+await using var client = new DfsClient(options);
 
 try
 {
@@ -61,7 +71,7 @@ if (cmdArgs.Count > 0)
     return ok ? 0 : 1;
 }
 
-Console.WriteLine("Type 'help' for commands, 'smoke' for end-to-end backend test, or 'exit' to quit.");
+Console.WriteLine("Type 'help' for commands, 'clear' to clear screen, or 'exit' to quit.");
 while (true)
 {
     Console.Write("dfs> ");
@@ -103,7 +113,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
                 var status = await client.ClusterStatusDetailsAsync();
                 if (status.MetadataNodes is { Count: > 0 })
                 {
-                    Console.WriteLine("Metadata Nodes:");
+                    Console.WriteLine($"Metadata Nodes ({status.MetadataNodes.Count}):");
                     foreach (var m in status.MetadataNodes)
                     {
                         Console.WriteLine($"  {m.NodeId,-8} {m.Address,-22} role={m.Role,-10} leader={m.IsLeader,-5} term={m.Term} health={m.Health}");
@@ -155,14 +165,14 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
                     Console.Error.WriteLine($"[ERROR] Local file not found: '{localPath}'");
                     return false;
                 }
-                if (parts.Length > 3 && !int.TryParse(parts[3], out var baseVersion))
+                int baseVersion = 0;
+                if (parts.Length > 3 && !int.TryParse(parts[3], out baseVersion))
                 {
                     Console.Error.WriteLine($"[ERROR] Invalid baseVersion '{parts[3]}' (expected integer, e.g. 0 for new file or 1 for v2).");
                     return false;
                 }
-                var ver = parts.Length > 3 ? int.Parse(parts[3]) : 0;
                 await using var fs = File.OpenRead(localPath);
-                var res = await client.UploadFileAsync(remotePath, fs, ver);
+                var res = await client.UploadFileAsync(remotePath, fs, baseVersion);
                 Console.WriteLine($"Uploaded {localPath} -> {res.Item.Path} (v{res.Version}, {res.Item.Size} bytes)");
                 return true;
             }
@@ -172,12 +182,17 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
                 RequireArgs(parts, 3, "download <remotePath> <localPath> [version]");
                 var remotePath = NormalizePath(parts[1]);
                 var localPath = parts[2];
-                if (parts.Length > 3 && !int.TryParse(parts[3], out _))
+                int version = 0;
+                if (parts.Length > 3 && !int.TryParse(parts[3], out version))
                 {
                     Console.Error.WriteLine($"[ERROR] Invalid version '{parts[3]}' (expected integer, 0 = latest).");
                     return false;
                 }
-                var version = parts.Length > 3 ? int.Parse(parts[3]) : 0;
+                var parentDir = Path.GetDirectoryName(Path.GetFullPath(localPath));
+                if (!string.IsNullOrEmpty(parentDir))
+                {
+                    Directory.CreateDirectory(parentDir);
+                }
                 await using (var fs = File.Create(localPath))
                 {
                     await client.DownloadFileAsync(remotePath, fs, version);
@@ -238,7 +253,11 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "create-role":
             {
                 RequireArgs(parts, 4, "create-role <name> <System|Item> <perm1,perm2,...>");
-                var scope = Enum.Parse<RoleScope>(parts[2], ignoreCase: true);
+                if (!Enum.TryParse<RoleScope>(parts[2], ignoreCase: true, out var scope))
+                {
+                    Console.Error.WriteLine($"[ERROR] Invalid scope '{parts[2]}'. Use 'System' or 'Item'.");
+                    return false;
+                }
                 var perms = parts[3].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 var role = await client.CreateRoleAsync(parts[1], scope, perms);
                 Console.WriteLine($"Created role: {role.Id} ({role.Name}, scope={role.Scope}, perms=[{string.Join(", ", role.Permissions)}])");
@@ -254,29 +273,22 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
                 return true;
             }
 
-            case "users":
-            {
-                var users = await client.ListUsersAsync();
-                foreach (var u in users)
-                {
-                    Console.WriteLine($"  {u.Id}  {u.Username,-16} disabled={u.Disabled}");
-                }
-                return true;
-            }
-
             case "audit":
             {
-                var limit = parts.Length > 1 ? int.Parse(parts[1]) : 20;
+                int limit = 20;
+                if (parts.Length > 1 && (!int.TryParse(parts[1], out limit) || limit < 1 || limit > 1000))
+                {
+                    Console.Error.WriteLine($"[ERROR] Invalid limit '{parts[1]}' (expected integer between 1 and 1000).");
+                    return false;
+                }
                 var entries = await client.ListAuditAsync(limit: limit);
+                Console.WriteLine($"Audit entries ({entries.Count}):");
                 foreach (var a in entries)
                 {
                     Console.WriteLine($"  #{a.Seq,-5} {a.Time:HH:mm:ss} user={a.UserId} action={a.Action,-14} target={a.Target} allowed={a.Allowed}");
                 }
                 return true;
             }
-
-            case "smoke":
-                return await RunSmokeTestAsync(client);
 
             default:
                 Console.WriteLine($"Unknown command '{cmd}'. Type 'help' for usage.");
@@ -298,61 +310,6 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
         Console.Error.WriteLine($"[ERROR] {ex.GetType().Name}: {ex.Message}");
         return false;
     }
-}
-
-static async Task<bool> RunSmokeTestAsync(DfsClient client)
-{
-    var tag = DateTime.UtcNow.ToString("yyyyMMddHHmmss");
-    var folder = $"/cli-smoke-{tag}";
-    var file = $"{folder}/hello.txt";
-    var payload = Encoding.UTF8.GetBytes($"DFS CLI smoke test at {DateTime.UtcNow:O}\n" + new string('A', 4096));
-    var expectedHash = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
-
-    Console.WriteLine("=== [1/6] Cluster Status ===");
-    var status = await client.ClusterStatusDetailsAsync();
-    var alive = status.DataServers.Count(d => d.Status == DataServerStatus.Alive);
-    Console.WriteLine($"Data servers: {status.DataServers.Count} total, {alive} Alive");
-    foreach (var ds in status.DataServers)
-        Console.WriteLine($"  - {ds.NodeId} ({ds.Address}): {ds.Status}, chunks={ds.ChunkCount}");
-    if (alive == 0)
-    {
-        Console.Error.WriteLine("FAIL: No Alive data servers available for upload.");
-        return false;
-    }
-
-    Console.WriteLine($"=== [2/6] Create Folder {folder} ===");
-    await client.CreateFolderAsync(folder);
-
-    Console.WriteLine($"=== [3/6] Upload {file} ({payload.Length} bytes) ===");
-    using (var upStream = new MemoryStream(payload))
-    {
-        var committed = await client.UploadFileAsync(file, upStream, baseVersion: 0);
-        Console.WriteLine($"Committed v{committed.Version}, size={committed.Item.Size}");
-    }
-
-    Console.WriteLine($"=== [4/6] List & Versions ===");
-    var items = await client.ListDirAsync(folder);
-    var versions = await client.ListVersionsAsync(file);
-    Console.WriteLine($"Dir entries: {items.Count}, Versions: {versions.Count}");
-
-    Console.WriteLine($"=== [5/6] Download & Verify SHA-256 ===");
-    using (var downStream = new MemoryStream())
-    {
-        await client.DownloadFileAsync(file, downStream);
-        var actualHash = Convert.ToHexString(SHA256.HashData(downStream.ToArray())).ToLowerInvariant();
-        if (!string.Equals(expectedHash, actualHash, StringComparison.OrdinalIgnoreCase))
-        {
-            Console.Error.WriteLine($"FAIL: SHA-256 mismatch! expected={expectedHash}, actual={actualHash}");
-            return false;
-        }
-        Console.WriteLine($"SHA-256 verified: {actualHash}");
-    }
-
-    Console.WriteLine($"=== [6/6] Cleanup {folder} ===");
-    await client.DeleteItemAsync(file);
-    await client.DeleteItemAsync(folder);
-    Console.WriteLine("PASS: Full backend smoke test succeeded!");
-    return true;
 }
 
 static string NormalizePath(string path)
@@ -404,18 +361,17 @@ static string ReadPassword()
 static void PrintHelp()
 {
     Console.WriteLine("""
-    DFS Backend Test CLI (no GUI required)
+    DFS CLI Client (Production)
     Usage:
-      dotnet run --project src/Dfs.Client.Cli -- [-s host:port] [-u user] [-p pass] [command args...]
+      dotnet run --project src/Dfs.Client.Cli -- [-s host:port] [-u user] [-p pass] [--ca certPath] [command args...]
 
     Commands:
-      smoke                                Run full E2E flow (cluster -> mkdir -> upload -> ls -> download -> verify -> rm)
       cluster                              Show Metadata & Data Server cluster status
       ls [path]                            List directory (default: /)
       stat <path>                          Show file/folder metadata
       mkdir <path>                         Create folder
-      upload <local> <remote> [baseVer]    Upload local file
-      download <remote> <local> [ver]      Download file and print SHA-256
+      upload <local> <remote> [baseVer]    Upload local file (baseVer: 0 for new, N for vN+1)
+      download <remote> <local> [ver]      Download file and print SHA-256 (ver: 0 = latest)
       versions <path>                      List file versions
       rename <path> <newName>              Rename item
       mv <path> <newParentPath>            Move item
@@ -423,8 +379,7 @@ static void PrintHelp()
       roles                                List RBAC roles & permissions
       create-role <name> <Scope> <perms>   Create custom role (Scope: System|Item, comma-separated perms)
       update-role <roleId> <perms>         Update role permissions (comma-separated)
-      audit [limit]                        List recent audit logs (default: 20)
-      users                                List users (pending M2-13)
+      audit [limit]                        List recent audit logs (1-1000, default: 20)
       clear                                Clear the console screen
       exit                                 Quit interactive mode
     """);

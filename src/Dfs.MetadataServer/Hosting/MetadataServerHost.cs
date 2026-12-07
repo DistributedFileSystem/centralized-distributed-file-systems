@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -267,15 +268,20 @@ public sealed class MetadataServerHost : IAsyncDisposable
     public int CheckDeadServers()
     {
         var cutoff = _timeProvider.GetUtcNow().UtcDateTime - TimeSpan.FromSeconds(9);
+        var marked = 0;
         if (Store is MetadataStore concreteStore)
         {
-            return concreteStore.MarkDeadServers(cutoff);
+            marked = concreteStore.MarkDeadServers(cutoff);
         }
-        if (_raftStateAdapter is not null && Store is RaftMetadataStore { IsLeader: true })
+        else if (_raftStateAdapter is not null && Store is RaftMetadataStore { IsLeader: true })
         {
-            return _raftStateAdapter.MarkDeadServers(cutoff);
+            marked = _raftStateAdapter.MarkDeadServers(cutoff);
         }
-        return 0;
+        if (marked > 0)
+        {
+            Log($"Marked {marked} data server(s) as Dead (heartbeat timeout > 9s).");
+        }
+        return marked;
     }
 
     /// <summary>
@@ -404,13 +410,18 @@ public sealed class MetadataServerHost : IAsyncDisposable
         }
     }
 
+    private void Log(string message)
+        => Console.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] [Metadata:{Config.NodeId}] {message}");
+
     private async Task HandleConnectionAsync(TcpClient client, CancellationToken cancellationToken)
     {
+        var remote = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
         using (client)
         await using (var stream = client.GetStream())
         {
             try
             {
+                Log($"CONN accepted from {remote}");
                 var hello = await HandshakeHandler.ServerHandshakeAsync(
                     stream,
                     Config.NodeId,
@@ -419,8 +430,11 @@ public sealed class MetadataServerHost : IAsyncDisposable
 
                 if (hello is null)
                 {
+                    Log($"CONN closed before handshake from {remote}");
                     return;
                 }
+
+                Log($"HELLO ok from {remote} (nodeType={hello.NodeType}, proto=v{hello.ProtocolVersion})");
 
                 // Keep reading and dispatching request frames until the client closes the connection or cancellation is triggered.
                 while (!cancellationToken.IsCancellationRequested)
@@ -432,6 +446,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     }
                     catch (DfsException ex)
                     {
+                        Log($"FRAME error from {remote}: {ex.Code} - {ex.Message}");
                         await WriteErrorAsync(stream, Guid.NewGuid().ToString("D"), ex.Code, ex.Message, ex.Details, cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -441,7 +456,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         break;
                     }
 
-                    await DispatchFrameAsync(stream, frame, cancellationToken).ConfigureAwait(false);
+                    await DispatchFrameAsync(stream, frame, remote, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (DfsException)
@@ -460,11 +475,18 @@ public sealed class MetadataServerHost : IAsyncDisposable
             {
                 // Client dropped connection
             }
+            finally
+            {
+                Log($"CONN closed {remote}");
+            }
         }
     }
 
-    private async Task DispatchFrameAsync(Stream stream, RawFrame frame, CancellationToken cancellationToken)
+    private async Task DispatchFrameAsync(Stream stream, RawFrame frame, string remote, CancellationToken cancellationToken)
     {
+        var sw = Stopwatch.StartNew();
+        var reqId = ExtractRequestId(frame.Payload);
+        Log($"REQ  {frame.Type} reqId={reqId} from={remote} bytes={frame.Payload.Length}");
         try
         {
             switch (frame.Type)
@@ -506,6 +528,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
 
                     var response = new RegisterResponse(request.RequestId, HeartbeatIntervalSeconds: 3);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.RegisterResponse, response, cancellationToken).ConfigureAwait(false);
+                    Log($"OK   Register node={request.NodeId} addr={request.Address} free={request.FreeBytes}/{request.CapacityBytes} ({sw.ElapsedMilliseconds}ms)");
                     return;
                 }
                 case MessageType.Heartbeat:
@@ -528,6 +551,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
 
                     var response = new HeartbeatResponse(request.RequestId);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.HeartbeatResponse, response, cancellationToken).ConfigureAwait(false);
+                    Log($"OK   Heartbeat node={request.NodeId} chunks={request.ChunkCount} free={request.FreeBytes} ({sw.ElapsedMilliseconds}ms)");
                     return;
                 }
                 case MessageType.ChunkReport:
@@ -638,6 +662,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         var response = await _namespaceHandler.HandleAsync(frame, cancellationToken).ConfigureAwait(false);
                         if (IsAuditedMutation(frame.Type)) await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
                         await FrameCodec.WriteRawFrameAsync(stream, response.Type, response.Payload, cancellationToken).ConfigureAwait(false);
+                        Log($"OK   {frame.Type} -> {response.Type} reqId={reqId} ({sw.ElapsedMilliseconds}ms)");
                         return;
                     }
 
@@ -646,6 +671,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         var response = await _transferHandler.HandleAsync(frame, cancellationToken).ConfigureAwait(false);
                         if (IsAuditedMutation(frame.Type)) await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
                         await FrameCodec.WriteRawFrameAsync(stream, response.Type, response.Payload, cancellationToken).ConfigureAwait(false);
+                        Log($"OK   {frame.Type} -> {response.Type} reqId={reqId} ({sw.ElapsedMilliseconds}ms)");
                         return;
                     }
 
@@ -655,13 +681,15 @@ public sealed class MetadataServerHost : IAsyncDisposable
         }
         catch (DfsException ex)
         {
+            Log($"ERR  {frame.Type} reqId={reqId} code={ex.Code} msg=\"{ex.Message}\" ({sw.ElapsedMilliseconds}ms)");
             if (ex.Code == ErrorCode.Forbidden)
                 await RecordRequestAuditAsync(frame, false, cancellationToken).ConfigureAwait(false);
-            await WriteErrorAsync(stream, ExtractRequestId(frame.Payload), ex.Code, ex.Message, ex.Details, cancellationToken).ConfigureAwait(false);
+            await WriteErrorAsync(stream, reqId, ex.Code, ex.Message, ex.Details, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            await WriteErrorAsync(stream, ExtractRequestId(frame.Payload), ErrorCode.Internal, "Internal server error.", null, cancellationToken).ConfigureAwait(false);
+            Log($"FAIL {frame.Type} reqId={reqId} {ex.GetType().Name}: {ex.Message} ({sw.ElapsedMilliseconds}ms)");
+            await WriteErrorAsync(stream, reqId, ErrorCode.Internal, "Internal server error.", null, cancellationToken).ConfigureAwait(false);
         }
     }
 

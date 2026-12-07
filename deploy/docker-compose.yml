@@ -13,7 +13,7 @@ services:
     ports:
       - "${BIND_HOST:-127.0.0.1}:7000:7000"
     volumes:
-      - metadata-data:/data
+      - ../data/metadata:/data
     environment:
       NODE_ROLE: metadata
       NODE_ID: m1
@@ -43,7 +43,7 @@ services:
     ports:
       - "${BIND_HOST:-127.0.0.1}:7001:7001"
     volumes:
-      - data-1-data:/data
+      - ../data/data-1:/data
     environment:
       NODE_ROLE: data
       NODE_ID: ds-1
@@ -60,7 +60,7 @@ services:
     ports:
       - "${BIND_HOST:-127.0.0.1}:7002:7002"
     volumes:
-      - data-2-data:/data
+      - ../data/data-2:/data
     environment:
       NODE_ROLE: data
       NODE_ID: ds-2
@@ -77,7 +77,7 @@ services:
     ports:
       - "${BIND_HOST:-127.0.0.1}:7003:7003"
     volumes:
-      - data-3-data:/data
+      - ../data/data-3:/data
     environment:
       NODE_ROLE: data
       NODE_ID: ds-3
@@ -94,7 +94,7 @@ services:
     ports:
       - "${BIND_HOST:-127.0.0.1}:7004:7004"
     volumes:
-      - data-4-data:/data
+      - ../data/data-4:/data
     environment:
       NODE_ROLE: data
       NODE_ID: ds-4
@@ -111,7 +111,7 @@ services:
     ports:
       - "${BIND_HOST:-127.0.0.1}:7005:7005"
     volumes:
-      - data-5-data:/data
+      - ../data/data-5:/data
     environment:
       NODE_ROLE: data
       NODE_ID: ds-5
@@ -125,10 +125,4 @@ networks:
   dfs-net:
     driver: bridge
 
-volumes:
-  metadata-data:
-  data-1-data:
-  data-2-data:
-  data-3-data:
-  data-4-data:
-  data-5-data:
+# Data is stored in the project's local ./data/ directory (gitignored).

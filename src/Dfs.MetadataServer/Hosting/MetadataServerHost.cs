@@ -641,7 +641,16 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var servers = await Store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
                     var metadataNodes = Store is RaftMetadataStore raftStore
                         ? new ValueList<MetadataNodeInfo>(raftStore.GetMetadataNodes())
-                        : null;
+                        : new ValueList<MetadataNodeInfo>(new[]
+                        {
+                            new MetadataNodeInfo(
+                                Config.NodeId,
+                                $"{Config.AdvertiseHost}:{BoundPort}",
+                                MetadataNodeRole.Leader,
+                                IsLeader: true,
+                                Term: 1,
+                                Health: MetadataNodeHealth.Alive)
+                        });
                     var response = new ClusterStatusResponse(request.RequestId, new ValueList<DataServerInfo>(servers), metadataNodes);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.ClusterStatusResponse, response, cancellationToken).ConfigureAwait(false);
                     return;

@@ -140,7 +140,7 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
     [Fact]
     public async Task UploadFileAsync_WhenPipelineBreaks_ReplansWithLeaderAndCommitsNewLocations()
     {
-        await InitializeClusterAsync(replicationFactor: 3);
+        await InitializeClusterAsync(replicationFactor: 3, allowSameHostReplicas: true);
         Assert.NotNull(_client);
 
         using var secondStorage = new ChunkStorage(Path.Combine(_dataDir, "recovery-second"), configuredCapacity: 10L * 1024 * 1024);

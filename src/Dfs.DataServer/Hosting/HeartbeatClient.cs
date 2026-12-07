@@ -130,6 +130,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
                         failedInSweep.Add(currentEndpoint);
 
                         var leader = ExtractLeaderEndpoint(ex);
+                        Log($"NotLeader from {currentEndpoint}; redirecting to {leader ?? "next candidate"}");
                         if (leader is not null &&
                             !failedInSweep.Contains(leader) &&
                             !string.Equals(leader, currentEndpoint, StringComparison.OrdinalIgnoreCase))
@@ -148,8 +149,9 @@ public sealed class HeartbeatClient : IAsyncDisposable
 
                         nextEndpoint = null;
                     }
-                    catch (Exception)
+                    catch (Exception ex)
                     {
+                        Log($"Connection to {currentEndpoint} failed: {ex.Message}");
                         ResetConnectionState(currentEndpoint);
                         failedInSweep.Add(currentEndpoint);
                         nextEndpoint = null;
@@ -209,9 +211,13 @@ public sealed class HeartbeatClient : IAsyncDisposable
         }
     }
 
+    private void Log(string message)
+        => Console.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] [Heartbeat:{_config.NodeId}] {message}");
+
     private async Task RunSessionAsync(string endpoint, Action onRegistered, CancellationToken cancellationToken)
     {
         var (host, port) = ParseEndpoint(endpoint);
+        Log($"Connecting to metadata {endpoint}...");
 
         using var client = new TcpClient();
         using var connectCts = CreateTimeoutCts(cancellationToken);
@@ -238,6 +244,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
         CurrentEndpoint = endpoint;
         IsRegistered = true;
         onRegistered();
+        Log($"Registered with {endpoint} as {_config.NodeId} ({_config.AdvertiseAddress}), heartbeat every {registerResponse.HeartbeatIntervalSeconds}s");
 
         await SendChunkReportAsync(stream, cancellationToken).ConfigureAwait(false);
 
@@ -269,6 +276,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
                 {
                     throw new DfsException(ErrorCode.Unavailable, "Connection closed while awaiting HeartbeatResponse.");
                 }
+                Log($"Heartbeat OK -> {endpoint} (chunks={chunkCount}, free={currentFree})");
             }
             catch (DfsException ex) when (ex.Code == ErrorCode.NotFound)
             {

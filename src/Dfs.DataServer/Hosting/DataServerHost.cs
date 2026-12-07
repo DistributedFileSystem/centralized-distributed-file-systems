@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -181,8 +182,12 @@ public sealed class DataServerHost : IAsyncDisposable
         }
     }
 
+    private void Log(string message)
+        => Console.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] [Data:{Config.NodeId}] {message}");
+
     private async Task HandleConnectionAsync(TcpClient client, CancellationToken cancellationToken)
     {
+        var remote = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
         using (client)
         try
         {
@@ -191,6 +196,7 @@ public sealed class DataServerHost : IAsyncDisposable
         {
             try
             {
+                Log($"CONN accepted from {remote}");
                 var hello = await HandshakeHandler.ServerHandshakeAsync(
                     stream,
                     Config.NodeId,
@@ -199,8 +205,11 @@ public sealed class DataServerHost : IAsyncDisposable
 
                 if (hello is null)
                 {
+                    Log($"CONN closed before handshake from {remote}");
                     return;
                 }
+
+                Log($"HELLO ok from {remote} (nodeType={hello.NodeType}, proto=v{hello.ProtocolVersion})");
 
                 while (!cancellationToken.IsCancellationRequested)
                 {
@@ -211,6 +220,7 @@ public sealed class DataServerHost : IAsyncDisposable
                     }
                     catch (DfsException ex)
                     {
+                        Log($"FRAME error from {remote}: {ex.Code} - {ex.Message}");
                         await WriteErrorAsync(stream, Guid.NewGuid().ToString("D"), ex.Code, ex.Message, ex.Details, cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -220,12 +230,12 @@ public sealed class DataServerHost : IAsyncDisposable
                         break;
                     }
 
-                    await DispatchFrameAsync(stream, frame, cancellationToken).ConfigureAwait(false);
+                    await DispatchFrameAsync(stream, frame, remote, cancellationToken).ConfigureAwait(false);
                 }
             }
-            catch (DfsException)
+            catch (DfsException ex)
             {
-                // Handshake error response already sent by HandshakeHandler
+                Log($"HANDSHAKE error from {remote}: {ex.Code} - {ex.Message}");
             }
             catch (OperationCanceledException)
             {
@@ -236,6 +246,10 @@ public sealed class DataServerHost : IAsyncDisposable
             catch (SocketException)
             {
             }
+            finally
+            {
+                Log($"CONN closed {remote}");
+            }
         }
         }
         catch (Exception ex) when (ex is AuthenticationException or IOException)
@@ -244,8 +258,9 @@ public sealed class DataServerHost : IAsyncDisposable
         }
     }
 
-    private async Task DispatchFrameAsync(Stream stream, RawFrame frame, CancellationToken cancellationToken)
+    private async Task DispatchFrameAsync(Stream stream, RawFrame frame, string remote, CancellationToken cancellationToken)
     {
+        var sw = Stopwatch.StartNew();
         string? currentRequestId = null;
         try
         {
@@ -282,6 +297,7 @@ public sealed class DataServerHost : IAsyncDisposable
                             _ = ParseReplicationTarget(target);
                     }
 
+                    Log($"REQ  {frame.Type} reqId={requestId} from={remote} chunk={chunkId} size={size} targets=[{(targets is { Count: > 0 } ? string.Join(",", targets) : "")}]");
                     var result = await _storage.WriteChunkAsync(chunkId, chunkBytes, cancellationToken).ConfigureAwait(false);
                     if (targets is { Count: > 0 })
                         await ForwardChunkAsync(requestId, chunkId, token, chunkBytes, targets, result.Sha256, cancellationToken).ConfigureAwait(false);
@@ -296,6 +312,7 @@ public sealed class DataServerHost : IAsyncDisposable
                         var response = new WriteChunkResponse(requestId, chunkId, result.Size, result.Sha256);
                         await FrameCodec.WriteMessageAsync(stream, MessageType.WriteChunkResponse, response, cancellationToken).ConfigureAwait(false);
                     }
+                    Log($"OK   {frame.Type} reqId={requestId} chunk={chunkId} size={result.Size} sha256={result.Sha256[..Math.Min(12, result.Sha256.Length)]}... ({sw.ElapsedMilliseconds}ms)");
                     return;
                 }
 
@@ -310,9 +327,11 @@ public sealed class DataServerHost : IAsyncDisposable
 
                     _tokenVerifier.Verify(request.Token, request.ChunkId, "r");
 
+                    Log($"REQ  ReadChunk reqId={request.RequestId} from={remote} chunk={request.ChunkId}");
                     var result = await _storage.ReadChunkAsync(request.ChunkId, cancellationToken).ConfigureAwait(false);
                     var responseHeader = new ReadChunkResponse(request.RequestId, request.ChunkId, result.Size, result.Sha256);
                     await FrameCodec.WriteChunkFrameAsync(stream, MessageType.ReadChunkResponse, responseHeader, result.Data, cancellationToken).ConfigureAwait(false);
+                    Log($"OK   ReadChunk reqId={request.RequestId} chunk={request.ChunkId} size={result.Size} ({sw.ElapsedMilliseconds}ms)");
                     return;
                 }
 
@@ -325,9 +344,11 @@ public sealed class DataServerHost : IAsyncDisposable
                     if (request.ChunkIds is null)
                         throw new DfsException(ErrorCode.BadRequest, "ChunkIds must not be null.");
 
+                    Log($"REQ  DeleteChunk reqId={request.RequestId} from={remote} count={request.ChunkIds.Count}");
                     var deleted = await _storage.DeleteChunksAsync(request.ChunkIds, cancellationToken).ConfigureAwait(false);
                     var response = new DeleteChunkResponse(request.RequestId, deleted);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.DeleteChunkResponse, response, cancellationToken).ConfigureAwait(false);
+                    Log($"OK   DeleteChunk reqId={request.RequestId} deleted={deleted} ({sw.ElapsedMilliseconds}ms)");
                     return;
                 }
 
@@ -338,11 +359,13 @@ public sealed class DataServerHost : IAsyncDisposable
         catch (DfsException ex)
         {
             var reqId = !string.IsNullOrWhiteSpace(currentRequestId) ? currentRequestId : ExtractRequestId(frame);
+            Log($"ERR  {frame.Type} reqId={reqId} from={remote} code={ex.Code} msg=\"{ex.Message}\" ({sw.ElapsedMilliseconds}ms)");
             await WriteErrorAsync(stream, reqId, ex.Code, ex.Message, ex.Details, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             var reqId = !string.IsNullOrWhiteSpace(currentRequestId) ? currentRequestId : ExtractRequestId(frame);
+            Log($"FAIL {frame.Type} reqId={reqId} from={remote} {ex.GetType().Name}: {ex.Message} ({sw.ElapsedMilliseconds}ms)");
             await WriteErrorAsync(stream, reqId, ErrorCode.Internal, "Internal server error.", null, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -358,6 +381,7 @@ public sealed class DataServerHost : IAsyncDisposable
     {
         var target = targets[0];
         var (host, port) = ParseReplicationTarget(target);
+        Log($"FWD  ForwardChunk chunk={chunkId} -> {target} (remaining={targets.Count - 1})");
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(20));

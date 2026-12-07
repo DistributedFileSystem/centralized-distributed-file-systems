@@ -125,22 +125,37 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
         Assert.Equal(payload, (await secondStorage.ReadChunkAsync(chunk.ChunkId)).Data);
         Assert.Equal(payload, (await thirdStorage.ReadChunkAsync(chunk.ChunkId)).Data);
 
-        await _storage.WriteChunkAsync(chunk.ChunkId, "damaged replica"u8.ToArray());
+        // Metadata returns replica locations ordered by address, so the first port
+        // varies between test runs. Damage the replica the client will read first.
+        var firstAddress = chunk.Servers[0];
+        var primaryAddress = $"127.0.0.1:{_dataHost!.BoundPort}";
+        var secondAddress = $"127.0.0.1:{second.BoundPort}";
+        var thirdAddress = $"127.0.0.1:{third.BoundPort}";
+        Assert.Contains(firstAddress, new[] { primaryAddress, secondAddress, thirdAddress });
+        var firstStorage = firstAddress == primaryAddress ? _storage :
+            firstAddress == secondAddress ? secondStorage : thirdStorage;
+        var firstHost = firstAddress == primaryAddress ? _dataHost :
+            firstAddress == secondAddress ? second : third;
+        var firstNodeId = firstAddress == primaryAddress ? _dataConfig.NodeId :
+            firstAddress == secondAddress ? "ds-e2e-2" : "ds-e2e-3";
+
+        await firstStorage.WriteChunkAsync(chunk.ChunkId, "damaged replica"u8.ToArray());
         using var afterCorruption = new MemoryStream();
         await _client.DownloadFileAsync("/replicated.txt", afterCorruption);
         Assert.Equal(payload, afterCorruption.ToArray());
         var reports = await _store.ListAuditAsync(null, null, null, 100);
         Assert.Contains(reports, entry => entry.Action == nameof(MessageType.ReportBadReplica) &&
-            entry.Target == $"{chunk.ChunkId}@127.0.0.1:{_dataHost!.BoundPort}:ChecksumMismatch");
+            entry.Target == $"{chunk.ChunkId}@{firstAddress}:ChecksumMismatch");
 
-        Assert.NotNull(_dataHost);
-        await _dataHost.StopAsync();
+        await firstHost.StopAsync();
+        await _store.SubmitAsync(new UpdateHeartbeat(firstNodeId, 30L * 1024 * 1024 * 1024, 1,
+            DateTime.UtcNow.AddMinutes(1)));
         using var afterFailure = new MemoryStream();
         await _client.DownloadFileAsync("/replicated.txt", afterFailure);
         Assert.Equal(payload, afterFailure.ToArray());
         reports = await _store.ListAuditAsync(null, null, null, 100);
         Assert.Contains(reports, entry => entry.Action == nameof(MessageType.ReportBadReplica) &&
-            entry.Target == $"{chunk.ChunkId}@127.0.0.1:{_dataHost.BoundPort}:Unavailable");
+            entry.Target == $"{chunk.ChunkId}@{firstAddress}:Unavailable");
     }
 
     [Fact]

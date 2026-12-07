@@ -69,6 +69,7 @@ public sealed class UiFileItem
     public string Name => Raw.Name;
     public string Path => Raw.Path;
     public bool IsFolder => Raw.Kind == ItemKind.Folder;
+    public string NameFontWeight => IsFolder ? "SemiBold" : "Normal";
 
     public string IconGlyph
     {
@@ -349,6 +350,7 @@ public sealed class UiUserItem : INotifyPropertyChanged
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Disabled)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusText)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusColor)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusBadgeBackground)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ToggleActionText)));
             }
         }
@@ -356,6 +358,7 @@ public sealed class UiUserItem : INotifyPropertyChanged
 
     public string StatusText => Disabled ? "Đã khóa" : "Hoạt động";
     public string StatusColor => Disabled ? "#DC3545" : "#28A745";
+    public string StatusBadgeBackground => Disabled ? "#FEE2E2" : "#DCFCE7";
     public string ToggleActionText => Disabled ? "Mở khóa" : "Khóa tài khoản";
 
     public string GroupsText
@@ -485,6 +488,8 @@ public sealed class UiVersionItem : INotifyPropertyChanged
     public bool IsCurrent { get; }
 
     public string VersionLabel => IsCurrent ? $"v{Version} (Mới nhất)" : $"v{Version}";
+    public string BadgeBackground => IsCurrent ? "#DCFCE7" : "#F1F5F9";
+    public string BadgeForeground => IsCurrent ? "#166534" : "#475569";
     public string FormattedSize => FormatBytes(Size);
     public string FormattedCreatedAt => CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
     public string ActionText => IsCurrent ? "Đang xem" : "Tải về";

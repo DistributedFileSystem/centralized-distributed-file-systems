@@ -80,17 +80,19 @@ public class VersionHistoryViewModelTests
         string? downloadedPath = null;
         string? downloadedLocalName = null;
         long downloadedSize = 0;
+        int downloadedVersion = 0;
 
         var vm = new VersionHistoryViewModel(
             _client,
             "/projects/dfs/report.pdf",
             "report.pdf",
             onClose: () => { },
-            onDownloadVersion: (path, name, size) =>
+            onDownloadVersion: (path, name, size, version) =>
             {
                 downloadedPath = path;
                 downloadedLocalName = name;
                 downloadedSize = size;
+                downloadedVersion = version;
             });
 
         var versionItem = new UiVersionItem(2, 5_000_000, "user.test", DateTime.UtcNow, 2, isCurrent: false);
@@ -99,8 +101,11 @@ public class VersionHistoryViewModelTests
         Assert.Equal("/projects/dfs/report.pdf", downloadedPath);
         Assert.Equal("report_v2.pdf", downloadedLocalName);
         Assert.Equal(5_000_000, downloadedSize);
+        Assert.Equal(2, downloadedVersion);
         Assert.True(vm.HasStatus);
         Assert.False(vm.StatusIsError);
+        Assert.Equal("#ECFDF5", vm.StatusBackground);
+        Assert.Equal("#065F46", vm.StatusForeground);
     }
 
     [Fact]

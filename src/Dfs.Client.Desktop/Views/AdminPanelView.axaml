@@ -136,7 +136,7 @@
 
                                     <!-- Col 2: Status Pill Badge -->
                                     <Border Grid.Column="2"
-                                            Background="{Binding Disabled, Converter={x:Null}}"
+                                            Background="{Binding StatusBadgeBackground}"
                                             CornerRadius="12"
                                             Padding="10,3"
                                             HorizontalAlignment="Left"

@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Dfs.Shared.Commands;
 using CreateFolder = Dfs.Shared.Commands.CreateFolder;
 using CreateUser = Dfs.Shared.Commands.CreateUser;
+using ResetPassword = Dfs.Shared.Commands.ResetPassword;
 using DeleteItem = Dfs.Shared.Commands.DeleteItem;
 using MoveItem = Dfs.Shared.Commands.MoveItem;
 using RenameItem = Dfs.Shared.Commands.RenameItem;

@@ -8,6 +8,7 @@ using CommandBeginUpload = Dfs.Shared.Commands.BeginUpload;
 using CommandCommitUpload = Dfs.Shared.Commands.CommitUpload;
 using CreateFolder = Dfs.Shared.Commands.CreateFolder;
 using CreateUser = Dfs.Shared.Commands.CreateUser;
+using ResetPassword = Dfs.Shared.Commands.ResetPassword;
 using DeleteItem = Dfs.Shared.Commands.DeleteItem;
 using MoveItem = Dfs.Shared.Commands.MoveItem;
 using RenameItem = Dfs.Shared.Commands.RenameItem;

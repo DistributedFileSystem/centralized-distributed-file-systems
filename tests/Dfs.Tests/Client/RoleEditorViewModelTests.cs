@@ -233,6 +233,85 @@ public sealed class RoleEditorViewModelTests
         Assert.All(vm.VisiblePermissions, p => Assert.False(p.IsEnabled));
     }
 
+    [Fact]
+    public async Task AdminPanelViewModel_LoadDataAsync_PreservesUnsavedRoleChanges()
+    {
+        var stub = new RoleStubClient(_fakeClient);
+        var adminVm = new AdminPanelViewModel(stub);
+        await adminVm.LoadDataAsync();
+
+        var customRole = adminVm.RoleEditorVm.Roles.First(r => r.Name == "ProjectReviewer");
+        adminVm.RoleEditorVm.SelectedRole = customRole;
+
+        var toggledPerm = adminVm.RoleEditorVm.VisiblePermissions.First(p => !p.IsChecked);
+        toggledPerm.IsChecked = true;
+        Assert.True(adminVm.RoleEditorVm.HasUnsavedChanges);
+
+        // Simulate switching to Users/Groups/Grants or global sync calling LoadDataAsync
+        await adminVm.LoadDataAsync();
+
+        Assert.True(adminVm.RoleEditorVm.HasUnsavedChanges);
+        Assert.Equal(customRole.Id, adminVm.RoleEditorVm.SelectedRole?.Id);
+        Assert.True(adminVm.RoleEditorVm.VisiblePermissions.First(p => p.Key == toggledPerm.Key).IsChecked);
+    }
+
+    [Fact]
+    public async Task AdminShellViewModel_NavigateTabs_PreservesUnsavedRoleChanges()
+    {
+        var stub = new RoleStubClient(_fakeClient);
+        var shell = new AdminShellViewModel(stub, new UserRef("u-1", "admin"), () => { });
+        await shell.AdminPanelVm.LoadDataAsync();
+
+        var customRole = shell.AdminPanelVm.RoleEditorVm.Roles.First(r => r.Name == "ProjectReviewer");
+        shell.AdminPanelVm.RoleEditorVm.SelectedRole = customRole;
+
+        var toggledPerm = shell.AdminPanelVm.RoleEditorVm.VisiblePermissions.First(p => !p.IsChecked);
+        toggledPerm.IsChecked = true;
+        Assert.True(shell.AdminPanelVm.RoleEditorVm.HasUnsavedChanges);
+
+        shell.NavigateGrantsCommand.Execute(null);
+        await Task.Delay(50);
+        shell.NavigateRolesCommand.Execute(null);
+        await Task.Delay(50);
+
+        Assert.True(shell.AdminPanelVm.RoleEditorVm.HasUnsavedChanges);
+        Assert.Equal(customRole.Id, shell.AdminPanelVm.RoleEditorVm.SelectedRole?.Id);
+        Assert.True(shell.AdminPanelVm.RoleEditorVm.VisiblePermissions.First(p => p.Key == toggledPerm.Key).IsChecked);
+    }
+
+    [Fact]
+    public async Task OpenCreateRoleDialog_WhenHasUnsavedChanges_PromptsBeforeOpening()
+    {
+        var stub = new RoleStubClient(_fakeClient);
+        var vm = new RoleEditorViewModel(stub);
+        await vm.LoadRolesAsync();
+
+        var customRole = vm.Roles.First(r => r.Name == "ProjectReviewer");
+        vm.SelectedRole = customRole;
+
+        var toggledPerm = vm.VisiblePermissions.First(p => !p.IsChecked);
+        toggledPerm.IsChecked = true;
+        Assert.True(vm.HasUnsavedChanges);
+
+        vm.OpenCreateRoleDialogCommand.Execute(null);
+        Assert.True(vm.IsUnsavedChangesPromptVisible);
+        Assert.False(vm.IsCreateRoleDialogOpen);
+
+        vm.CancelPendingNavigationCommand.Execute(null);
+        Assert.False(vm.IsUnsavedChangesPromptVisible);
+        Assert.False(vm.IsCreateRoleDialogOpen);
+        Assert.True(vm.HasUnsavedChanges);
+
+        vm.OpenCreateRoleDialogCommand.Execute(null);
+        Assert.True(vm.IsUnsavedChangesPromptVisible);
+        vm.DiscardAndContinueCommand.Execute(null);
+        await Task.Delay(50);
+
+        Assert.False(vm.IsUnsavedChangesPromptVisible);
+        Assert.False(vm.HasUnsavedChanges);
+        Assert.True(vm.IsCreateRoleDialogOpen);
+    }
+
     private sealed class RoleStubClient(IDfsClient inner) : IDfsClient
     {
         private readonly List<RoleInfo> _roles =

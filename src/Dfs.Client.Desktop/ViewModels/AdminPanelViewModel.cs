@@ -431,9 +431,16 @@ public sealed class AdminPanelViewModel : ViewModelBase
             return;
         }
 
-        await RoleEditorVm.LoadRolesAsync();
+        if (!RoleEditorVm.HasUnsavedChanges)
+        {
+            await RoleEditorVm.LoadRolesAsync();
+            StatusMessage = "Đồng bộ dữ liệu Quản trị viên thành công.";
+        }
+        else
+        {
+            StatusMessage = "Đã đồng bộ Users/Groups/Grants (giữ nguyên thay đổi vai trò chưa lưu).";
+        }
 
-        StatusMessage = "Đồng bộ dữ liệu Quản trị viên thành công.";
         StatusIsError = false;
     }
 

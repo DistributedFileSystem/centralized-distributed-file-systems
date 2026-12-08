@@ -48,6 +48,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
     private bool _isUnsavedChangesPromptVisible;
     private UiRoleItem? _pendingRoleAfterDiscard;
     private bool _pendingRefreshAfterDiscard;
+    private bool _pendingCreateDialogAfterDiscard;
     private bool _bypassUnsavedGuard;
 
     // Create Role Dialog state
@@ -89,6 +90,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
             {
                 _pendingRoleAfterDiscard = value;
                 _pendingRefreshAfterDiscard = false;
+                _pendingCreateDialogAfterDiscard = false;
                 IsUnsavedChangesPromptVisible = true;
                 // Re-notify current selection so ListBox snaps back visually until user decides
                 OnPropertyChanged(nameof(SelectedRole));
@@ -263,6 +265,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
             if (_hasUnsavedChanges)
             {
                 _pendingRefreshAfterDiscard = true;
+                _pendingCreateDialogAfterDiscard = false;
                 _pendingRoleAfterDiscard = null;
                 IsUnsavedChangesPromptVisible = true;
                 return;
@@ -279,13 +282,16 @@ public sealed class RoleEditorViewModel : ViewModelBase
         OpenCreateRoleDialogCommand = new RelayCommand(() =>
         {
             if (!_canManageRoles) return;
-            NewRoleName = "";
-            CreateRoleError = "";
-            _newRoleScope = RoleScope.Item;
-            OnPropertyChanged(nameof(IsNewRoleSystemScope));
-            OnPropertyChanged(nameof(IsNewRoleItemScope));
-            RebuildNewRolePermissions();
-            IsCreateRoleDialogOpen = true;
+            if (_hasUnsavedChanges)
+            {
+                _pendingCreateDialogAfterDiscard = true;
+                _pendingRefreshAfterDiscard = false;
+                _pendingRoleAfterDiscard = null;
+                IsUnsavedChangesPromptVisible = true;
+                return;
+            }
+
+            OpenCreateRoleDialogInternal();
         });
 
         ConfirmCreateRoleCommand = new RelayCommand(async () => await ConfirmCreateRoleAsync());
@@ -302,6 +308,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
         {
             _pendingRoleAfterDiscard = null;
             _pendingRefreshAfterDiscard = false;
+            _pendingCreateDialogAfterDiscard = false;
             IsUnsavedChangesPromptVisible = false;
         });
     }
@@ -562,17 +569,34 @@ public sealed class RoleEditorViewModel : ViewModelBase
     {
         var targetRole = _pendingRoleAfterDiscard;
         var shouldRefresh = _pendingRefreshAfterDiscard;
+        var shouldOpenCreateDialog = _pendingCreateDialogAfterDiscard;
         _pendingRoleAfterDiscard = null;
         _pendingRefreshAfterDiscard = false;
+        _pendingCreateDialogAfterDiscard = false;
 
         if (shouldRefresh)
         {
             await LoadRolesAsync();
         }
+        else if (shouldOpenCreateDialog)
+        {
+            OpenCreateRoleDialogInternal();
+        }
         else if (targetRole != null)
         {
             SetSelectedRoleDirect(targetRole);
         }
+    }
+
+    private void OpenCreateRoleDialogInternal()
+    {
+        NewRoleName = "";
+        CreateRoleError = "";
+        _newRoleScope = RoleScope.Item;
+        OnPropertyChanged(nameof(IsNewRoleSystemScope));
+        OnPropertyChanged(nameof(IsNewRoleItemScope));
+        RebuildNewRolePermissions();
+        IsCreateRoleDialogOpen = true;
     }
 
     private void NotifyEmptyStates()

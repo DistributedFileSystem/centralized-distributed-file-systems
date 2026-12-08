@@ -95,7 +95,10 @@ public sealed class AdminShellViewModel : ViewModelBase
             ActiveSection = "roles";
             CurrentPage = AdminPanelVm;
             AdminPanelVm.SelectedTabIndex = 3;
-            await AdminPanelVm.RoleEditorVm.LoadRolesAsync();
+            if (!AdminPanelVm.RoleEditorVm.HasUnsavedChanges)
+            {
+                await AdminPanelVm.RoleEditorVm.LoadRolesAsync();
+            }
         });
 
         NavigateClusterCommand = new RelayCommand(async () =>

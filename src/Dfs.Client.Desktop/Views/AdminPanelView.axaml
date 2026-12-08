@@ -614,7 +614,21 @@
 
                     <StackPanel Spacing="4">
                         <TextBlock Text="Vai trò cấp (Role):" FontSize="12" FontWeight="SemiBold" />
-                        <TextBox Text="{Binding GrantRoleId, Mode=TwoWay}" PlaceholderText="Editor, Viewer, Admin, Owner" Height="36" CornerRadius="6" />
+                        <ComboBox ItemsSource="{Binding RoleEditorVm.Roles}"
+                                  SelectedItem="{Binding SelectedGrantRole, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch"
+                                  Height="36"
+                                  CornerRadius="6"
+                                  PlaceholderText="Chọn vai trò...">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="m:UiRoleItem">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding ScopeLabel, StringFormat='({0})'}" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
                     </StackPanel>
 
                     <StackPanel Spacing="4">

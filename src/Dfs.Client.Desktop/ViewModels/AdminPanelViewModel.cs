@@ -42,7 +42,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
     private bool _isCreateGrantDialogOpen;
     private string _grantSubjectType = "User"; // "User" or "Group"
     private string _grantSubjectId = "tan.phan";
-    private string _grantRoleId = BuiltInRoles.Editor;
+    private string _grantRoleId = BuiltInRoles.EditorId;
+    private UiRoleItem? _selectedGrantRole;
     private string _grantPath = "/projects";
 
     public ObservableCollection<UiUserItem> Users { get; } = [];
@@ -250,6 +251,18 @@ public sealed class AdminPanelViewModel : ViewModelBase
         set => SetProperty(ref _grantRoleId, value);
     }
 
+    public UiRoleItem? SelectedGrantRole
+    {
+        get => _selectedGrantRole;
+        set
+        {
+            if (SetProperty(ref _selectedGrantRole, value) && value != null)
+            {
+                GrantRoleId = value.Id;
+            }
+        }
+    }
+
     public string GrantPath
     {
         get => _grantPath;
@@ -286,10 +299,10 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ICommand CancelCreateGrantCommand { get; }
     public ICommand RevokeGrantCommand { get; }
 
-    public AdminPanelViewModel(IDfsClient client)
+    public AdminPanelViewModel(IDfsClient client, bool canManageRoles = true)
     {
         _client = client;
-        RoleEditorVm = new RoleEditorViewModel(_client);
+        RoleEditorVm = new RoleEditorViewModel(_client, canManageRoles);
 
         RefreshCommand = new RelayCommand(async () => await LoadDataAsync());
         DismissStatusCommand = new RelayCommand(() => StatusMessage = "");
@@ -352,14 +365,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
         });
 
         // Grant
-        OpenCreateGrantDialogCommand = new RelayCommand(() =>
-        {
-            GrantSubjectType = "User";
-            GrantSubjectId = "tan.phan";
-            GrantRoleId = BuiltInRoles.Editor;
-            GrantPath = "/projects";
-            IsCreateGrantDialogOpen = true;
-        });
+        OpenCreateGrantDialogCommand = new RelayCommand(async () => await OpenCreateGrantDialogAsync());
         ConfirmCreateGrantCommand = new RelayCommand(async () => await ExecuteCreateGrantAsync());
         CancelCreateGrantCommand = new RelayCommand(() => IsCreateGrantDialogOpen = false);
 
@@ -425,8 +431,29 @@ public sealed class AdminPanelViewModel : ViewModelBase
             return;
         }
 
+        await RoleEditorVm.LoadRolesAsync();
+
         StatusMessage = "Đồng bộ dữ liệu Quản trị viên thành công.";
         StatusIsError = false;
+    }
+
+    private async Task OpenCreateGrantDialogAsync()
+    {
+        if (RoleEditorVm.Roles.Count == 0)
+        {
+            await RoleEditorVm.LoadRolesAsync();
+        }
+
+        GrantSubjectType = "User";
+        GrantSubjectId = "tan.phan";
+        GrantPath = "/projects";
+        SelectedGrantRole = RoleEditorVm.Roles.FirstOrDefault(r => r.Id == BuiltInRoles.EditorId)
+            ?? RoleEditorVm.Roles.FirstOrDefault();
+        if (SelectedGrantRole == null)
+        {
+            GrantRoleId = BuiltInRoles.EditorId;
+        }
+        IsCreateGrantDialogOpen = true;
     }
 
     private async Task ExecuteCreateUserAsync()

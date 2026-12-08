@@ -35,12 +35,20 @@ public sealed class RoleEditorViewModel : ViewModelBase
     ];
 
     private readonly IDfsClient _client;
+    private readonly bool _canManageRoles;
     private string _searchQuery = "";
     private UiRoleItem? _selectedRole;
     private bool _isBusy;
     private bool _hasUnsavedChanges;
+    private bool _loadFailed;
     private string _statusMessage = "";
     private bool _statusIsError;
+
+    // Unsaved changes guard state
+    private bool _isUnsavedChangesPromptVisible;
+    private UiRoleItem? _pendingRoleAfterDiscard;
+    private bool _pendingRefreshAfterDiscard;
+    private bool _bypassUnsavedGuard;
 
     // Create Role Dialog state
     private bool _isCreateRoleDialogOpen;
@@ -60,6 +68,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
             if (SetProperty(ref _searchQuery, value))
             {
                 OnPropertyChanged(nameof(FilteredRoles));
+                NotifyEmptyStates();
             }
         }
     }
@@ -73,17 +82,28 @@ public sealed class RoleEditorViewModel : ViewModelBase
         get => _selectedRole;
         set
         {
-            if (SetProperty(ref _selectedRole, value))
+            if (EqualityComparer<UiRoleItem?>.Default.Equals(_selectedRole, value))
+                return;
+
+            if (!_bypassUnsavedGuard && _hasUnsavedChanges && _selectedRole != null)
             {
-                RebuildVisiblePermissions();
-                HasUnsavedChanges = false;
-                NotifySelectionProperties();
+                _pendingRoleAfterDiscard = value;
+                _pendingRefreshAfterDiscard = false;
+                IsUnsavedChangesPromptVisible = true;
+                // Re-notify current selection so ListBox snaps back visually until user decides
+                OnPropertyChanged(nameof(SelectedRole));
+                return;
             }
+
+            SetSelectedRoleDirect(value);
         }
     }
 
+    public bool CanManageRoles => _canManageRoles;
+    public bool IsReadOnlyRoleMode => !_canManageRoles;
+    public bool CanCreateRole => _canManageRoles && !IsBusy;
     public bool HasSelectedRole => _selectedRole != null;
-    public bool CanEditSelectedRole => _selectedRole != null && !_selectedRole.BuiltIn;
+    public bool CanEditSelectedRole => _canManageRoles && _selectedRole != null && !_selectedRole.BuiltIn;
     public string SelectedRoleTitle => _selectedRole?.Name ?? "Chưa chọn vai trò";
     public string SelectedRoleMeta => _selectedRole == null
         ? ""
@@ -91,8 +111,19 @@ public sealed class RoleEditorViewModel : ViewModelBase
     public string SelectedRoleScopeHint => _selectedRole == null
         ? "Chọn một vai trò bên trái để xem hoặc chỉnh sửa quyền."
         : _selectedRole.Scope == RoleScope.System
-            ? "Theo docs/rbac.md: Vai trò phạm vi System chỉ chứa các quyền hệ thống (6 quyền)."
-            : "Theo docs/rbac.md: Vai trò phạm vi Item chỉ chứa các quyền tệp tin & thư mục (8 quyền).";
+            ? "Vai trò phạm vi hệ thống (System) chỉ áp dụng các quyền quản trị toàn hệ thống (6 quyền)."
+            : "Vai trò phạm vi tài nguyên (Item) chỉ áp dụng các quyền trên thư mục và tệp tin (8 quyền).";
+
+    public bool HasVisibleRoles => FilteredRoles.Any();
+    public bool IsLoadErrorEmptyState => _loadFailed && Roles.Count == 0 && !IsBusy;
+    public bool IsNoRolesEmptyState => !_loadFailed && Roles.Count == 0 && !IsBusy;
+    public bool IsSearchEmptyState => !_loadFailed && Roles.Count > 0 && !FilteredRoles.Any() && !IsBusy;
+
+    public bool IsUnsavedChangesPromptVisible
+    {
+        get => _isUnsavedChangesPromptVisible;
+        private set => SetProperty(ref _isUnsavedChangesPromptVisible, value);
+    }
 
     public bool HasUnsavedChanges
     {
@@ -116,6 +147,8 @@ public sealed class RoleEditorViewModel : ViewModelBase
             if (SetProperty(ref _isBusy, value))
             {
                 OnPropertyChanged(nameof(CanSaveChanges));
+                OnPropertyChanged(nameof(CanCreateRole));
+                NotifyEmptyStates();
             }
         }
     }
@@ -215,12 +248,27 @@ public sealed class RoleEditorViewModel : ViewModelBase
     public ICommand ConfirmCreateRoleCommand { get; }
     public ICommand CancelCreateRoleDialogCommand { get; }
     public ICommand DismissStatusCommand { get; }
+    public ICommand ClearSearchCommand { get; }
+    public ICommand SaveAndContinueCommand { get; }
+    public ICommand DiscardAndContinueCommand { get; }
+    public ICommand CancelPendingNavigationCommand { get; }
 
-    public RoleEditorViewModel(IDfsClient client)
+    public RoleEditorViewModel(IDfsClient client, bool canManageRoles = true)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
+        _canManageRoles = canManageRoles;
 
-        RefreshCommand = new RelayCommand(async () => await LoadRolesAsync());
+        RefreshCommand = new RelayCommand(async () =>
+        {
+            if (_hasUnsavedChanges)
+            {
+                _pendingRefreshAfterDiscard = true;
+                _pendingRoleAfterDiscard = null;
+                IsUnsavedChangesPromptVisible = true;
+                return;
+            }
+            await LoadRolesAsync();
+        });
         SaveRolePermissionsCommand = new RelayCommand(async () => await SaveRolePermissionsAsync());
         ResetSelectionCommand = new RelayCommand(() =>
         {
@@ -230,6 +278,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
 
         OpenCreateRoleDialogCommand = new RelayCommand(() =>
         {
+            if (!_canManageRoles) return;
             NewRoleName = "";
             CreateRoleError = "";
             _newRoleScope = RoleScope.Item;
@@ -246,12 +295,22 @@ public sealed class RoleEditorViewModel : ViewModelBase
             IsCreateRoleDialogOpen = false;
         });
         DismissStatusCommand = new RelayCommand(() => StatusMessage = "");
+        ClearSearchCommand = new RelayCommand(() => SearchQuery = "");
+        SaveAndContinueCommand = new RelayCommand(async () => await ExecuteSaveAndContinueAsync());
+        DiscardAndContinueCommand = new RelayCommand(async () => await ExecuteDiscardAndContinueAsync());
+        CancelPendingNavigationCommand = new RelayCommand(() =>
+        {
+            _pendingRoleAfterDiscard = null;
+            _pendingRefreshAfterDiscard = false;
+            IsUnsavedChangesPromptVisible = false;
+        });
     }
 
     public async Task LoadRolesAsync()
     {
         if (IsBusy) return;
         IsBusy = true;
+        _loadFailed = false;
         StatusMessage = "";
         StatusIsError = false;
 
@@ -275,21 +334,24 @@ public sealed class RoleEditorViewModel : ViewModelBase
         }
         catch (DfsException ex)
         {
+            _loadFailed = true;
             SetStatus($"Không thể tải danh sách vai trò: {ex.Message} ({ex.Code})", isError: true);
         }
         catch (Exception ex)
         {
+            _loadFailed = true;
             SetStatus($"Lỗi tải danh sách vai trò: {ex.Message}", isError: true);
         }
         finally
         {
             IsBusy = false;
+            NotifyEmptyStates();
         }
     }
 
     public async Task SaveRolePermissionsAsync()
     {
-        if (SelectedRole == null || SelectedRole.BuiltIn || IsBusy)
+        if (!_canManageRoles || SelectedRole == null || SelectedRole.BuiltIn || IsBusy)
         {
             return;
         }
@@ -334,7 +396,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
 
     public async Task ConfirmCreateRoleAsync()
     {
-        if (IsBusy) return;
+        if (!_canManageRoles || IsBusy) return;
 
         var trimmedName = NewRoleName.Trim();
         if (string.IsNullOrWhiteSpace(trimmedName))
@@ -377,8 +439,9 @@ public sealed class RoleEditorViewModel : ViewModelBase
             var uiItem = new UiRoleItem(created);
             Roles.Add(uiItem);
             OnPropertyChanged(nameof(FilteredRoles));
-            SelectedRole = uiItem;
+            SetSelectedRoleDirect(uiItem);
             IsCreateRoleDialogOpen = false;
+            NotifyEmptyStates();
             SetStatus($"Đã tạo vai trò '{created.Name}' ({uiItem.ScopeLabel}) thành công.", isError: false);
         }
         catch (DfsException ex)
@@ -426,12 +489,12 @@ public sealed class RoleEditorViewModel : ViewModelBase
             var match = Roles.FirstOrDefault(r => r.Id == preferredId);
             if (match != null)
             {
-                SelectedRole = match;
+                SetSelectedRoleDirect(match);
                 return;
             }
         }
 
-        SelectedRole = Roles.FirstOrDefault();
+        SetSelectedRoleDirect(Roles.FirstOrDefault());
     }
 
     private void ReplaceRoleInList(RoleInfo updated)
@@ -457,7 +520,67 @@ public sealed class RoleEditorViewModel : ViewModelBase
         }
 
         OnPropertyChanged(nameof(FilteredRoles));
-        SelectedRole = replacement;
+        SetSelectedRoleDirect(replacement);
+    }
+
+    private void SetSelectedRoleDirect(UiRoleItem? value)
+    {
+        _bypassUnsavedGuard = true;
+        try
+        {
+            if (SetProperty(ref _selectedRole, value, nameof(SelectedRole)))
+            {
+                RebuildVisiblePermissions();
+                HasUnsavedChanges = false;
+                NotifySelectionProperties();
+            }
+        }
+        finally
+        {
+            _bypassUnsavedGuard = false;
+        }
+    }
+
+    private async Task ExecuteSaveAndContinueAsync()
+    {
+        IsUnsavedChangesPromptVisible = false;
+        await SaveRolePermissionsAsync();
+        if (HasUnsavedChanges) return; // Save failed; keep user on current role
+
+        await ExecutePendingNavigationAsync();
+    }
+
+    private async Task ExecuteDiscardAndContinueAsync()
+    {
+        IsUnsavedChangesPromptVisible = false;
+        HasUnsavedChanges = false;
+        RebuildVisiblePermissions();
+        await ExecutePendingNavigationAsync();
+    }
+
+    private async Task ExecutePendingNavigationAsync()
+    {
+        var targetRole = _pendingRoleAfterDiscard;
+        var shouldRefresh = _pendingRefreshAfterDiscard;
+        _pendingRoleAfterDiscard = null;
+        _pendingRefreshAfterDiscard = false;
+
+        if (shouldRefresh)
+        {
+            await LoadRolesAsync();
+        }
+        else if (targetRole != null)
+        {
+            SetSelectedRoleDirect(targetRole);
+        }
+    }
+
+    private void NotifyEmptyStates()
+    {
+        OnPropertyChanged(nameof(HasVisibleRoles));
+        OnPropertyChanged(nameof(IsLoadErrorEmptyState));
+        OnPropertyChanged(nameof(IsNoRolesEmptyState));
+        OnPropertyChanged(nameof(IsSearchEmptyState));
     }
 
     private void RebuildVisiblePermissions()
@@ -466,7 +589,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
         if (_selectedRole == null) return;
 
         var activeSet = new HashSet<string>(_selectedRole.Permissions, StringComparer.OrdinalIgnoreCase);
-        var isEnabled = !_selectedRole.BuiltIn;
+        var isEnabled = _canManageRoles && !_selectedRole.BuiltIn;
 
         foreach (var (key, desc, scope) in AllPermissionCatalog)
         {

@@ -32,6 +32,8 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Button Content="➕ Tạo vai trò mới"
                                 Command="{Binding OpenCreateRoleDialogCommand}"
+                                IsVisible="{Binding CanManageRoles}"
+                                IsEnabled="{Binding CanCreateRole}"
                                 Padding="14,7"
                                 Background="#0284C7"
                                 Foreground="#FFFFFF"
@@ -108,51 +110,129 @@
                                  FontSize="12"
                                  Margin="0,0,0,10" />
 
-                        <ListBox Grid.Row="2"
-                                 ItemsSource="{Binding FilteredRoles}"
-                                 SelectedItem="{Binding SelectedRole}"
-                                 Background="#FFFFFF"
-                                 BorderBrush="#E2E8F0"
-                                 BorderThickness="1"
-                                 CornerRadius="6">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="m:UiRoleItem">
-                                    <Grid ColumnDefinitions="*,Auto" Margin="4,4">
-                                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                            <StackPanel Orientation="Horizontal" Spacing="4">
-                                                <TextBlock Text="{Binding DisplayPrefix}" FontSize="12" />
-                                                <TextBlock Text="{Binding Name}"
-                                                           FontWeight="SemiBold"
-                                                           FontSize="13"
-                                                           Foreground="#0F172A"
-                                                           TextTrimming="CharacterEllipsis" />
+                        <Panel Grid.Row="2">
+                            <ListBox ItemsSource="{Binding FilteredRoles}"
+                                     SelectedItem="{Binding SelectedRole}"
+                                     IsVisible="{Binding HasVisibleRoles}"
+                                     Background="#FFFFFF"
+                                     BorderBrush="#E2E8F0"
+                                     BorderThickness="1"
+                                     CornerRadius="6">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="m:UiRoleItem">
+                                        <Grid ColumnDefinitions="*,Auto" Margin="4,4">
+                                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock Text="{Binding DisplayPrefix}" FontSize="12" />
+                                                    <TextBlock Text="{Binding Name}"
+                                                               FontWeight="SemiBold"
+                                                               FontSize="13"
+                                                               Foreground="#0F172A"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding PermissionCountText}"
+                                                           FontSize="11"
+                                                           Foreground="#64748B" />
                                             </StackPanel>
-                                            <TextBlock Text="{Binding PermissionCountText}"
-                                                       FontSize="11"
-                                                       Foreground="#64748B" />
-                                        </StackPanel>
 
-                                        <Border Grid.Column="1"
-                                                Background="{Binding ScopeBadgeBackground}"
-                                                CornerRadius="4"
-                                                Padding="6,2"
-                                                VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding ScopeLabel}"
-                                                       Foreground="{Binding ScopeBadgeForeground}"
-                                                       FontSize="10"
-                                                       FontWeight="Bold" />
-                                        </Border>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                                            <Border Grid.Column="1"
+                                                    Background="{Binding ScopeBadgeBackground}"
+                                                    CornerRadius="4"
+                                                    Padding="6,2"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding ScopeLabel}"
+                                                           Foreground="{Binding ScopeBadgeForeground}"
+                                                           FontSize="10"
+                                                           FontWeight="Bold" />
+                                            </Border>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
 
-                        <TextBlock Grid.Row="3"
-                                   Text="ℹ️ Vai trò mặc định (Built-in 🔒) chỉ xem, không thể chỉnh sửa quyền."
-                                   FontSize="11"
-                                   Foreground="#64748B"
-                                   TextWrapping="Wrap"
-                                   Margin="0,10,0,0" />
+                            <!-- Empty State: Load Error -->
+                            <Border IsVisible="{Binding IsLoadErrorEmptyState}"
+                                    Background="#FEF2F2"
+                                    BorderBrush="#FCA5A5"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="14">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                                    <TextBlock Text="⚠️" FontSize="22" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Không thể tải danh sách vai trò."
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#991B1B"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap" />
+                                    <Button Content="🔄 Thử lại"
+                                            Command="{Binding RefreshCommand}"
+                                            Padding="10,5"
+                                            Background="#FFFFFF"
+                                            BorderBrush="#FCA5A5"
+                                            BorderThickness="1"
+                                            Foreground="#991B1B"
+                                            FontSize="11"
+                                            CornerRadius="4"
+                                            HorizontalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Empty State: No Roles -->
+                            <Border IsVisible="{Binding IsNoRolesEmptyState}"
+                                    Background="#FFFFFF"
+                                    BorderBrush="#E2E8F0"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="14">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
+                                    <TextBlock Text="🛡️" FontSize="22" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Chưa có vai trò nào."
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#475569"
+                                               HorizontalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Empty State: Search Not Found -->
+                            <Border IsVisible="{Binding IsSearchEmptyState}"
+                                    Background="#FFFFFF"
+                                    BorderBrush="#E2E8F0"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="14">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                                    <TextBlock Text="🔍" FontSize="22" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Không tìm thấy vai trò phù hợp."
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#475569"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap" />
+                                    <Button Content="Xóa tìm kiếm"
+                                            Command="{Binding ClearSearchCommand}"
+                                            Padding="10,5"
+                                            Background="#F1F5F9"
+                                            Foreground="#334155"
+                                            FontSize="11"
+                                            CornerRadius="4"
+                                            HorizontalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                        </Panel>
+
+                        <StackPanel Grid.Row="3" Spacing="4" Margin="0,10,0,0">
+                            <TextBlock Text="ℹ️ Vai trò mặc định (Built-in 🔒) chỉ xem, không thể chỉnh sửa quyền."
+                                       FontSize="11"
+                                       Foreground="#64748B"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="🔒 Tài khoản hiện tại chỉ có quyền xem (thiếu role.manage)."
+                                       IsVisible="{Binding IsReadOnlyRoleMode}"
+                                       FontSize="11"
+                                       Foreground="#D97706"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
                     </Grid>
                 </Border>
 
@@ -253,6 +333,7 @@
                             <Button Grid.Column="2"
                                     Content="Lưu thay đổi quyền"
                                     Command="{Binding SaveRolePermissionsCommand}"
+                                    IsVisible="{Binding CanManageRoles}"
                                     IsEnabled="{Binding CanSaveChanges}"
                                     Padding="16,8"
                                     Background="#0284C7"
@@ -265,6 +346,55 @@
                 </Border>
             </Grid>
         </Grid>
+
+        <!-- MODAL OVERLAY: Unsaved Changes Confirmation -->
+        <Border Background="#80000000"
+                IsVisible="{Binding IsUnsavedChangesPromptVisible}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+            <Border Background="#FFFFFF"
+                    CornerRadius="8"
+                    MaxWidth="440"
+                    Margin="16"
+                    Padding="22"
+                    BoxShadow="0 8 24 0 #40000000"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="⚠️ Có thay đổi quyền chưa lưu"
+                               FontSize="16"
+                               FontWeight="Bold"
+                               Foreground="#92400E" />
+                    <TextBlock Text="Bạn đã chỉnh sửa danh sách quyền của vai trò hiện tại nhưng chưa lưu. Bạn muốn lưu trước khi chuyển hay bỏ qua các thay đổi?"
+                               FontSize="12"
+                               Foreground="#334155"
+                               TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+                        <Button Content="Ở lại"
+                                Command="{Binding CancelPendingNavigationCommand}"
+                                Padding="12,7"
+                                Background="#F1F5F9"
+                                Foreground="#334155"
+                                CornerRadius="6" />
+                        <Button Content="Bỏ thay đổi"
+                                Command="{Binding DiscardAndContinueCommand}"
+                                Padding="12,7"
+                                Background="#FEF2F2"
+                                BorderBrush="#FCA5A5"
+                                BorderThickness="1"
+                                Foreground="#991B1B"
+                                CornerRadius="6" />
+                        <Button Content="Lưu &amp; Tiếp tục"
+                                Command="{Binding SaveAndContinueCommand}"
+                                Padding="14,7"
+                                Background="#0284C7"
+                                Foreground="#FFFFFF"
+                                FontWeight="SemiBold"
+                                CornerRadius="6" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
 
         <!-- MODAL OVERLAY: Create Custom Role -->
         <Border Background="#80000000"

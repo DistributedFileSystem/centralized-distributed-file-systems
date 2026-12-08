@@ -52,13 +52,13 @@ public sealed class AdminShellViewModel : ViewModelBase
     public ICommand NavigateClusterCommand { get; }
     public ICommand LogoutCommand { get; }
 
-    public AdminShellViewModel(IDfsClient client, UserRef user, Action onLogout)
+    public AdminShellViewModel(IDfsClient client, UserRef user, Action onLogout, bool canManageRoles = true)
     {
         _client = client;
         CurrentUser = user;
         _onLogout = onLogout;
 
-        AdminPanelVm = new AdminPanelViewModel(_client);
+        AdminPanelVm = new AdminPanelViewModel(_client, canManageRoles);
         ClusterStatusVm = new ClusterStatusViewModel(_client);
         _currentPage = AdminPanelVm;
 

@@ -124,6 +124,115 @@ public sealed class RoleEditorViewModelTests
         Assert.True(shell.AdminPanelVm.IsRolesTabSelected);
     }
 
+    [Fact]
+    public async Task SelectedRoleScopeHint_DoesNotExposeInternalDocPaths()
+    {
+        var stub = new RoleStubClient(_fakeClient);
+        var vm = new RoleEditorViewModel(stub);
+        await vm.LoadRolesAsync();
+
+        foreach (var role in vm.Roles)
+        {
+            vm.SelectedRole = role;
+            Assert.DoesNotContain("docs/", vm.SelectedRoleScopeHint, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("rbac.md", vm.SelectedRoleScopeHint, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public async Task EmptyStates_DistinguishSearchMissNoRolesAndApiError()
+    {
+        var stub = new RoleStubClient(_fakeClient);
+        var vm = new RoleEditorViewModel(stub);
+        await vm.LoadRolesAsync();
+
+        // 1. Search miss
+        vm.SearchQuery = "nonexistent-role-xyz";
+        Assert.False(vm.HasVisibleRoles);
+        Assert.True(vm.IsSearchEmptyState);
+        Assert.False(vm.IsNoRolesEmptyState);
+        Assert.False(vm.IsLoadErrorEmptyState);
+
+        vm.ClearSearchCommand.Execute(null);
+        Assert.True(vm.HasVisibleRoles);
+        Assert.False(vm.IsSearchEmptyState);
+
+        // 2. Empty role list
+        stub.ReturnEmptyOnList = true;
+        await vm.LoadRolesAsync();
+        Assert.True(vm.IsNoRolesEmptyState);
+        Assert.False(vm.IsLoadErrorEmptyState);
+
+        // 3. API error
+        stub.ThrowOnList = true;
+        await vm.LoadRolesAsync();
+        Assert.True(vm.IsLoadErrorEmptyState);
+        Assert.False(vm.IsNoRolesEmptyState);
+    }
+
+    [Fact]
+    public async Task SwitchingRoleWithUnsavedChanges_PromptsAndSupportsDiscard()
+    {
+        var stub = new RoleStubClient(_fakeClient);
+        var vm = new RoleEditorViewModel(stub);
+        await vm.LoadRolesAsync();
+
+        var customRole = vm.Roles.First(r => r.Name == "ProjectReviewer");
+        var otherRole = vm.Roles.First(r => r.Name == "CustomSys");
+        vm.SelectedRole = customRole;
+
+        vm.VisiblePermissions.Single(p => p.Key == Permission.FileWrite).IsChecked = true;
+        Assert.True(vm.HasUnsavedChanges);
+
+        // Attempt to switch role -> blocked by prompt
+        vm.SelectedRole = otherRole;
+        Assert.True(vm.IsUnsavedChangesPromptVisible);
+        Assert.Equal(customRole, vm.SelectedRole);
+
+        // Discard and continue -> switches to otherRole
+        vm.DiscardAndContinueCommand.Execute(null);
+        await Task.Delay(30);
+        Assert.False(vm.IsUnsavedChangesPromptVisible);
+        Assert.Equal(otherRole, vm.SelectedRole);
+        Assert.False(vm.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public async Task AdminPanelViewModel_SyncsRolesAndBindsSelectedGrantRoleId()
+    {
+        var stub = new RoleStubClient(_fakeClient);
+        var adminVm = new AdminPanelViewModel(stub);
+
+        await adminVm.LoadDataAsync();
+
+        Assert.Equal(3, adminVm.RoleEditorVm.Roles.Count);
+
+        adminVm.RoleEditorVm.OpenCreateRoleDialogCommand.Execute(null);
+        adminVm.RoleEditorVm.NewRoleName = "CustomGrantRole";
+        await adminVm.RoleEditorVm.ConfirmCreateRoleAsync();
+
+        var createdRole = adminVm.RoleEditorVm.Roles.Single(r => r.Name == "CustomGrantRole");
+        adminVm.SelectedGrantRole = createdRole;
+        Assert.Equal(createdRole.Id, adminVm.GrantRoleId);
+    }
+
+    [Fact]
+    public async Task RoleEditorViewModel_WithoutRoleManagePermission_IsReadOnly()
+    {
+        var stub = new RoleStubClient(_fakeClient);
+        var vm = new RoleEditorViewModel(stub, canManageRoles: false);
+        await vm.LoadRolesAsync();
+
+        var customRole = vm.Roles.First(r => r.Name == "ProjectReviewer");
+        vm.SelectedRole = customRole;
+
+        Assert.False(vm.CanManageRoles);
+        Assert.True(vm.IsReadOnlyRoleMode);
+        Assert.False(vm.CanCreateRole);
+        Assert.False(vm.CanEditSelectedRole);
+        Assert.All(vm.VisiblePermissions, p => Assert.False(p.IsEnabled));
+    }
+
     private sealed class RoleStubClient(IDfsClient inner) : IDfsClient
     {
         private readonly List<RoleInfo> _roles =
@@ -137,9 +246,17 @@ public sealed class RoleEditorViewModelTests
         ];
 
         public bool UpdateCalled { get; private set; }
+        public bool ReturnEmptyOnList { get; set; }
+        public bool ThrowOnList { get; set; }
 
         public Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<RoleInfo>>(_roles.ToList());
+        {
+            if (ThrowOnList)
+                throw new DfsException(ErrorCode.Unavailable, "Metadata unavailable");
+            if (ReturnEmptyOnList)
+                return Task.FromResult<IReadOnlyList<RoleInfo>>([]);
+            return Task.FromResult<IReadOnlyList<RoleInfo>>(_roles.ToList());
+        }
 
         public Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken ct = default)
         {

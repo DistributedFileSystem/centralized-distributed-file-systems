@@ -31,6 +31,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
     private readonly SqliteRaftStateAdapter? _raftStateAdapter;
     private readonly NamespaceHandler _namespaceHandler;
     private readonly TransferHandler _transferHandler;
+    private readonly AdminHandler _adminHandler;
     private readonly SessionService _sessions;
     private readonly IAuthorizer _authorizer;
     private readonly TimeProvider _timeProvider;
@@ -106,6 +107,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
         var tokenSigner = new DataTokenSigner(Config.TokenKey, _timeProvider);
         _transferHandler = new TransferHandler(Store, tokenSigner, _authorizer, _timeProvider, keepVersions: Config.KeepVersions, garbageCollector: GarbageCollector, replicationFactor: Config.ReplicationFactor, allowSameHostReplicas: Config.AllowSameHostReplicas);
         _sessions = new SessionService(Store, _timeProvider);
+        _adminHandler = new AdminHandler(Store, _authorizer, _sessions, _timeProvider);
     }
 
     /// <summary>
@@ -732,6 +734,15 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         return;
                     }
 
+                    if (AdminHandler.CanHandle(frame.Type))
+                    {
+                        var response = await _adminHandler.HandleAsync(frame, cancellationToken).ConfigureAwait(false);
+                        if (IsAuditedMutation(frame.Type)) await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
+                        await FrameCodec.WriteRawFrameAsync(stream, response.Type, response.Payload, cancellationToken).ConfigureAwait(false);
+                        Log($"OK   {frame.Type} -> {response.Type} reqId={reqId} ({sw.ElapsedMilliseconds}ms)");
+                        return;
+                    }
+
                     throw new DfsException(ErrorCode.BadRequest, $"Unsupported metadata message {frame.Type} (0x{(byte)frame.Type:X2}).");
                 }
             }
@@ -752,7 +763,10 @@ public sealed class MetadataServerHost : IAsyncDisposable
 
     private static bool IsAuditedMutation(MessageType type) => type is
         MessageType.CreateFolder or MessageType.Rename or MessageType.Move or MessageType.DeleteItem or
-        MessageType.CreateUpload or MessageType.CommitUpload or MessageType.AbortUpload;
+        MessageType.CreateUpload or MessageType.CommitUpload or MessageType.AbortUpload or
+        MessageType.CreateUser or MessageType.SetUserDisabled or MessageType.ResetPassword or
+        MessageType.CreateGroup or MessageType.SetGroupMember or
+        MessageType.CreateGrant or MessageType.RevokeGrant;
 
     private async Task RequireRoleManagerAsync(string session, CancellationToken cancellationToken)
     {
@@ -782,7 +796,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
         var target = targetOverride ?? "/";
         if (targetOverride is null)
         {
-            foreach (var property in new[] { "path", "uploadId", "grantId", "userId", "groupId", "roleId", "name" })
+            foreach (var property in new[] { "path", "uploadId", "grantId", "userId", "groupId", "roleId", "name", "username" })
             {
                 if (root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String)
                 {

@@ -849,32 +849,53 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     }
 
     /// <inheritdoc />
-    public Task<UserInfo> CreateUserAsync(string username, string password, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<UserInfo> CreateUserAsync(string username, string password, CancellationToken cancellationToken = default) =>
+        (await SendAdminAsync<CreateUser, CreateUserResponse>(
+            MessageType.CreateUser, MessageType.CreateUserResponse,
+            (requestId, session) => new CreateUser(requestId, session, username, password),
+            cancellationToken).ConfigureAwait(false)).User;
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default) =>
+        (await SendAdminAsync<ListUsers, ListUsersResponse>(
+            MessageType.ListUsers, MessageType.ListUsersResponse,
+            (requestId, session) => new ListUsers(requestId, session),
+            cancellationToken).ConfigureAwait(false)).Users;
 
     /// <inheritdoc />
     public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+        SendAdminAsync<SetUserDisabled, SetUserDisabledResponse>(
+            MessageType.SetUserDisabled, MessageType.SetUserDisabledResponse,
+            (requestId, session) => new SetUserDisabled(requestId, session, userId, disabled),
+            cancellationToken);
 
     /// <inheritdoc />
     public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+        SendAdminAsync<ResetPassword, ResetPasswordResponse>(
+            MessageType.ResetPassword, MessageType.ResetPasswordResponse,
+            (requestId, session) => new ResetPassword(requestId, session, userId, newPassword),
+            cancellationToken);
 
     /// <inheritdoc />
-    public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default) =>
+        (await SendAdminAsync<CreateGroup, CreateGroupResponse>(
+            MessageType.CreateGroup, MessageType.CreateGroupResponse,
+            (requestId, session) => new CreateGroup(requestId, session, name),
+            cancellationToken).ConfigureAwait(false)).Group;
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) =>
+        (await SendAdminAsync<ListGroups, ListGroupsResponse>(
+            MessageType.ListGroups, MessageType.ListGroupsResponse,
+            (requestId, session) => new ListGroups(requestId, session),
+            cancellationToken).ConfigureAwait(false)).Groups;
 
     /// <inheritdoc />
     public Task SetGroupMemberAsync(string groupId, string userId, bool member, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+        SendAdminAsync<SetGroupMember, SetGroupMemberResponse>(
+            MessageType.SetGroupMember, MessageType.SetGroupMemberResponse,
+            (requestId, session) => new SetGroupMember(requestId, session, groupId, userId, member),
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default)
@@ -915,16 +936,41 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     }
 
     /// <inheritdoc />
-    public Task<GrantInfo> CreateGrantAsync(string roleId, SubjectType subjectType, string subjectId, string? path = null, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<GrantInfo> CreateGrantAsync(string roleId, SubjectType subjectType, string subjectId, string? path = null, CancellationToken cancellationToken = default) =>
+        (await SendAdminAsync<CreateGrant, CreateGrantResponse>(
+            MessageType.CreateGrant, MessageType.CreateGrantResponse,
+            (requestId, session) => new CreateGrant(requestId, session, roleId, subjectType, subjectId, path),
+            cancellationToken).ConfigureAwait(false)).Grant;
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? path = null, string? subjectId = null, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+    public async Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? path = null, string? subjectId = null, CancellationToken cancellationToken = default) =>
+        (await SendAdminAsync<ListGrants, ListGrantsResponse>(
+            MessageType.ListGrants, MessageType.ListGrantsResponse,
+            (requestId, session) => new ListGrants(requestId, session, path, subjectId),
+            cancellationToken).ConfigureAwait(false)).Grants;
 
     /// <inheritdoc />
     public Task RevokeGrantAsync(string grantId, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException("Admin operations are scheduled for M2-13.");
+        SendAdminAsync<RevokeGrant, RevokeGrantResponse>(
+            MessageType.RevokeGrant, MessageType.RevokeGrantResponse,
+            (requestId, session) => new RevokeGrant(requestId, session, grantId),
+            cancellationToken);
+
+    private Task<TResponse> SendAdminAsync<TRequest, TResponse>(
+        MessageType requestType,
+        MessageType responseType,
+        Func<string, string, TRequest> buildRequest,
+        CancellationToken cancellationToken)
+        where TRequest : class
+        where TResponse : class
+    {
+        ThrowIfDisposed();
+        var requestId = Guid.NewGuid().ToString("D");
+        return SendAndReceiveAsync<TRequest, TResponse>(
+            requestId, requestType, responseType,
+            session => buildRequest(requestId, session!),
+            requiresSession: true, cancellationToken);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from = null, DateTime? to = null, string? userId = null, int limit = 100, CancellationToken cancellationToken = default)

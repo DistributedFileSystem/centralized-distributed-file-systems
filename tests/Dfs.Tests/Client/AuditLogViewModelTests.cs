@@ -8,6 +8,7 @@ using Dfs.Client.Desktop.ViewModels;
 using Dfs.Fakes;
 using Dfs.Shared.Client;
 using Dfs.Shared.Messages;
+using Dfs.Shared.Security;
 using Xunit;
 
 namespace Dfs.Tests.Client;
@@ -279,15 +280,198 @@ public sealed class AuditLogViewModelTests
         Assert.False(vm.IsNoEntriesEmptyState);
     }
 
+    [Fact]
+    public async Task LoadAuditAsync_WhenRefreshFailsAfterSuccess_ClearsStaleEntriesAndShowsErrorState()
+    {
+        var shouldFail = false;
+        var stub = new AuditStubClient(_fakeClient, (_, _, _, _) =>
+        {
+            if (shouldFail)
+                return Task.FromException<IReadOnlyList<AuditEntry>>(new DfsException(ErrorCode.Unavailable, "internal node down"));
+
+            return Task.FromResult<IReadOnlyList<AuditEntry>>(
+            [
+                new(50, DateTime.UtcNow, "u-admin", "CreateRole", "r-custom", true)
+            ]);
+        });
+
+        var vm = new AuditLogViewModel(stub);
+        await vm.LoadAuditAsync();
+        Assert.Single(vm.Entries);
+        Assert.False(vm.IsLoadErrorState);
+
+        shouldFail = true;
+        await vm.LoadAuditAsync();
+
+        Assert.Empty(vm.Entries);
+        Assert.Empty(vm.FilteredEntries);
+        Assert.True(vm.IsLoadErrorState);
+        Assert.True(vm.StatusIsError);
+        Assert.DoesNotContain("internal node down", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task LoadAuditAsync_RebuildingUserOptionsWithTransientNull_PreservesSelectedUserFilter()
+    {
+        var capturedUsers = new List<string?>();
+        var users = new List<UserInfo>
+        {
+            new("u-01", "admin", false, new ValueList<string>()),
+            new("u-02", "alice", false, new ValueList<string>())
+        };
+
+        var stub = new AuditStubClient(
+            _fakeClient,
+            (_, _, userId, _) =>
+            {
+                capturedUsers.Add(userId);
+                return Task.FromResult<IReadOnlyList<AuditEntry>>(
+                [
+                    new(60, DateTime.UtcNow, "u-02", "CreateUpload", "/projects/a.txt", true)
+                ]);
+            },
+            onListUsers: () => Task.FromResult<IReadOnlyList<UserInfo>>(users));
+
+        var vm = new AuditLogViewModel(stub);
+        // Simulate Avalonia ComboBox TwoWay binding pushing null when ItemsSource is cleared
+        vm.UserFilterOptions.CollectionChanged += (_, args) =>
+        {
+            if (args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+            {
+                vm.SelectedUserOption = null;
+            }
+        };
+
+        await vm.LoadAuditAsync();
+        var aliceOption = vm.UserFilterOptions.Single(o => o.UserId == "u-02");
+        vm.SelectedUserOption = aliceOption;
+
+        await vm.LoadAuditAsync();
+        Assert.Equal("u-02", vm.UserFilter);
+        Assert.Equal("u-02", vm.SelectedUserOption?.UserId);
+
+        await vm.LoadAuditAsync();
+        Assert.Equal("u-02", capturedUsers[^1]);
+    }
+
+    [Fact]
+    public async Task LoadAuditAsync_OnErrors_DisplaysFriendlyMessagesWithoutRawExceptionDetails()
+    {
+        var rawSecretDetail = "SQLITE_CORRUPT_INTERNAL_DETAIL_999";
+        var cases = new Exception[]
+        {
+            new DfsException(ErrorCode.Unauthorized, rawSecretDetail),
+            new DfsException(ErrorCode.Unavailable, rawSecretDetail),
+            new DfsException(ErrorCode.BadRequest, rawSecretDetail),
+            new DfsException(ErrorCode.Internal, rawSecretDetail),
+            new IOException(rawSecretDetail),
+            new InvalidOperationException(rawSecretDetail)
+        };
+
+        foreach (var ex in cases)
+        {
+            var stub = new AuditStubClient(_fakeClient, (_, _, _, _) =>
+                Task.FromException<IReadOnlyList<AuditEntry>>(ex));
+            var vm = new AuditLogViewModel(stub);
+            await vm.LoadAuditAsync();
+
+            Assert.True(vm.StatusIsError);
+            Assert.True(vm.IsLoadErrorState);
+            Assert.False(string.IsNullOrWhiteSpace(vm.StatusMessage));
+            Assert.DoesNotContain(rawSecretDetail, vm.StatusMessage);
+        }
+    }
+
+    [Fact]
+    public async Task LoadAuditAsync_NonFakeClientNotSupported_ShowsErrorInsteadOfDemoData()
+    {
+        var stub = new AuditStubClient(_fakeClient, (_, _, _, _) =>
+            Task.FromException<IReadOnlyList<AuditEntry>>(new NotSupportedException("not supported")));
+
+        var vm = new AuditLogViewModel(stub);
+        await vm.LoadAuditAsync();
+
+        Assert.Empty(vm.Entries);
+        Assert.True(vm.IsLoadErrorState);
+        Assert.True(vm.StatusIsError);
+    }
+
+    [Theory]
+    [InlineData(0, true, false, false, true)]   // Admin + auto -> AdminShell
+    [InlineData(2, true, false, false, true)]   // Admin + admin -> AdminShell
+    [InlineData(0, false, true, false, true)]   // Auditor + auto -> AdminShell (Audit view)
+    [InlineData(2, false, true, false, true)]   // Auditor + admin -> AdminShell (Audit view)
+    [InlineData(0, false, false, false, false)] // Regular user + auto -> UserShell
+    [InlineData(2, false, false, false, false)] // Regular user + admin -> UserShell (blocked from AdminShell)
+    public async Task MainViewModel_LoginRouting_EnforcesPermissionsForAdminAuditorAndRegularUser(
+        int modeIndex,
+        bool isAdmin,
+        bool isAuditor,
+        bool hasClusterOnly,
+        bool expectAdminShell)
+    {
+        var roles = new List<string>();
+        var permissions = new List<string>();
+        if (isAdmin)
+        {
+            roles.Add(BuiltInRoles.Admin);
+            permissions.AddRange([Permission.UserManage, Permission.GroupManage, Permission.RoleManage, Permission.ClusterView, Permission.AuditView]);
+        }
+        if (isAuditor)
+        {
+            roles.Add(BuiltInRoles.Auditor);
+            permissions.AddRange([Permission.ClusterView, Permission.AuditView]);
+        }
+        if (hasClusterOnly)
+        {
+            permissions.Add(Permission.ClusterView);
+        }
+
+        var stub = new AuditStubClient(
+            _fakeClient,
+            (_, _, _, _) => Task.FromResult<IReadOnlyList<AuditEntry>>([]),
+            onLogin: (u, _) => Task.FromResult(new LoginResponse(
+                "req-1",
+                "s-token",
+                DateTime.UtcNow.AddHours(8),
+                new UserRef("u-1", u),
+                new ValueList<string>(roles),
+                new ValueList<string>(permissions))));
+
+        using var mainVm = new MainViewModel(stub);
+        mainVm.LoginVm.Username = "tester";
+        mainVm.LoginVm.Password = "pass";
+        mainVm.LoginVm.SelectedModeIndex = modeIndex;
+
+        await ((AsyncRelayCommand)mainVm.LoginVm.LoginCommand).ExecuteAsync(null);
+
+        if (expectAdminShell)
+        {
+            var adminShell = Assert.IsType<AdminShellViewModel>(mainVm.CurrentPage);
+            if (isAuditor && !isAdmin)
+            {
+                Assert.False(adminShell.HasAdminPanelAccess);
+                Assert.Equal("AUDITOR", adminShell.RoleBadgeText);
+                Assert.Same(adminShell.AuditLogVm, adminShell.CurrentPage);
+            }
+        }
+        else
+        {
+            Assert.IsType<UserShellViewModel>(mainVm.CurrentPage);
+        }
+    }
+
     private sealed class AuditStubClient(
         IDfsClient inner,
         Func<DateTime?, DateTime?, string?, int, Task<IReadOnlyList<AuditEntry>>> onListAudit,
-        Func<Task<IReadOnlyList<UserInfo>>>? onListUsers = null) : IDfsClient
+        Func<Task<IReadOnlyList<UserInfo>>>? onListUsers = null,
+        Func<string, string, Task<LoginResponse>>? onLogin = null) : IDfsClient
     {
         public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from = null, DateTime? to = null, string? userId = null, int limit = 100, CancellationToken ct = default)
             => onListAudit(from, to, userId, limit);
 
-        public Task<LoginResponse> LoginAsync(string username, string password, CancellationToken ct = default) => inner.LoginAsync(username, password, ct);
+        public Task<LoginResponse> LoginAsync(string username, string password, CancellationToken ct = default)
+            => onLogin is not null ? onLogin(username, password) : inner.LoginAsync(username, password, ct);
         public Task LogoutAsync(CancellationToken ct = default) => inner.LogoutAsync(ct);
         public Task<IReadOnlyList<ItemInfo>> ListDirAsync(string path, CancellationToken ct = default) => inner.ListDirAsync(path, ct);
         public Task<ItemInfo> StatAsync(string path, CancellationToken ct = default) => inner.StatAsync(path, ct);

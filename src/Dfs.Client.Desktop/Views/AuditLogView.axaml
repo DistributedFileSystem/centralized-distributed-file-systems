@@ -8,7 +8,7 @@
              x:Class="Dfs.Client.Desktop.Views.AuditLogView"
              x:DataType="vm:AuditLogViewModel">
 
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Background="#FFFFFF" Margin="24">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Background="#FFFFFF" Margin="24">
         <!-- 1. Header -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,14">
             <StackPanel Grid.Column="0" Spacing="4">
@@ -30,6 +30,7 @@
                            VerticalAlignment="Center" />
 
                 <Button Content="🔄 Tải lại"
+                        AutomationProperties.Name="Tải lại nhật ký kiểm toán"
                         Command="{Binding RefreshCommand}"
                         IsEnabled="{Binding CanInteract}"
                         Padding="14,8"
@@ -62,6 +63,7 @@
                            VerticalAlignment="Center" />
                 <Button Grid.Column="1"
                         Content="✕"
+                        AutomationProperties.Name="Đóng thông báo"
                         Command="{Binding DismissStatusCommand}"
                         Background="Transparent"
                         BorderThickness="0"
@@ -130,6 +132,7 @@
                         <TextBlock Text="Chọn nhanh:" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
                         <StackPanel Orientation="Horizontal" Spacing="4" Height="34">
                             <Button Content="Hôm nay"
+                                    AutomationProperties.Name="Lọc nhật ký hôm nay"
                                     Command="{Binding ApplyDatePresetCommand}"
                                     CommandParameter="today"
                                     IsEnabled="{Binding CanInteract}"
@@ -141,6 +144,7 @@
                                     FontSize="11"
                                     CornerRadius="6" />
                             <Button Content="7 ngày"
+                                    AutomationProperties.Name="Lọc nhật ký 7 ngày gần nhất"
                                     Command="{Binding ApplyDatePresetCommand}"
                                     CommandParameter="7d"
                                     IsEnabled="{Binding CanInteract}"
@@ -152,6 +156,7 @@
                                     FontSize="11"
                                     CornerRadius="6" />
                             <Button Content="30 ngày"
+                                    AutomationProperties.Name="Lọc nhật ký 30 ngày gần nhất"
                                     Command="{Binding ApplyDatePresetCommand}"
                                     CommandParameter="30d"
                                     IsEnabled="{Binding CanInteract}"
@@ -176,6 +181,7 @@
 
                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" Margin="0,0,0,4">
                         <Button Content="🔍 Áp dụng bộ lọc"
+                                AutomationProperties.Name="Áp dụng bộ lọc nhật ký"
                                 Command="{Binding ApplyFilterCommand}"
                                 IsEnabled="{Binding CanInteract}"
                                 Padding="14,7"
@@ -186,6 +192,7 @@
                                 CornerRadius="6" />
 
                         <Button Content="↺ Xóa bộ lọc"
+                                AutomationProperties.Name="Xóa bộ lọc nhật ký"
                                 Command="{Binding ClearFilterCommand}"
                                 IsEnabled="{Binding CanInteract}"
                                 Padding="12,7"
@@ -244,7 +251,7 @@
         </Border>
 
         <!-- 4. Table Header -->
-        <Border Grid.Row="4"
+        <Border Grid.Row="3"
                 Background="#F1F5F9"
                 BorderBrush="#CBD5E1"
                 BorderThickness="1"
@@ -261,7 +268,7 @@
         </Border>
 
         <!-- 5. Table Body & Empty State -->
-        <Border Grid.Row="5"
+        <Border Grid.Row="4"
                 BorderBrush="#CBD5E1"
                 BorderThickness="1,0,1,1"
                 CornerRadius="0,0,6,6"
@@ -345,6 +352,7 @@
                                Foreground="#991B1B"
                                HorizontalAlignment="Center" />
                     <Button Content="🔄 Thử lại"
+                            AutomationProperties.Name="Thử tải lại nhật ký kiểm toán"
                             Command="{Binding RefreshCommand}"
                             Padding="12,6"
                             Background="#FEF2F2"
@@ -367,6 +375,7 @@
                                Foreground="#475569"
                                HorizontalAlignment="Center" />
                     <Button Content="↺ Xóa bộ lọc"
+                            AutomationProperties.Name="Xóa bộ lọc nhật ký"
                             Command="{Binding ClearFilterCommand}"
                             Padding="12,6"
                             Background="#F1F5F9"
@@ -387,6 +396,7 @@
                                Foreground="#475569"
                                HorizontalAlignment="Center" />
                     <Button Content="🔄 Tải lại"
+                            AutomationProperties.Name="Tải lại nhật ký kiểm toán"
                             Command="{Binding RefreshCommand}"
                             Padding="12,6"
                             Background="#F1F5F9"
@@ -398,7 +408,7 @@
         </Border>
 
         <!-- 6. Footer Note -->
-        <TextBlock Grid.Row="6"
+        <TextBlock Grid.Row="5"
                    Text="ℹ️ Chỉ tài khoản có quyền 'audit.view' (Admin / Auditor) mới xem được nhật ký kiểm toán."
                    FontSize="11"
                    Foreground="#64748B"

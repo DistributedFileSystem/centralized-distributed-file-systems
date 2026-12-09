@@ -78,7 +78,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             || canViewAudit
             || canViewCluster;
 
-        var openAdmin = targetMode == "admin" || (targetMode == "auto" && isAdminOrAuditor);
+        var openAdmin = isAdminOrAuditor && (targetMode == "admin" || targetMode == "auto");
 
         if (openAdmin)
         {

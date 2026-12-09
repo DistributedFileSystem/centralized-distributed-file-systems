@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Net.Sockets;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Dfs.Client.Desktop.Models;
@@ -16,6 +19,7 @@ public sealed class AuditLogViewModel : ViewModelBase
     private readonly Dictionary<string, string> _userNamesById = new(StringComparer.Ordinal);
     private string _userFilter = "";
     private UiAuditUserOption? _selectedUserOption;
+    private bool _isRebuildingUserOptions;
     private string _searchKeyword = "";
     private DateTime? _fromDate;
     private DateTime? _toDate;
@@ -47,9 +51,21 @@ public sealed class AuditLogViewModel : ViewModelBase
         get => _selectedUserOption;
         set
         {
+            if (_isRebuildingUserOptions)
+            {
+                SetProperty(ref _selectedUserOption, value);
+                return;
+            }
+
+            if (value is null)
+            {
+                // Ignore transient null emitted by ComboBox during ItemsSource updates.
+                return;
+            }
+
             if (SetProperty(ref _selectedUserOption, value))
             {
-                var nextFilter = value?.UserId ?? "";
+                var nextFilter = value.UserId ?? "";
                 if (!string.Equals(_userFilter, nextFilter, StringComparison.Ordinal))
                 {
                     _userFilter = nextFilter;
@@ -292,27 +308,29 @@ public sealed class AuditLogViewModel : ViewModelBase
             RebuildUserFilterOptions();
             NotifyEntriesChanged();
         }
-        catch (NotSupportedException)
+        catch (NotSupportedException ex)
         {
-            LoadFallbackEntries();
-            RebuildUserFilterOptions();
-        }
-        catch (DfsException ex) when (ex.Code == ErrorCode.Forbidden)
-        {
-            _loadFailed = true;
-            Entries.Clear();
-            NotifyEntriesChanged();
-            SetStatus("Bạn không có quyền 'audit.view' để xem nhật ký kiểm toán hệ thống.", isError: true);
+            Debug.WriteLine($"[AuditLog] ListAuditAsync not supported: {ex}");
+            if (IsDemoFakeClient(_client))
+            {
+                LoadFallbackEntries();
+                RebuildUserFilterOptions();
+                SetStatus("Đang hiển thị dữ liệu mẫu chế độ demo (không phải nhật ký máy chủ thật).", isError: false);
+            }
+            else
+            {
+                HandleLoadFailure("Máy chủ hiện chưa hỗ trợ tính năng xem nhật ký kiểm toán.");
+            }
         }
         catch (DfsException ex)
         {
-            _loadFailed = true;
-            SetStatus($"Không thể tải nhật ký kiểm toán: {ex.Message} ({ex.Code})", isError: true);
+            Debug.WriteLine($"[AuditLog] DfsException ({ex.Code}): {ex.Message}");
+            HandleLoadFailure(MapAuditErrorMessage(ex));
         }
         catch (Exception ex)
         {
-            _loadFailed = true;
-            SetStatus($"Lỗi tải nhật ký kiểm toán: {ex.Message}", isError: true);
+            Debug.WriteLine($"[AuditLog] Unexpected error loading audit log: {ex}");
+            HandleLoadFailure(MapAuditErrorMessage(ex));
         }
         finally
         {
@@ -320,6 +338,37 @@ public sealed class AuditLogViewModel : ViewModelBase
             NotifyEmptyStates();
         }
     }
+
+    private void HandleLoadFailure(string userFriendlyMessage)
+    {
+        _loadFailed = true;
+        Entries.Clear();
+        NotifyEntriesChanged();
+        SetStatus(userFriendlyMessage, isError: true);
+    }
+
+    private static bool IsDemoFakeClient(IDfsClient client) =>
+        string.Equals(client.GetType().Namespace, "Dfs.Fakes", StringComparison.Ordinal);
+
+    private static string MapAuditErrorMessage(Exception ex) => ex switch
+    {
+        DfsException { Code: ErrorCode.Forbidden } =>
+            "Bạn không có quyền 'audit.view' để xem nhật ký kiểm toán hệ thống.",
+        DfsException { Code: ErrorCode.Unauthorized } =>
+            "Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.",
+        DfsException { Code: ErrorCode.Unavailable } =>
+            "Máy chủ kiểm toán hiện không khả dụng. Vui lòng thử lại sau.",
+        DfsException { Code: ErrorCode.BadRequest } =>
+            "Tham số lọc nhật ký kiểm toán không hợp lệ. Vui lòng kiểm tra lại bộ lọc.",
+        DfsException { Code: ErrorCode.Internal } =>
+            "Máy chủ gặp sự cố nội bộ khi tải nhật ký kiểm toán. Vui lòng thử lại sau.",
+        DfsException =>
+            "Không thể tải nhật ký kiểm toán từ máy chủ. Vui lòng thử lại.",
+        TimeoutException or IOException or SocketException =>
+            "Không thể kết nối tới máy chủ để tải nhật ký kiểm toán. Vui lòng kiểm tra kết nối mạng và thử lại.",
+        _ =>
+            "Đã xảy ra lỗi khi tải nhật ký kiểm toán. Vui lòng thử lại."
+    };
 
     private bool TryParseDateBounds(out DateTime? fromUtc, out DateTime? toUtc, out string error)
     {
@@ -375,14 +424,25 @@ public sealed class AuditLogViewModel : ViewModelBase
                 _userNamesById[user.Id] = user.Username;
             }
         }
-        catch
+        catch (NotSupportedException)
+        {
+            // Client or server does not expose ListUsers; fallback to raw UserId.
+        }
+        catch (DfsException ex) when (ex.Code is ErrorCode.Forbidden or ErrorCode.Unauthorized or ErrorCode.BadRequest)
         {
             // Auditor or restricted accounts may not have user.manage permission; fallback to raw UserId.
+            Debug.WriteLine($"[AuditLog] Skipping user directory lookup ({ex.Code}): {ex.Message}");
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or SocketException)
+        {
+            // Transient network error while enriching usernames should not block audit log retrieval.
+            Debug.WriteLine($"[AuditLog] User directory lookup network error: {ex.Message}");
         }
     }
 
     private void RebuildUserFilterOptions()
     {
+        var preservedFilter = _userFilter;
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         var options = new List<UiAuditUserOption>
         {
@@ -405,13 +465,31 @@ public sealed class AuditLogViewModel : ViewModelBase
             }
         }
 
-        UserFilterOptions.Clear();
-        foreach (var opt in options)
+        if (!string.IsNullOrWhiteSpace(preservedFilter))
         {
-            UserFilterOptions.Add(opt);
+            var trimmedFilter = preservedFilter.Trim();
+            if (seenIds.Add(trimmedFilter))
+            {
+                options.Add(new UiAuditUserOption(trimmedFilter, trimmedFilter));
+            }
         }
 
-        SyncSelectedUserOptionFromFilter();
+        _isRebuildingUserOptions = true;
+        try
+        {
+            UserFilterOptions.Clear();
+            foreach (var opt in options)
+            {
+                UserFilterOptions.Add(opt);
+            }
+
+            _userFilter = preservedFilter;
+            SyncSelectedUserOptionFromFilter();
+        }
+        finally
+        {
+            _isRebuildingUserOptions = false;
+        }
     }
 
     private void SyncSelectedUserOptionFromFilter()

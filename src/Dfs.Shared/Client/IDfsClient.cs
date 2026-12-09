@@ -104,6 +104,9 @@ public interface IDfsClient
     /// <returns>The new group.</returns>
     Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default);
 
+    /// <summary>Deletes a group together with its memberships and grants.</summary>
+    Task DeleteGroupAsync(string groupId, CancellationToken cancellationToken = default);
+
     /// <summary>Lists groups.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>All groups.</returns>

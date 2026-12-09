@@ -303,6 +303,7 @@ public class TransferManagerViewModelTests
         public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken cancellationToken = default) => _inner.SetUserDisabledAsync(userId, disabled, cancellationToken);
         public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken cancellationToken = default) => _inner.ResetPasswordAsync(userId, newPassword, cancellationToken);
         public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default) => _inner.CreateGroupAsync(name, cancellationToken);
+        public Task DeleteGroupAsync(string groupId, CancellationToken cancellationToken = default) => _inner.DeleteGroupAsync(groupId, cancellationToken);
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) => _inner.ListGroupsAsync(cancellationToken);
         public Task SetGroupMemberAsync(string groupId, string userId, bool member, CancellationToken cancellationToken = default) => _inner.SetGroupMemberAsync(groupId, userId, member, cancellationToken);
         public Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default) => _inner.CreateRoleAsync(name, scope, permissions, cancellationToken);
@@ -376,6 +377,7 @@ public class TransferManagerViewModelTests
         public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken ct = default) => inner.SetUserDisabledAsync(userId, disabled, ct);
         public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken ct = default) => inner.ResetPasswordAsync(userId, newPassword, ct);
         public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken ct = default) => inner.CreateGroupAsync(name, ct);
+        public Task DeleteGroupAsync(string groupId, CancellationToken ct = default) => inner.DeleteGroupAsync(groupId, ct);
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken ct = default) => inner.ListGroupsAsync(ct);
         public Task SetGroupMemberAsync(string groupId, string userId, bool member, CancellationToken ct = default) => inner.SetGroupMemberAsync(groupId, userId, member, ct);
         public Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken ct = default) => inner.CreateRoleAsync(name, scope, permissions, ct);

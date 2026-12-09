@@ -35,6 +35,7 @@ internal sealed class OpLog
         ["SetUserDisabled"] = typeof(SetUserDisabled),
         ["ResetPassword"] = typeof(ResetPassword),
         ["CreateGroup"] = typeof(CreateGroup),
+        ["DeleteGroup"] = typeof(DeleteGroup),
         ["SetGroupMember"] = typeof(SetGroupMember),
         ["CreateRole"] = typeof(CreateRole),
         ["UpdateRole"] = typeof(UpdateRole),

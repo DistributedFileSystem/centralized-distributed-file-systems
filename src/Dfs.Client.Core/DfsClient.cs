@@ -40,6 +40,8 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     public DfsClient(DfsClientOptions options)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        if (options.RequireTls && string.IsNullOrWhiteSpace(options.TlsCaCertificatePath))
+            throw new ArgumentException("REQUIRE_TLS requires TLS_CA_CERT_PATH.", nameof(options));
         _endpoints = options.MetadataEndpoints.Count > 0
             ? options.MetadataEndpoints
             : new[] { DfsClientOptions.DefaultEndpoint };
@@ -50,7 +52,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     /// </summary>
     /// <param name="endpoints">Sequence of "host:port" endpoints.</param>
     public DfsClient(IEnumerable<string> endpoints)
-        : this(new DfsClientOptions { MetadataEndpoints = endpoints?.ToArray() ?? Array.Empty<string>() })
+        : this(OptionsForEndpoints(endpoints?.ToArray() ?? Array.Empty<string>()))
     {
     }
 
@@ -59,7 +61,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     /// </summary>
     /// <param name="endpoint">Delimited endpoint string.</param>
     public DfsClient(string endpoint)
-        : this(new DfsClientOptions { MetadataEndpoints = DfsClientOptions.ParseEndpoints(endpoint) })
+        : this(OptionsForEndpoints(DfsClientOptions.ParseEndpoints(endpoint)))
     {
     }
 
@@ -69,6 +71,17 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     public DfsClient()
         : this(DfsClientOptions.FromEnvironment())
     {
+    }
+
+    private static DfsClientOptions OptionsForEndpoints(IReadOnlyList<string> endpoints)
+    {
+        var environment = DfsClientOptions.FromEnvironment();
+        return new DfsClientOptions
+        {
+            MetadataEndpoints = endpoints,
+            TlsCaCertificatePath = environment.TlsCaCertificatePath,
+            RequireTls = environment.RequireTls
+        };
     }
 
     /// <summary>
@@ -894,6 +907,15 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             MessageType.CreateGroup, MessageType.CreateGroupResponse,
             session => new CreateGroup(requestId, session!, name), true, cancellationToken).ConfigureAwait(false);
         return response.Group;
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteGroupAsync(string groupId, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        await SendAndReceiveAsync<DeleteGroup, DeleteGroupResponse>(requestId,
+            MessageType.DeleteGroup, MessageType.DeleteGroupResponse,
+            session => new DeleteGroup(requestId, session!, groupId), true, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

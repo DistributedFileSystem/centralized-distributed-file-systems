@@ -6,7 +6,7 @@ public class MetadataContractTests
     public static readonly string[] CommandNames =
     {
         "CreateFolder", "RenameItem", "MoveItem", "DeleteItem", "CreateUser", "SetUserDisabled", "ResetPassword",
-        "CreateGroup", "SetGroupMember", "CreateRole", "UpdateRole", "SetGrant", "RevokeGrant", "BeginUpload",
+        "CreateGroup", "DeleteGroup", "SetGroupMember", "CreateRole", "UpdateRole", "SetGrant", "RevokeGrant", "BeginUpload",
         "CommitUpload", "AbortUpload", "CreateSession", "DeleteSession", "RegisterDataServer", "UpdateHeartbeat",
         "RemoveExcessReplica", "RecordAudit",
     };

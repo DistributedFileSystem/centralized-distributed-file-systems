@@ -20,6 +20,8 @@ using CreateUserCommand = Dfs.Shared.Commands.CreateUser;
 using CreateUserRequest = Dfs.Shared.Messages.CreateUser;
 using CreateGroupCommand = Dfs.Shared.Commands.CreateGroup;
 using CreateGroupRequest = Dfs.Shared.Messages.CreateGroup;
+using DeleteGroupCommand = Dfs.Shared.Commands.DeleteGroup;
+using DeleteGroupRequest = Dfs.Shared.Messages.DeleteGroup;
 using SetUserDisabledCommand = Dfs.Shared.Commands.SetUserDisabled;
 using SetUserDisabledRequest = Dfs.Shared.Messages.SetUserDisabled;
 using ResetPasswordCommand = Dfs.Shared.Commands.ResetPassword;
@@ -80,7 +82,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
     public MetadataServerHost(MetadataServerConfig config, IMetadataStore? store = null, IAuthorizer? authorizer = null, TimeProvider? timeProvider = null)
     {
         Config = config;
-        TlsTransport.ValidateServerConfiguration(config.TlsCertificatePath, config.TlsCaCertificatePath);
+        TlsTransport.ValidateServerConfiguration(config.TlsCertificatePath, config.TlsCaCertificatePath, config.RequireTls);
         _timeProvider = timeProvider ?? TimeProvider.System;
         if (store is not null)
         {
@@ -726,12 +728,13 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var request = FrameSerialization.DeserializeJson<ResetPasswordRequest>(frame.Payload);
                     RequireRequestId(request.RequestId);
                     await RequireAdminPermissionAsync(request.Session, Permission.UserManage, null, cancellationToken).ConfigureAwait(false);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     if (string.IsNullOrEmpty(request.NewPassword))
                         throw new DfsException(ErrorCode.BadRequest, "NewPassword is required.");
                     var (hash, salt) = PasswordHasher.HashPassword(request.NewPassword);
                     await SubmitAdminCommandAsync(new ResetPasswordCommand(request.UserId, hash, salt,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
-                    await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, actorIdOverride: actor.Id).ConfigureAwait(false);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.ResetPasswordResponse,
                         new ResetPasswordResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
                     return;
@@ -749,6 +752,19 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         new CreateGroupResponse(request.RequestId, new GroupInfo(groupId, request.Name, [])), cancellationToken).ConfigureAwait(false);
                     return;
                 }
+                case MessageType.DeleteGroup:
+                {
+                    var request = FrameSerialization.DeserializeJson<DeleteGroupRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    await RequireAdminPermissionAsync(request.Session, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false);
+                    await RequireAdminForPrivilegedGroupAsync(request.Session, request.GroupId, cancellationToken).ConfigureAwait(false);
+                    await SubmitAdminCommandAsync(new DeleteGroupCommand(request.GroupId,
+                        _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.DeleteGroupResponse,
+                        new DeleteGroupResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
                 case MessageType.ListGroups:
                 {
                     var request = FrameSerialization.DeserializeJson<ListGroups>(frame.Payload);
@@ -764,6 +780,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var request = FrameSerialization.DeserializeJson<SetGroupMemberRequest>(frame.Payload);
                     RequireRequestId(request.RequestId);
                     await RequireAdminPermissionAsync(request.Session, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false);
+                    await RequireAdminForPrivilegedGroupAsync(request.Session, request.GroupId, cancellationToken).ConfigureAwait(false);
                     await SubmitAdminCommandAsync(new SetGroupMemberCommand(request.GroupId, request.UserId, request.Member,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
                     await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
@@ -777,6 +794,8 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     if (string.IsNullOrWhiteSpace(request.RequestId))
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
                     await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    if (request.Scope == RoleScope.System)
+                        await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     var roleId = "r-" + Guid.NewGuid().ToString("N");
                     await SubmitRoleCommandAsync(new CreateRoleCommand(roleId, request.Name, request.Scope,
                         request.Permissions, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
@@ -792,6 +811,8 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var request = FrameSerialization.DeserializeJson<CreateGrantRequest>(frame.Payload);
                     RequireRequestId(request.RequestId);
                     var item = await RequireGrantScopeAsync(request.Session, request.Path, cancellationToken).ConfigureAwait(false);
+                    if (item is null)
+                        await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     var grantId = "gr-" + Guid.NewGuid().ToString("N");
                     await SubmitAdminCommandAsync(new SetGrant(grantId, request.RoleId, request.SubjectType,
                         request.SubjectId, item?.Id, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
@@ -823,6 +844,8 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         ?? throw new DfsException(ErrorCode.NotFound, "Grant not found.");
                     await RequirePermissionForUserAsync(user.Id, grant.ItemId is null ? Permission.RoleManage : Permission.ItemShare,
                         grant.ItemId, cancellationToken).ConfigureAwait(false);
+                    if (grant.ItemId is null)
+                        await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     await SubmitAdminCommandAsync(new RevokeGrantCommand(request.GrantId,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
                     await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
@@ -847,6 +870,10 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     if (string.IsNullOrWhiteSpace(request.RequestId))
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
                     await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var existingRole = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false))
+                        .FirstOrDefault(role => role.Id == request.RoleId);
+                    if (existingRole?.Scope == RoleScope.System)
+                        await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     await SubmitRoleCommandAsync(new UpdateRoleCommand(request.RoleId, request.Permissions,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
                     var role = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false))
@@ -951,6 +978,30 @@ public sealed class MetadataServerHost : IAsyncDisposable
             throw new DfsException(ErrorCode.Forbidden, decision.Reason);
     }
 
+    private async Task RequireSystemAdminAsync(string session, CancellationToken cancellationToken)
+    {
+        var user = await _sessions.RequireActiveUserAsync(session, cancellationToken).ConfigureAwait(false);
+        var systemGrants = await Store.ListGrantsAsync(null, null, true, cancellationToken).ConfigureAwait(false);
+        if (systemGrants.Any(grant => grant.RoleId == BuiltInRoles.AdminId &&
+            grant.SubjectType == SubjectType.User && grant.SubjectId == user.Id))
+            return;
+        var groups = await Store.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
+        var memberIds = groups.Where(group => group.MemberIds.Contains(user.Id))
+            .Select(group => group.Id).ToHashSet(StringComparer.Ordinal);
+        if (!systemGrants.Any(grant => grant.RoleId == BuiltInRoles.AdminId &&
+            grant.SubjectType == SubjectType.Group && memberIds.Contains(grant.SubjectId)))
+            throw new DfsException(ErrorCode.Forbidden, "System privilege changes require an Admin grant.");
+    }
+
+    private async Task RequireAdminForPrivilegedGroupAsync(string session, string groupId,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(groupId)) return;
+        var grants = await Store.ListGrantsAsync(null, groupId, true, cancellationToken).ConfigureAwait(false);
+        if (grants.Any(grant => grant.SubjectType == SubjectType.Group && grant.SubjectId == groupId))
+            await RequireSystemAdminAsync(session, cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task SubmitRoleCommandAsync(IMetadataCommand command, CancellationToken cancellationToken)
     {
         var result = await Store.SubmitAsync(command, cancellationToken).ConfigureAwait(false);
@@ -958,7 +1009,8 @@ public sealed class MetadataServerHost : IAsyncDisposable
             throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Role change failed.", result.Details);
     }
 
-    private async Task RecordRequestAuditAsync(RawFrame frame, bool allowed, CancellationToken cancellationToken, string? targetOverride = null)
+    private async Task RecordRequestAuditAsync(RawFrame frame, bool allowed, CancellationToken cancellationToken,
+        string? targetOverride = null, string? actorIdOverride = null)
     {
         using var document = JsonDocument.Parse(frame.Payload);
         var root = document.RootElement;
@@ -966,8 +1018,13 @@ public sealed class MetadataServerHost : IAsyncDisposable
             return;
         var token = session.GetString();
         if (string.IsNullOrWhiteSpace(token)) return;
-        var record = await Store.FindSessionAsync(token, cancellationToken).ConfigureAwait(false);
-        if (record is null) return;
+        var actorId = actorIdOverride;
+        if (actorId is null)
+        {
+            var record = await Store.FindSessionAsync(token, cancellationToken).ConfigureAwait(false);
+            if (record is null) return;
+            actorId = record.UserId;
+        }
         var target = targetOverride ?? "/";
         if (targetOverride is null)
         {
@@ -980,7 +1037,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                 }
             }
         }
-        var result = await Store.SubmitAsync(new RecordAudit(record.UserId, frame.Type.ToString(), target,
+        var result = await Store.SubmitAsync(new RecordAudit(actorId, frame.Type.ToString(), target,
             allowed, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
         if (!result.Success)
             throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Failed to record audit.", result.Details);

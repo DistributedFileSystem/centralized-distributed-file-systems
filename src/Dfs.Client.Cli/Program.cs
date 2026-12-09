@@ -47,7 +47,8 @@ if (string.IsNullOrEmpty(password))
 var options = new DfsClientOptions
 {
     MetadataEndpoints = DfsClientOptions.ParseEndpoints(server),
-    TlsCaCertificatePath = string.IsNullOrWhiteSpace(tlsCaPath) ? null : tlsCaPath
+    TlsCaCertificatePath = string.IsNullOrWhiteSpace(tlsCaPath) ? null : tlsCaPath,
+    RequireTls = DfsClientOptions.FromEnvironment().RequireTls
 };
 
 await using var client = new DfsClient(options);

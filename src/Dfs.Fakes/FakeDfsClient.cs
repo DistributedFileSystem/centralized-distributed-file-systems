@@ -111,6 +111,7 @@ public sealed class FakeDfsClient : IDfsClient
     public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken cancellationToken = default) => Task.FromException(Unsupported());
     public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken cancellationToken = default) => Task.FromException(Unsupported());
     public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default) => Task.FromException<GroupInfo>(Unsupported());
+    public Task DeleteGroupAsync(string groupId, CancellationToken cancellationToken = default) => Task.FromException(Unsupported());
     public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) => Task.FromException<IReadOnlyList<GroupInfo>>(Unsupported());
     public Task SetGroupMemberAsync(string groupId, string userId, bool member, CancellationToken cancellationToken = default) => Task.FromException(Unsupported());
     public Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default) => Task.FromException<RoleInfo>(Unsupported());

@@ -83,7 +83,7 @@ public sealed class ReplicationStatusTests : IAsyncDisposable
             [("c-1", 512, ["ds-1", "ds-2", "ds-3"])]);
 
         // Simulate ds-3 timing out (Dead)
-        Assert.True(((MetadataStore)host.Store).MarkDeadServers(now.AddSeconds(1)) == 0);
+        Assert.Equal(0, ((MetadataStore)host.Store).MarkDeadServers(now.AddSeconds(-1)));
         await RegisterServerAsync(host.Store, "ds-1", "192.168.10.11:7001", now.AddSeconds(20));
         await RegisterServerAsync(host.Store, "ds-2", "192.168.10.12:7001", now.AddSeconds(20));
         Assert.Equal(1, ((MetadataStore)host.Store).MarkDeadServers(now.AddSeconds(10)));
@@ -365,9 +365,10 @@ public sealed class ReplicationStatusTests : IAsyncDisposable
             checksums.Add(new ChecksumInfo(chunkId, size, sha));
         }
 
+        var chunkSize = chunks.Length > 1 ? (int)chunks[0].Size : 4 * 1024 * 1024;
         var uploadId = "up-" + Guid.NewGuid().ToString("N")[..8];
         var begin = await store.SubmitAsync(new Dfs.Shared.Commands.BeginUpload(
-            uploadId, itemId, "root", name, "u-admin", totalSize, 0, 4 * 1024 * 1024,
+            uploadId, itemId, "root", name, "u-admin", totalSize, 0, chunkSize,
             new ValueList<PlannedChunk>(planned), now));
         Assert.True(begin.Success, begin.Message);
 

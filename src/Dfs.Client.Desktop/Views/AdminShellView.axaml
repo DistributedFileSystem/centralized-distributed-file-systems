@@ -15,6 +15,9 @@
         <DataTemplate DataType="{x:Type vm:ClusterStatusViewModel}">
             <views:ClusterStatusView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:AuditLogViewModel}">
+            <views:AuditLogView />
+        </DataTemplate>
     </UserControl.DataTemplates>
 
     <Grid ColumnDefinitions="260,*">
@@ -45,10 +48,11 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Admin Navigation Buttons List (Strictly M2-13: user, group, grant) -->
+                <!-- Admin Navigation Buttons List -->
                 <StackPanel Grid.Row="1" Spacing="6" Margin="12,14">
                     <Button Content="Quản lý Người dùng"
                             Command="{Binding NavigateUsersCommand}"
+                            IsVisible="{Binding HasAdminPanelAccess}"
                             Background="{Binding UsersButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
@@ -61,6 +65,7 @@
 
                     <Button Content="Quản lý Nhóm"
                             Command="{Binding NavigateGroupsCommand}"
+                            IsVisible="{Binding HasAdminPanelAccess}"
                             Background="{Binding GroupsButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
@@ -73,6 +78,7 @@
 
                     <Button Content="Phân quyền thư mục (RBAC)"
                             Command="{Binding NavigateGrantsCommand}"
+                            IsVisible="{Binding HasAdminPanelAccess}"
                             Background="{Binding GrantsButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
@@ -85,6 +91,7 @@
 
                     <Button Content="Vai trò &amp; Quyền (Roles)"
                             Command="{Binding NavigateRolesCommand}"
+                            IsVisible="{Binding HasAdminPanelAccess}"
                             Background="{Binding RolesButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
@@ -97,7 +104,21 @@
 
                     <Button Content="Trạng thái cụm (Cluster)"
                             Command="{Binding NavigateClusterCommand}"
+                            IsVisible="{Binding CanViewCluster}"
                             Background="{Binding ClusterButtonBackground}"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="16,11"
+                            CornerRadius="6"
+                            Foreground="#F8FAFC"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Cursor="Hand" />
+
+                    <Button Content="Nhật ký Audit (Audit Log)"
+                            Command="{Binding NavigateAuditLogCommand}"
+                            IsVisible="{Binding CanViewAudit}"
+                            Background="{Binding AuditLogButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
                             Padding="16,11"

@@ -66,15 +66,30 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     private void OnLoginSuccess(LoginResponse response, string targetMode)
     {
-        var isAdminRole = response.SystemRoles.Contains(BuiltInRoles.Admin)
-            || response.Permissions.Contains(Permission.UserManage);
+        var hasAdminPanelAccess = response.SystemRoles.Contains(BuiltInRoles.Admin)
+            || response.Permissions.Contains(Permission.UserManage)
+            || response.Permissions.Contains(Permission.GroupManage)
+            || response.Permissions.Contains(Permission.RoleManage);
+        var canManageRoles = response.Permissions.Contains(Permission.RoleManage);
+        var canViewAudit = response.Permissions.Contains(Permission.AuditView);
+        var canViewCluster = response.Permissions.Contains(Permission.ClusterView);
+        var isAdminOrAuditor = hasAdminPanelAccess
+            || response.SystemRoles.Contains(BuiltInRoles.Auditor)
+            || canViewAudit
+            || canViewCluster;
 
-        var openAdmin = targetMode == "admin" || (targetMode == "auto" && isAdminRole);
+        var openAdmin = targetMode == "admin" || (targetMode == "auto" && isAdminOrAuditor);
 
         if (openAdmin)
         {
-            var canManageRoles = response.Permissions.Contains(Permission.RoleManage);
-            var adminShell = new AdminShellViewModel(_client, response.User, ExecuteLogout, canManageRoles);
+            var adminShell = new AdminShellViewModel(
+                _client,
+                response.User,
+                ExecuteLogout,
+                canManageRoles: canManageRoles,
+                canViewAudit: canViewAudit,
+                canViewCluster: canViewCluster,
+                hasAdminPanelAccess: hasAdminPanelAccess);
             CurrentPage = adminShell;
             WindowTitle = $"Centralized DFS - Admin Control Panel [{response.User.Username}]";
         }

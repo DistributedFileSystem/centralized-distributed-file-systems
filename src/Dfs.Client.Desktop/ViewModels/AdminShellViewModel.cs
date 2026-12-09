@@ -13,9 +13,13 @@ public sealed class AdminShellViewModel : ViewModelBase
     private string _activeSection = "users";
 
     public UserRef CurrentUser { get; }
+    public bool HasAdminPanelAccess { get; }
+    public bool CanViewCluster { get; }
+    public bool CanViewAudit { get; }
 
     public AdminPanelViewModel AdminPanelVm { get; }
     public ClusterStatusViewModel ClusterStatusVm { get; }
+    public AuditLogViewModel AuditLogVm { get; }
 
     public object CurrentPage
     {
@@ -35,6 +39,7 @@ public sealed class AdminShellViewModel : ViewModelBase
                 OnPropertyChanged(nameof(GrantsButtonBackground));
                 OnPropertyChanged(nameof(RolesButtonBackground));
                 OnPropertyChanged(nameof(ClusterButtonBackground));
+                OnPropertyChanged(nameof(AuditLogButtonBackground));
             }
         }
     }
@@ -44,26 +49,40 @@ public sealed class AdminShellViewModel : ViewModelBase
     public string GrantsButtonBackground => _activeSection == "grants" ? "#7C3AED" : "Transparent";
     public string RolesButtonBackground => _activeSection == "roles" ? "#7C3AED" : "Transparent";
     public string ClusterButtonBackground => _activeSection == "cluster" ? "#7C3AED" : "Transparent";
+    public string AuditLogButtonBackground => _activeSection == "audit" ? "#7C3AED" : "Transparent";
 
     public ICommand NavigateUsersCommand { get; }
     public ICommand NavigateGroupsCommand { get; }
     public ICommand NavigateGrantsCommand { get; }
     public ICommand NavigateRolesCommand { get; }
     public ICommand NavigateClusterCommand { get; }
+    public ICommand NavigateAuditLogCommand { get; }
     public ICommand LogoutCommand { get; }
 
-    public AdminShellViewModel(IDfsClient client, UserRef user, Action onLogout, bool canManageRoles = true)
+    public AdminShellViewModel(
+        IDfsClient client,
+        UserRef user,
+        Action onLogout,
+        bool canManageRoles = true,
+        bool canViewAudit = true,
+        bool canViewCluster = true,
+        bool hasAdminPanelAccess = true)
     {
         _client = client;
         CurrentUser = user;
         _onLogout = onLogout;
+        HasAdminPanelAccess = hasAdminPanelAccess;
+        CanViewCluster = canViewCluster;
+        CanViewAudit = canViewAudit;
 
         AdminPanelVm = new AdminPanelViewModel(_client, canManageRoles);
         ClusterStatusVm = new ClusterStatusViewModel(_client);
+        AuditLogVm = new AuditLogViewModel(_client);
         _currentPage = AdminPanelVm;
 
         NavigateUsersCommand = new RelayCommand(async () =>
         {
+            if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
             ActiveSection = "users";
             CurrentPage = AdminPanelVm;
@@ -73,6 +92,7 @@ public sealed class AdminShellViewModel : ViewModelBase
 
         NavigateGroupsCommand = new RelayCommand(async () =>
         {
+            if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
             ActiveSection = "groups";
             CurrentPage = AdminPanelVm;
@@ -82,6 +102,7 @@ public sealed class AdminShellViewModel : ViewModelBase
 
         NavigateGrantsCommand = new RelayCommand(async () =>
         {
+            if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
             ActiveSection = "grants";
             CurrentPage = AdminPanelVm;
@@ -91,6 +112,7 @@ public sealed class AdminShellViewModel : ViewModelBase
 
         NavigateRolesCommand = new RelayCommand(async () =>
         {
+            if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
             ActiveSection = "roles";
             CurrentPage = AdminPanelVm;
@@ -103,9 +125,19 @@ public sealed class AdminShellViewModel : ViewModelBase
 
         NavigateClusterCommand = new RelayCommand(async () =>
         {
+            if (!CanViewCluster) return;
             ActiveSection = "cluster";
             CurrentPage = ClusterStatusVm;
             await ClusterStatusVm.ActivateAsync();
+        });
+
+        NavigateAuditLogCommand = new RelayCommand(async () =>
+        {
+            if (!CanViewAudit) return;
+            ClusterStatusVm.Deactivate();
+            ActiveSection = "audit";
+            CurrentPage = AuditLogVm;
+            await AuditLogVm.LoadAuditAsync();
         });
 
         LogoutCommand = new RelayCommand(() =>
@@ -114,6 +146,21 @@ public sealed class AdminShellViewModel : ViewModelBase
             _onLogout();
         });
 
-        _ = AdminPanelVm.LoadDataAsync();
+        if (HasAdminPanelAccess)
+        {
+            _ = AdminPanelVm.LoadDataAsync();
+        }
+        else if (CanViewAudit)
+        {
+            _activeSection = "audit";
+            _currentPage = AuditLogVm;
+            _ = AuditLogVm.LoadAuditAsync();
+        }
+        else if (CanViewCluster)
+        {
+            _activeSection = "cluster";
+            _currentPage = ClusterStatusVm;
+            _ = ClusterStatusVm.ActivateAsync();
+        }
     }
 }

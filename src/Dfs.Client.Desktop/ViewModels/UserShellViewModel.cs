@@ -60,6 +60,10 @@ public sealed class UserShellViewModel : ViewModelBase
         {
             TransferManagerVm.QueueNewDownload(path, localFileName, size, version);
         };
+        FileBrowserVm.DownloadToPathRequested = (path, localFileName, size, version, localFilePath) =>
+        {
+            TransferManagerVm.QueueNewDownload(path, localFileName, size, version, localFilePath);
+        };
 
         _currentPage = FileBrowserVm;
 

@@ -388,4 +388,29 @@ public class TransferManagerViewModelTests
         public Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken ct = default) => inner.ClusterStatusAsync(ct);
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken ct = default) => inner.ClusterStatusDetailsAsync(ct);
     }
+
+    [Fact]
+    public async Task UserShellViewModel_FileBrowserSavePicker_ForwardsChosenPathAndRespectsCancel()
+    {
+        await _fakeClient.LoginAsync("demo", "demo");
+        var shell = new UserShellViewModel(_fakeClient, new UserRef("u-demo", "demo"), () => { });
+
+        var fileItem = new UiFileItem(new ItemInfo("i-1", "/projects/dfs/readme.txt", "readme.txt", ItemKind.File, 1024, "demo", 1, DateTime.UtcNow));
+
+        // 1. User cancels SaveFilePicker -> no transfer queued
+        shell.FileBrowserVm.PickSaveFilePathAsync = _ => Task.FromResult<string?>(null);
+        shell.FileBrowserVm.DownloadItemCommand.Execute(fileItem);
+        await Task.Delay(50);
+        Assert.Empty(shell.TransferManagerVm.Transfers);
+
+        // 2. User selects a custom local path -> forwarded to TransferManager
+        var chosenPath = Path.Combine(Path.GetTempPath(), $"dfs_pick_{Guid.NewGuid():N}.txt");
+        shell.FileBrowserVm.PickSaveFilePathAsync = _ => Task.FromResult<string?>(chosenPath);
+        shell.FileBrowserVm.DownloadItemCommand.Execute(fileItem);
+        await Task.Delay(50);
+
+        Assert.Single(shell.TransferManagerVm.Transfers);
+        Assert.Equal(chosenPath, shell.TransferManagerVm.Transfers[0].LocalFilePath);
+        Assert.Equal(Path.GetFileName(chosenPath), shell.TransferManagerVm.Transfers[0].FileName);
+    }
 }

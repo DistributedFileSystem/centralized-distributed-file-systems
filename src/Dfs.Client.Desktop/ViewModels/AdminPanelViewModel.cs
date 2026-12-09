@@ -14,7 +14,9 @@ namespace Dfs.Client.Desktop.ViewModels;
 public sealed class AdminPanelViewModel : ViewModelBase
 {
     private readonly IDfsClient _client;
-    private bool _isUsingFallbackSamples = true;
+    private bool _usersAreFallback = true;
+    private bool _groupsAreFallback = true;
+    private bool _grantsAreFallback = true;
     private int _selectedTabIndex;
     private string _statusMessage = "";
     private bool _statusIsError;
@@ -304,9 +306,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
         get => _selectedGrantSubject;
         set
         {
-            if (SetProperty(ref _selectedGrantSubject, value) && value != null)
+            if (SetProperty(ref _selectedGrantSubject, value))
             {
-                GrantSubjectId = value.Id;
+                GrantSubjectId = value?.Id ?? "";
             }
         }
     }
@@ -482,7 +484,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
         try
         {
             rawUsers = await _client.ListUsersAsync();
-            _isUsingFallbackSamples = false;
+            _usersAreFallback = false;
             Users.Clear();
             foreach (var u in rawUsers) Users.Add(new UiUserItem(u));
         }
@@ -492,7 +494,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            ClearFallbackIfNeeded();
+            ClearRemainingFallbackData();
             StatusMessage = $"Lỗi đồng bộ người dùng: {ex.Message}";
             StatusIsError = true;
             NotifyListStates();
@@ -502,7 +504,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
         try
         {
             rawGroups = await _client.ListGroupsAsync();
-            _isUsingFallbackSamples = false;
+            _groupsAreFallback = false;
             var prevGroupId = SelectedGroup?.Id;
             Groups.Clear();
             foreach (var g in rawGroups) Groups.Add(new UiGroupItem(g));
@@ -511,7 +513,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
         catch (NotSupportedException) { }
         catch (Exception ex)
         {
-            ClearFallbackIfNeeded();
+            ClearRemainingFallbackData();
             StatusMessage = $"Lỗi đồng bộ nhóm: {ex.Message}";
             StatusIsError = true;
             NotifyListStates();
@@ -526,13 +528,13 @@ public sealed class AdminPanelViewModel : ViewModelBase
         try
         {
             rawGrants = await _client.ListGrantsAsync();
-            _isUsingFallbackSamples = false;
+            _grantsAreFallback = false;
             RebuildGrantsWithDisplayNames(rawGrants);
         }
         catch (NotSupportedException) { }
         catch (Exception ex)
         {
-            ClearFallbackIfNeeded();
+            ClearRemainingFallbackData();
             StatusMessage = $"Lỗi đồng bộ quyền: {ex.Message}";
             StatusIsError = true;
             NotifyListStates();
@@ -615,6 +617,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
             var uiUser = new UiUserItem(created);
             if (!string.IsNullOrWhiteSpace(selectedGroupId))
             {
+                if (!uiUser.GroupIds.Contains(selectedGroupId))
+                    uiUser.GroupIds.Add(selectedGroupId);
                 uiUser.GroupsText = groupLabel;
             }
             Users.Insert(0, uiUser);
@@ -641,6 +645,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
             catch (NotSupportedException) { }
 
             user.Disabled = targetState;
+            OnPropertyChanged(nameof(ActiveUsersCount));
+            OnPropertyChanged(nameof(DisabledUsersCount));
             SetStatus($"Đã {(targetState ? "khóa" : "kích hoạt lại")} tài khoản '{user.Username}'.", isError: false);
         }
         catch (Exception ex)
@@ -742,6 +748,10 @@ public sealed class AdminPanelViewModel : ViewModelBase
             if (!grp.Members.Contains(memberId))
             {
                 grp.Members.Add(memberId);
+                if (matchedUser != null && !matchedUser.GroupIds.Contains(grp.Id))
+                {
+                    matchedUser.GroupIds.Add(grp.Id);
+                }
                 ResolveUserAndGroupDisplayNames();
             }
             var displayName = matchedUser != null ? $"{matchedUser.Username} ({matchedUser.Id})" : memberId;
@@ -764,8 +774,14 @@ public sealed class AdminPanelViewModel : ViewModelBase
             catch (NotSupportedException) { }
 
             grp.Members.Remove(memberId);
+            var matchedUser = Users.FirstOrDefault(u => string.Equals(u.Id, memberId, StringComparison.Ordinal)
+                || string.Equals(u.Username, memberId, StringComparison.OrdinalIgnoreCase));
+            if (matchedUser != null)
+            {
+                matchedUser.GroupIds.Remove(grp.Id);
+                matchedUser.GroupIds.Remove(grp.Name);
+            }
             ResolveUserAndGroupDisplayNames();
-            var matchedUser = Users.FirstOrDefault(u => string.Equals(u.Id, memberId, StringComparison.Ordinal));
             var displayName = matchedUser != null ? matchedUser.Username : memberId;
             SetStatus($"Đã xóa '{displayName}' khỏi nhóm '{grp.Name}'.", isError: false);
         }
@@ -843,14 +859,24 @@ public sealed class AdminPanelViewModel : ViewModelBase
         }
     }
 
-    private void ClearFallbackIfNeeded()
+    private void ClearRemainingFallbackData()
     {
-        if (!_isUsingFallbackSamples) return;
-        _isUsingFallbackSamples = false;
-        Users.Clear();
-        Groups.Clear();
-        Grants.Clear();
-        SelectedGroup = null;
+        if (_usersAreFallback)
+        {
+            _usersAreFallback = false;
+            Users.Clear();
+        }
+        if (_groupsAreFallback)
+        {
+            _groupsAreFallback = false;
+            Groups.Clear();
+            SelectedGroup = null;
+        }
+        if (_grantsAreFallback)
+        {
+            _grantsAreFallback = false;
+            Grants.Clear();
+        }
     }
 
     private void ResolveUserAndGroupDisplayNames()
@@ -865,10 +891,36 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
         foreach (var user in Users)
         {
-            if (user.RawGroupIds.Length > 0)
+            var resolvedNames = new List<string>();
+            var seenGroupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var grp in Groups)
             {
-                var names = user.RawGroupIds.Select(id => groupNamesById.TryGetValue(id, out var name) ? name : id);
-                user.GroupsText = string.Join(", ", names);
+                if (grp.Members.Contains(user.Id) || grp.Members.Contains(user.Username))
+                {
+                    if (seenGroupNames.Add(grp.Name))
+                    {
+                        resolvedNames.Add(grp.Name);
+                    }
+                }
+            }
+
+            foreach (var id in user.GroupIds)
+            {
+                var name = groupNamesById.TryGetValue(id, out var mapped) ? mapped : id;
+                if (seenGroupNames.Add(name))
+                {
+                    resolvedNames.Add(name);
+                }
+            }
+
+            if (resolvedNames.Count > 0)
+            {
+                user.GroupsText = string.Join(", ", resolvedNames);
+            }
+            else if (!_groupsAreFallback || !_usersAreFallback)
+            {
+                user.GroupsText = "Không có";
             }
         }
     }
@@ -942,7 +994,12 @@ public sealed class AdminPanelViewModel : ViewModelBase
             }
         }
 
-        SelectedGrantSubject = GrantSubjectOptions.FirstOrDefault();
+        var nextSelection = GrantSubjectOptions.FirstOrDefault();
+        SelectedGrantSubject = nextSelection;
+        if (nextSelection is null)
+        {
+            GrantSubjectId = "";
+        }
     }
 
     private void NotifyListStates()

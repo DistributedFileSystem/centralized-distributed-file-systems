@@ -265,9 +265,99 @@ public class AdminPanelViewModelTests
         Assert.True(vm.IsUsersEmpty);
     }
 
+    [Fact]
+    public async Task AdminPanelViewModel_LoadDataAsync_PartialFailure_ClearsRemainingFallbackData()
+    {
+        var stub = new AdminStubClient(_client) { ThrowOnListGroups = true };
+        var vm = new AdminPanelViewModel(stub);
+        Assert.NotEmpty(vm.Groups);
+        Assert.NotEmpty(vm.Grants);
+
+        await vm.LoadDataAsync();
+
+        Assert.True(vm.StatusIsError);
+        // Real users loaded, but remaining fallback groups and grants are cleared
+        Assert.Equal(2, vm.Users.Count);
+        Assert.Empty(vm.Groups);
+        Assert.Empty(vm.Grants);
+        Assert.Null(vm.SelectedGroup);
+        Assert.True(vm.IsGroupsEmpty);
+        Assert.True(vm.IsGrantsEmpty);
+    }
+
+    [Fact]
+    public async Task AdminPanelViewModel_GrantSubjectTypeSwitchToEmptyGroups_ClearsGrantSubjectId()
+    {
+        var stub = new AdminStubClient(_client) { ReturnEmptyGroups = true };
+        var vm = new AdminPanelViewModel(stub);
+        await vm.LoadDataAsync();
+
+        vm.OpenCreateGrantDialogCommand.Execute(null);
+        await Task.Delay(50);
+
+        Assert.Equal("User", vm.GrantSubjectType);
+        Assert.Equal("u-01", vm.GrantSubjectId);
+
+        vm.GrantSubjectType = "Group";
+        Assert.Null(vm.SelectedGrantSubject);
+        Assert.Equal("", vm.GrantSubjectId);
+
+        vm.ConfirmCreateGrantCommand.Execute(null);
+        await Task.Delay(50);
+
+        Assert.Null(stub.LastCreateGrant);
+        Assert.True(vm.StatusIsError);
+    }
+
+    [Fact]
+    public async Task AdminPanelViewModel_ToggleUserAndGroupMembership_UpdatesStatsAndGroupsText()
+    {
+        var stub = new AdminStubClient(_client);
+        var vm = new AdminPanelViewModel(stub);
+        await vm.LoadDataAsync();
+
+        var changedProps = new List<string>();
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != null) changedProps.Add(e.PropertyName);
+        };
+
+        var alice = vm.Users.Single(u => u.Id == "u-02");
+        Assert.Equal(2, vm.ActiveUsersCount);
+        Assert.Equal(0, vm.DisabledUsersCount);
+
+        vm.ToggleUserDisabledCommand.Execute(alice);
+        await Task.Delay(50);
+
+        Assert.Equal(1, vm.ActiveUsersCount);
+        Assert.Equal(1, vm.DisabledUsersCount);
+        Assert.Contains(nameof(AdminPanelViewModel.ActiveUsersCount), changedProps);
+        Assert.Contains(nameof(AdminPanelViewModel.DisabledUsersCount), changedProps);
+
+        // Add alice to Team A -> GroupsText updates immediately
+        var teamA = vm.Groups.Single(g => g.Id == "g-01");
+        vm.SelectedGroup = teamA;
+        Assert.Equal("Không có", alice.GroupsText);
+
+        vm.OpenAddMemberDialogCommand.Execute(teamA);
+        vm.SelectedMemberToAdd = alice;
+        vm.ConfirmAddMemberCommand.Execute(null);
+        await Task.Delay(50);
+
+        Assert.Equal("Team A", alice.GroupsText);
+
+        // Remove alice from Team A -> GroupsText reverts to "Không có"
+        vm.RemoveMemberCommand.Execute(new UiAdminOption("u-02", "alice (u-02)"));
+        await Task.Delay(50);
+
+        Assert.Equal("Không có", alice.GroupsText);
+    }
+
     private sealed class AdminStubClient(IDfsClient inner) : IDfsClient
     {
         public bool ThrowOnListUsers { get; set; }
+        public bool ThrowOnListGroups { get; set; }
+        public bool ReturnEmptyGroups { get; set; }
         public (string GroupId, string UserId, bool Member)? LastSetGroupMember { get; private set; }
         public (string RoleId, SubjectType SubjectType, string SubjectId, string? Path)? LastCreateGrant { get; private set; }
 
@@ -285,10 +375,14 @@ public class AdminPanelViewModelTests
             => Task.FromResult(new UserInfo("u-created", username, false, new ValueList<string>()));
 
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<GroupInfo>>(
+        {
+            if (ThrowOnListGroups) throw new DfsException(ErrorCode.Unavailable, "Groups unavailable");
+            if (ReturnEmptyGroups) return Task.FromResult<IReadOnlyList<GroupInfo>>([]);
+            return Task.FromResult<IReadOnlyList<GroupInfo>>(
             [
                 new("g-01", "Team A", new ValueList<string>(["u-01"]))
             ]);
+        }
 
         public Task SetGroupMemberAsync(string groupId, string userId, bool member, CancellationToken ct = default)
         {

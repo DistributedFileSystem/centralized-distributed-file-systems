@@ -308,6 +308,7 @@ public sealed class UiTransferItem : INotifyPropertyChanged
         IsCancelled = true;
         Status = "Đã hủy bởi người dùng";
         Speed = "0 MB/s";
+        EtaText = "--";
     }
 }
 
@@ -399,7 +400,7 @@ public sealed class UiUserItem : INotifyPropertyChanged
     {
         Id = raw.Id;
         Username = raw.Username;
-        RawGroupIds = raw.GroupIds.ToArray();
+        GroupIds = [.. raw.GroupIds];
         _disabled = raw.Disabled;
         _groupsText = raw.GroupIds.Count > 0 ? string.Join(", ", raw.GroupIds) : "Không có";
     }
@@ -408,12 +409,12 @@ public sealed class UiUserItem : INotifyPropertyChanged
     {
         Id = id;
         Username = username;
-        RawGroupIds = [];
+        GroupIds = [];
         _disabled = disabled;
         _groupsText = groups;
     }
 
-    public string[] RawGroupIds { get; }
+    public System.Collections.Generic.List<string> GroupIds { get; }
     public string DisplayLabel => $"{Username} ({Id})";
 }
 

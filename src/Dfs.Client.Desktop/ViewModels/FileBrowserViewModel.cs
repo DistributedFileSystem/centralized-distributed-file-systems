@@ -11,6 +11,8 @@ using Dfs.Shared.Messages;
 
 namespace Dfs.Client.Desktop.ViewModels;
 
+public sealed record SaveFilePickResult(bool Cancelled, string? LocalPath, string? ErrorMessage = null);
+
 public sealed class FileBrowserViewModel : ViewModelBase
 {
     private readonly IDfsClient _client;
@@ -249,6 +251,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public Action<string, string, long, int>? DownloadVersionRequested { get; set; }
     public Action<string, string, long, int, string?>? DownloadToPathRequested { get; set; }
     public Func<string, Task<string?>>? PickSaveFilePathAsync { get; set; }
+    public Func<string, Task<SaveFilePickResult>>? PickSaveFileAsync { get; set; }
 
     public FileBrowserViewModel(IDfsClient client)
     {
@@ -436,54 +439,93 @@ public sealed class FileBrowserViewModel : ViewModelBase
         }
     }
 
-    private async Task ExecuteDownloadAsync(UiFileItem item)
+    public async Task ExecuteDownloadAsync(UiFileItem item)
     {
-        string? localPath = null;
-        if (PickSaveFilePathAsync != null)
+        try
         {
-            localPath = await PickSaveFilePathAsync(item.Name);
-            if (string.IsNullOrWhiteSpace(localPath))
+            var (proceed, localPath) = await TryResolveSaveFilePathAsync(item.Name);
+            if (!proceed)
             {
                 return;
             }
-        }
 
-        if (DownloadToPathRequested != null)
-        {
-            var localName = !string.IsNullOrWhiteSpace(localPath) ? Path.GetFileName(localPath) : item.Name;
-            DownloadToPathRequested.Invoke(item.Path, localName, item.Raw.Size, 0, localPath);
-        }
-        else
-        {
-            DownloadRequested?.Invoke(item);
-        }
+            if (DownloadToPathRequested != null)
+            {
+                var localName = !string.IsNullOrWhiteSpace(localPath) ? Path.GetFileName(localPath) : item.Name;
+                DownloadToPathRequested.Invoke(item.Path, localName, item.Raw.Size, 0, localPath);
+            }
+            else
+            {
+                DownloadRequested?.Invoke(item);
+            }
 
-        ShowNotification($"Đã xếp tệp '{item.Name}' vào Hàng đợi truyền tải (Download).", isError: false);
+            ShowNotification($"Đã xếp tệp '{item.Name}' vào Hàng đợi truyền tải (Download).", isError: false);
+        }
+        catch (Exception ex)
+        {
+            ShowNotification($"Không thể bắt đầu tải xuống '{item.Name}': {ex.Message}", isError: true);
+        }
     }
 
-    private async Task ExecuteDownloadVersionAsync(string path, string localName, long size, int version)
+    public async Task ExecuteDownloadVersionAsync(string path, string localName, long size, int version)
     {
-        string? localPath = null;
-        if (PickSaveFilePathAsync != null)
+        try
         {
-            localPath = await PickSaveFilePathAsync(localName);
-            if (string.IsNullOrWhiteSpace(localPath))
+            var (proceed, localPath) = await TryResolveSaveFilePathAsync(localName);
+            if (!proceed)
             {
                 return;
             }
+
+            if (DownloadToPathRequested != null)
+            {
+                var resolvedName = !string.IsNullOrWhiteSpace(localPath) ? Path.GetFileName(localPath) : localName;
+                DownloadToPathRequested.Invoke(path, resolvedName, size, version, localPath);
+            }
+            else
+            {
+                DownloadVersionRequested?.Invoke(path, localName, size, version);
+            }
+
+            ShowNotification($"Đã xếp phiên bản '{localName}' vào Hàng đợi truyền tải.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            ShowNotification($"Không thể tải phiên bản '{localName}': {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task<(bool Proceed, string? LocalPath)> TryResolveSaveFilePathAsync(string suggestedFileName)
+    {
+        if (PickSaveFileAsync != null)
+        {
+            var pick = await PickSaveFileAsync(suggestedFileName);
+            if (pick.Cancelled)
+            {
+                return (false, null);
+            }
+
+            if (!string.IsNullOrWhiteSpace(pick.ErrorMessage))
+            {
+                ShowNotification(pick.ErrorMessage, isError: true);
+                return (false, null);
+            }
+
+            return (true, pick.LocalPath);
         }
 
-        if (DownloadToPathRequested != null)
+        if (PickSaveFilePathAsync != null)
         {
-            var resolvedName = !string.IsNullOrWhiteSpace(localPath) ? Path.GetFileName(localPath) : localName;
-            DownloadToPathRequested.Invoke(path, resolvedName, size, version, localPath);
-        }
-        else
-        {
-            DownloadVersionRequested?.Invoke(path, localName, size, version);
+            var localPath = await PickSaveFilePathAsync(suggestedFileName);
+            if (string.IsNullOrWhiteSpace(localPath))
+            {
+                return (false, null);
+            }
+
+            return (true, localPath);
         }
 
-        ShowNotification($"Đã xếp phiên bản '{localName}' vào Hàng đợi truyền tải.", isError: false);
+        return (true, null);
     }
 
     private async Task NavigateUpAsync()

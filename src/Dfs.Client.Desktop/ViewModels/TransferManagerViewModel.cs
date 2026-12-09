@@ -170,6 +170,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             {
                 item.Cancel();
                 OnPropertyChanged(nameof(FilteredTransfers));
+                OnPropertyChanged(nameof(TotalSpeedText));
             }
         });
 
@@ -363,7 +364,10 @@ public sealed class TransferManagerViewModel : ViewModelBase
         item.IsCancelled = false;
         item.IsCompleted = false;
         item.Progress = 0;
+        item.Speed = "0 MB/s";
+        item.EtaText = "--";
         item.Status = "Đang kết nối socket và truyền các khối...";
+        OnPropertyChanged(nameof(TotalSpeedText));
 
         Func<Stream>? openLocalContent = null;
         Func<Stream>? openLocalDestination = null;
@@ -476,6 +480,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
         finally
         {
             OnPropertyChanged(nameof(FilteredTransfers));
+            OnPropertyChanged(nameof(TotalSpeedText));
         }
     }
 
@@ -557,17 +562,10 @@ public sealed class TransferManagerViewModel : ViewModelBase
 
                 var pct = (int)Math.Clamp((p.BytesTransferred * 100L) / p.TotalBytes, 0, 100);
                 if (pct == lastReportedPct) return;
-                lastReportedPct = pct;
-
-                var elapsedSeconds = Math.Max(0.05, stopwatch.Elapsed.TotalSeconds);
-                var mbPerSec = (p.BytesTransferred / (1024.0 * 1024.0)) / elapsedSeconds;
-
-                item.Progress = pct;
-                item.Speed = $"{mbPerSec:F1} MB/s";
-                item.EtaText = FormatEta(p.BytesTransferred, p.TotalBytes, elapsedSeconds);
-                item.Status = $"Đang tải xuống ({pct}%)...";
-                UpdateChunkProgress(item, pct);
-                OnPropertyChanged(nameof(TotalSpeedText));
+                if (ApplyTransferProgress(item, p.BytesTransferred, p.TotalBytes, stopwatch.Elapsed.TotalSeconds, isDownload: true, ct))
+                {
+                    lastReportedPct = pct;
+                }
             });
 
             await concreteClient.DownloadFileAsync(item.DestinationPath, destination, item.Version, progress, ct);
@@ -615,6 +613,37 @@ public sealed class TransferManagerViewModel : ViewModelBase
             ch.Progress = 100;
             ch.Status = "100% (SHA-256 Verified)";
         }
+    }
+
+    public bool ApplyTransferProgress(
+        UiTransferItem item,
+        long bytesTransferred,
+        long totalBytes,
+        double elapsedSeconds,
+        bool isDownload,
+        CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || !item.IsActive || item.IsCompleted || item.IsFailed || item.IsCancelled)
+        {
+            return false;
+        }
+
+        if (totalBytes <= 0) return false;
+
+        var pct = (int)Math.Clamp((bytesTransferred * 100L) / totalBytes, 0, 100);
+        var safeElapsed = Math.Max(0.05, elapsedSeconds);
+        var mbPerSec = (bytesTransferred / (1024.0 * 1024.0)) / safeElapsed;
+
+        item.Progress = pct;
+        item.Speed = $"{mbPerSec:F1} MB/s";
+        item.EtaText = FormatEta(bytesTransferred, totalBytes, safeElapsed);
+        item.Status = isDownload ? $"Đang tải xuống ({pct}%)..." : $"Đang truyền dữ liệu ({pct}%)...";
+        if (isDownload)
+        {
+            UpdateChunkProgress(item, pct);
+        }
+        OnPropertyChanged(nameof(TotalSpeedText));
+        return true;
     }
 
     private static string FormatEta(long bytesTransferred, long totalBytes, double elapsedSeconds)
@@ -702,18 +731,13 @@ public sealed class TransferManagerViewModel : ViewModelBase
             var progress = new Progress<(long BytesTransferred, long TotalBytes)>(p =>
             {
                 if (p.TotalBytes <= 0) return;
-                var pct = (int)Math.Clamp((p.BytesTransferred * 100) / p.TotalBytes, 0, 100);
+
+                var pct = (int)Math.Clamp((p.BytesTransferred * 100L) / p.TotalBytes, 0, 100);
                 if (pct == lastReportedPct) return;
-                lastReportedPct = pct;
-
-                var elapsedSeconds = Math.Max(0.05, stopwatch.Elapsed.TotalSeconds);
-                var mbPerSec = (p.BytesTransferred / (1024.0 * 1024.0)) / elapsedSeconds;
-
-                item.Progress = pct;
-                item.Speed = $"{mbPerSec:F1} MB/s";
-                item.EtaText = FormatEta(p.BytesTransferred, p.TotalBytes, elapsedSeconds);
-                item.Status = $"Đang truyền dữ liệu ({pct}%)...";
-                OnPropertyChanged(nameof(TotalSpeedText));
+                if (ApplyTransferProgress(item, p.BytesTransferred, p.TotalBytes, stopwatch.Elapsed.TotalSeconds, isDownload: false, ct))
+                {
+                    lastReportedPct = pct;
+                }
             });
             response = await concreteClient.UploadFileAsync(item.DestinationPath, uploadStream, item.BaseVersion, progress, ct);
         }

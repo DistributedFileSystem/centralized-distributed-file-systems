@@ -10,6 +10,7 @@ public sealed class AdminShellViewModel : ViewModelBase
     private readonly IDfsClient _client;
     private readonly Action _onLogout;
     private object _currentPage;
+    private string _activeSection = "users";
 
     public UserRef CurrentUser { get; }
 
@@ -22,25 +23,49 @@ public sealed class AdminShellViewModel : ViewModelBase
         private set => SetProperty(ref _currentPage, value);
     }
 
+    public string ActiveSection
+    {
+        get => _activeSection;
+        private set
+        {
+            if (SetProperty(ref _activeSection, value))
+            {
+                OnPropertyChanged(nameof(UsersButtonBackground));
+                OnPropertyChanged(nameof(GroupsButtonBackground));
+                OnPropertyChanged(nameof(GrantsButtonBackground));
+                OnPropertyChanged(nameof(RolesButtonBackground));
+                OnPropertyChanged(nameof(ClusterButtonBackground));
+            }
+        }
+    }
+
+    public string UsersButtonBackground => _activeSection == "users" ? "#7C3AED" : "Transparent";
+    public string GroupsButtonBackground => _activeSection == "groups" ? "#7C3AED" : "Transparent";
+    public string GrantsButtonBackground => _activeSection == "grants" ? "#7C3AED" : "Transparent";
+    public string RolesButtonBackground => _activeSection == "roles" ? "#7C3AED" : "Transparent";
+    public string ClusterButtonBackground => _activeSection == "cluster" ? "#7C3AED" : "Transparent";
+
     public ICommand NavigateUsersCommand { get; }
     public ICommand NavigateGroupsCommand { get; }
     public ICommand NavigateGrantsCommand { get; }
+    public ICommand NavigateRolesCommand { get; }
     public ICommand NavigateClusterCommand { get; }
     public ICommand LogoutCommand { get; }
 
-    public AdminShellViewModel(IDfsClient client, UserRef user, Action onLogout)
+    public AdminShellViewModel(IDfsClient client, UserRef user, Action onLogout, bool canManageRoles = true)
     {
         _client = client;
         CurrentUser = user;
         _onLogout = onLogout;
 
-        AdminPanelVm = new AdminPanelViewModel(_client);
+        AdminPanelVm = new AdminPanelViewModel(_client, canManageRoles);
         ClusterStatusVm = new ClusterStatusViewModel(_client);
         _currentPage = AdminPanelVm;
 
         NavigateUsersCommand = new RelayCommand(async () =>
         {
             ClusterStatusVm.Deactivate();
+            ActiveSection = "users";
             CurrentPage = AdminPanelVm;
             AdminPanelVm.SelectedTabIndex = 0;
             await AdminPanelVm.LoadDataAsync();
@@ -49,6 +74,7 @@ public sealed class AdminShellViewModel : ViewModelBase
         NavigateGroupsCommand = new RelayCommand(async () =>
         {
             ClusterStatusVm.Deactivate();
+            ActiveSection = "groups";
             CurrentPage = AdminPanelVm;
             AdminPanelVm.SelectedTabIndex = 1;
             await AdminPanelVm.LoadDataAsync();
@@ -57,13 +83,27 @@ public sealed class AdminShellViewModel : ViewModelBase
         NavigateGrantsCommand = new RelayCommand(async () =>
         {
             ClusterStatusVm.Deactivate();
+            ActiveSection = "grants";
             CurrentPage = AdminPanelVm;
             AdminPanelVm.SelectedTabIndex = 2;
             await AdminPanelVm.LoadDataAsync();
         });
 
+        NavigateRolesCommand = new RelayCommand(async () =>
+        {
+            ClusterStatusVm.Deactivate();
+            ActiveSection = "roles";
+            CurrentPage = AdminPanelVm;
+            AdminPanelVm.SelectedTabIndex = 3;
+            if (!AdminPanelVm.RoleEditorVm.HasUnsavedChanges)
+            {
+                await AdminPanelVm.RoleEditorVm.LoadRolesAsync();
+            }
+        });
+
         NavigateClusterCommand = new RelayCommand(async () =>
         {
+            ActiveSection = "cluster";
             CurrentPage = ClusterStatusVm;
             await ClusterStatusVm.ActivateAsync();
         });

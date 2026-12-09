@@ -619,6 +619,79 @@ public sealed class UiDataServerItem
     }
 }
 
+public sealed class UiRoleItem
+{
+    public RoleInfo Raw { get; }
+    public string Id => Raw.Id;
+    public string Name => Raw.Name;
+    public RoleScope Scope => Raw.Scope;
+    public bool BuiltIn => Raw.BuiltIn;
+    public System.Collections.Generic.IReadOnlyList<string> Permissions => Raw.Permissions;
+
+    public string ScopeLabel => Scope == RoleScope.System ? "System" : "Item";
+    public string ScopeBadgeBackground => Scope == RoleScope.System ? "#EDE9FE" : "#E0F2FE";
+    public string ScopeBadgeForeground => Scope == RoleScope.System ? "#5B21B6" : "#0369A1";
+    public string KindLabel => BuiltIn ? "Mặc định" : "Tùy chỉnh";
+    public string DisplayPrefix => BuiltIn ? "🔒 " : "★ ";
+    public bool IsEditable => !BuiltIn;
+    public string PermissionCountText => $"{Permissions.Count} quyền";
+
+    public UiRoleItem(RoleInfo raw)
+    {
+        Raw = raw ?? throw new ArgumentNullException(nameof(raw));
+    }
+}
+
+public sealed class UiPermissionItem : INotifyPropertyChanged
+{
+    private bool _isChecked;
+    private bool _isEnabled = true;
+    private readonly Action? _onChanged;
+
+    public string Key { get; }
+    public string Description { get; }
+    public RoleScope Scope { get; }
+
+    public bool IsChecked
+    {
+        get => _isChecked;
+        set
+        {
+            if (_isChecked != value)
+            {
+                _isChecked = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChecked)));
+                _onChanged?.Invoke();
+            }
+        }
+    }
+
+    public bool IsEnabled
+    {
+        get => _isEnabled;
+        set
+        {
+            if (_isEnabled != value)
+            {
+                _isEnabled = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEnabled)));
+            }
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public UiPermissionItem(string key, string description, RoleScope scope, bool isChecked, bool isEnabled = true, Action? onChanged = null)
+    {
+        Key = key;
+        Description = description;
+        Scope = scope;
+        _isChecked = isChecked;
+        _isEnabled = isEnabled;
+        _onChanged = onChanged;
+    }
+}
+
 public sealed class UiMetadataNodeItem
 {
     public MetadataNodeInfo Raw { get; }

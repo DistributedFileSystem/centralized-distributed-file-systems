@@ -42,7 +42,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
     private bool _isCreateGrantDialogOpen;
     private string _grantSubjectType = "User"; // "User" or "Group"
     private string _grantSubjectId = "tan.phan";
-    private string _grantRoleId = BuiltInRoles.Editor;
+    private string _grantRoleId = BuiltInRoles.EditorId;
+    private UiRoleItem? _selectedGrantRole;
     private string _grantPath = "/projects";
 
     public ObservableCollection<UiUserItem> Users { get; } = [];
@@ -94,6 +95,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 OnPropertyChanged(nameof(IsUsersTabSelected));
                 OnPropertyChanged(nameof(IsGroupsTabSelected));
                 OnPropertyChanged(nameof(IsGrantsTabSelected));
+                OnPropertyChanged(nameof(IsRolesTabSelected));
             }
         }
     }
@@ -101,6 +103,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public bool IsUsersTabSelected => _selectedTabIndex == 0;
     public bool IsGroupsTabSelected => _selectedTabIndex == 1;
     public bool IsGrantsTabSelected => _selectedTabIndex == 2;
+    public bool IsRolesTabSelected => _selectedTabIndex == 3;
+
+    public RoleEditorViewModel RoleEditorVm { get; }
 
     public string StatusMessage
     {
@@ -117,10 +122,21 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public bool StatusIsError
     {
         get => _statusIsError;
-        set => SetProperty(ref _statusIsError, value);
+        set
+        {
+            if (SetProperty(ref _statusIsError, value))
+            {
+                OnPropertyChanged(nameof(StatusBackground));
+                OnPropertyChanged(nameof(StatusBorderBrush));
+                OnPropertyChanged(nameof(StatusForeground));
+            }
+        }
     }
 
     public bool HasStatusMessage => !string.IsNullOrEmpty(_statusMessage);
+    public string StatusBackground => _statusIsError ? "#FEF2F2" : "#ECFDF5";
+    public string StatusBorderBrush => _statusIsError ? "#FCA5A5" : "#A7F3D0";
+    public string StatusForeground => _statusIsError ? "#991B1B" : "#065F46";
 
     // Create User Dialog Props
     public bool IsCreateUserDialogOpen
@@ -235,6 +251,18 @@ public sealed class AdminPanelViewModel : ViewModelBase
         set => SetProperty(ref _grantRoleId, value);
     }
 
+    public UiRoleItem? SelectedGrantRole
+    {
+        get => _selectedGrantRole;
+        set
+        {
+            if (SetProperty(ref _selectedGrantRole, value) && value != null)
+            {
+                GrantRoleId = value.Id;
+            }
+        }
+    }
+
     public string GrantPath
     {
         get => _grantPath;
@@ -271,9 +299,10 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ICommand CancelCreateGrantCommand { get; }
     public ICommand RevokeGrantCommand { get; }
 
-    public AdminPanelViewModel(IDfsClient client)
+    public AdminPanelViewModel(IDfsClient client, bool canManageRoles = true)
     {
         _client = client;
+        RoleEditorVm = new RoleEditorViewModel(_client, canManageRoles);
 
         RefreshCommand = new RelayCommand(async () => await LoadDataAsync());
         DismissStatusCommand = new RelayCommand(() => StatusMessage = "");
@@ -336,14 +365,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
         });
 
         // Grant
-        OpenCreateGrantDialogCommand = new RelayCommand(() =>
-        {
-            GrantSubjectType = "User";
-            GrantSubjectId = "tan.phan";
-            GrantRoleId = BuiltInRoles.Editor;
-            GrantPath = "/projects";
-            IsCreateGrantDialogOpen = true;
-        });
+        OpenCreateGrantDialogCommand = new RelayCommand(async () => await OpenCreateGrantDialogAsync());
         ConfirmCreateGrantCommand = new RelayCommand(async () => await ExecuteCreateGrantAsync());
         CancelCreateGrantCommand = new RelayCommand(() => IsCreateGrantDialogOpen = false);
 
@@ -409,8 +431,36 @@ public sealed class AdminPanelViewModel : ViewModelBase
             return;
         }
 
-        StatusMessage = "Đồng bộ dữ liệu Quản trị viên thành công.";
+        if (!RoleEditorVm.HasUnsavedChanges)
+        {
+            await RoleEditorVm.LoadRolesAsync();
+            StatusMessage = "Đồng bộ dữ liệu Quản trị viên thành công.";
+        }
+        else
+        {
+            StatusMessage = "Đã đồng bộ Users/Groups/Grants (giữ nguyên thay đổi vai trò chưa lưu).";
+        }
+
         StatusIsError = false;
+    }
+
+    private async Task OpenCreateGrantDialogAsync()
+    {
+        if (RoleEditorVm.Roles.Count == 0)
+        {
+            await RoleEditorVm.LoadRolesAsync();
+        }
+
+        GrantSubjectType = "User";
+        GrantSubjectId = "tan.phan";
+        GrantPath = "/projects";
+        SelectedGrantRole = RoleEditorVm.Roles.FirstOrDefault(r => r.Id == BuiltInRoles.EditorId)
+            ?? RoleEditorVm.Roles.FirstOrDefault();
+        if (SelectedGrantRole == null)
+        {
+            GrantRoleId = BuiltInRoles.EditorId;
+        }
+        IsCreateGrantDialogOpen = true;
     }
 
     private async Task ExecuteCreateUserAsync()

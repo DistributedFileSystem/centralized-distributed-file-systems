@@ -73,7 +73,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         if (openAdmin)
         {
-            var adminShell = new AdminShellViewModel(_client, response.User, ExecuteLogout);
+            var canManageRoles = response.Permissions.Contains(Permission.RoleManage);
+            var adminShell = new AdminShellViewModel(_client, response.User, ExecuteLogout, canManageRoles);
             CurrentPage = adminShell;
             WindowTitle = $"Centralized DFS - Admin Control Panel [{response.User.Username}]";
         }

@@ -171,6 +171,7 @@ public sealed class AuditLogViewModelTests
         Assert.False(auditorShell.HasAdminPanelAccess);
         Assert.True(auditorShell.CanViewAudit);
         Assert.True(auditorShell.CanViewCluster);
+        Assert.Equal("AUDITOR", auditorShell.RoleBadgeText);
         Assert.Same(auditorShell.AuditLogVm, auditorShell.CurrentPage);
         Assert.Equal("audit", auditorShell.ActiveSection);
 
@@ -187,9 +188,101 @@ public sealed class AuditLogViewModelTests
         Assert.NotSame(noAuditShell.AuditLogVm, noAuditShell.CurrentPage);
     }
 
+    [Fact]
+    public async Task LoadAuditAsync_ResolvesUsernamesAndDropdownSelectsUserId()
+    {
+        string? capturedUser = null;
+        var users = new List<UserInfo>
+        {
+            new("u-01", "admin", false, new ValueList<string>()),
+            new("u-02", "alice", false, new ValueList<string>())
+        };
+
+        var stub = new AuditStubClient(
+            _fakeClient,
+            (_, _, userId, _) =>
+            {
+                capturedUser = userId;
+                return Task.FromResult<IReadOnlyList<AuditEntry>>(
+                [
+                    new(20, DateTime.UtcNow, "u-02", "CreateUpload", "/projects/spec.pdf", true),
+                    new(19, DateTime.UtcNow, "u-01", "DeleteItem", "/projects/old.txt", false)
+                ]);
+            },
+            onListUsers: () => Task.FromResult<IReadOnlyList<UserInfo>>(users));
+
+        var vm = new AuditLogViewModel(stub);
+        await vm.LoadAuditAsync();
+
+        var aliceEntry = vm.Entries.First(e => e.UserId == "u-02");
+        Assert.Equal("alice", aliceEntry.UserDisplay);
+        Assert.Equal("alice (u-02)", aliceEntry.UserTooltip);
+
+        var aliceOption = vm.UserFilterOptions.Single(o => o.UserId == "u-02");
+        Assert.Equal("alice (u-02)", aliceOption.DisplayLabel);
+
+        vm.SelectedUserOption = aliceOption;
+        Assert.Equal("u-02", vm.UserFilter);
+
+        await vm.LoadAuditAsync();
+        Assert.Equal("u-02", capturedUser);
+    }
+
+    [Fact]
+    public async Task LoadAuditAsync_WhenListUsersForbidden_StillLoadsAndPopulatesUserOptions()
+    {
+        var stub = new AuditStubClient(
+            _fakeClient,
+            (_, _, _, _) => Task.FromResult<IReadOnlyList<AuditEntry>>(
+            [
+                new(30, DateTime.UtcNow, "u-guest", "CreateUpload", "/projects/a.txt", false)
+            ]),
+            onListUsers: () => Task.FromException<IReadOnlyList<UserInfo>>(new DfsException(ErrorCode.Forbidden, "No user.manage")));
+
+        var vm = new AuditLogViewModel(stub);
+        await vm.LoadAuditAsync();
+
+        Assert.Single(vm.Entries);
+        Assert.Equal("u-guest", vm.Entries[0].UserDisplay);
+        Assert.Contains(vm.UserFilterOptions, o => o.UserId == "u-guest");
+        Assert.False(vm.IsLoadErrorState);
+    }
+
+    [Fact]
+    public async Task SearchKeywordAndStatusFilter_PreserveLoadedCountersAndFilterInstantaneously()
+    {
+        var stub = new AuditStubClient(_fakeClient, (_, _, _, _) =>
+            Task.FromResult<IReadOnlyList<AuditEntry>>(
+            [
+                new(10, DateTime.UtcNow, "u-alice", "CreateUpload", "/projects/report.pdf", true),
+                new(11, DateTime.UtcNow, "u-guest", "DeleteItem", "/finance/salaries.xlsx", false),
+                new(12, DateTime.UtcNow, "u-admin", "CreateGrant", "/projects/alpha", true)
+            ]));
+
+        var vm = new AuditLogViewModel(stub);
+        await vm.LoadAuditAsync();
+
+        vm.StatusFilter = "denied";
+        Assert.Equal("1", vm.TotalCountText);
+        Assert.Equal("3", vm.LoadedCountText);
+        Assert.Equal("2", vm.AllowedCountText);
+        Assert.Equal("1", vm.DeniedCountText);
+
+        vm.StatusFilter = "all";
+        vm.SearchKeyword = "DeleteItem";
+        Assert.Single(vm.FilteredEntries);
+        Assert.Equal(11, vm.FilteredEntries.First().Seq);
+
+        vm.SearchKeyword = "nonexistent-keyword";
+        Assert.Empty(vm.FilteredEntries);
+        Assert.True(vm.IsFilterEmptyState);
+        Assert.False(vm.IsNoEntriesEmptyState);
+    }
+
     private sealed class AuditStubClient(
         IDfsClient inner,
-        Func<DateTime?, DateTime?, string?, int, Task<IReadOnlyList<AuditEntry>>> onListAudit) : IDfsClient
+        Func<DateTime?, DateTime?, string?, int, Task<IReadOnlyList<AuditEntry>>> onListAudit,
+        Func<Task<IReadOnlyList<UserInfo>>>? onListUsers = null) : IDfsClient
     {
         public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from = null, DateTime? to = null, string? userId = null, int limit = 100, CancellationToken ct = default)
             => onListAudit(from, to, userId, limit);
@@ -206,7 +299,7 @@ public sealed class AuditLogViewModelTests
         public Task<CommitUploadResponse> UploadFileAsync(string path, Stream content, int baseVersion, CancellationToken ct = default) => inner.UploadFileAsync(path, content, baseVersion, ct);
         public Task DownloadFileAsync(string path, Stream destination, int version = 0, CancellationToken ct = default) => inner.DownloadFileAsync(path, destination, version, ct);
         public Task<UserInfo> CreateUserAsync(string username, string password, CancellationToken ct = default) => inner.CreateUserAsync(username, password, ct);
-        public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken ct = default) => inner.ListUsersAsync(ct);
+        public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken ct = default) => onListUsers is not null ? onListUsers() : inner.ListUsersAsync(ct);
         public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken ct = default) => inner.SetUserDisabledAsync(userId, disabled, ct);
         public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken ct = default) => inner.ResetPasswordAsync(userId, newPassword, ct);
         public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken ct = default) => inner.CreateGroupAsync(name, ct);

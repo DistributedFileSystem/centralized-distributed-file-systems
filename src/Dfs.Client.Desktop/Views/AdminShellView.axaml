@@ -156,7 +156,7 @@
                                        Foreground="#F8FAFC"
                                        TextTrimming="CharacterEllipsis" />
                             <Border Background="#3B0764" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left">
-                                <TextBlock Text="SYSTEM ADMIN"
+                                <TextBlock Text="{Binding RoleBadgeText}"
                                            FontSize="10"
                                            Foreground="#C084FC"
                                            FontWeight="SemiBold" />

@@ -21,17 +21,26 @@
                            Foreground="#64748B" />
             </StackPanel>
 
-            <Button Grid.Column="1"
-                    Content="🔄 Tải lại"
-                    Command="{Binding RefreshCommand}"
-                    Padding="14,8"
-                    CornerRadius="6"
-                    Background="#F8FAFC"
-                    BorderBrush="#CBD5E1"
-                    BorderThickness="1"
-                    FontSize="12"
-                    FontWeight="SemiBold"
-                    VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <TextBlock Text="⏳ Đang tải..."
+                           IsVisible="{Binding IsBusy}"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="#0284C7"
+                           VerticalAlignment="Center" />
+
+                <Button Content="🔄 Tải lại"
+                        Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding CanInteract}"
+                        Padding="14,8"
+                        CornerRadius="6"
+                        Background="#F8FAFC"
+                        BorderBrush="#CBD5E1"
+                        BorderThickness="1"
+                        FontSize="12"
+                        FontWeight="SemiBold"
+                        VerticalAlignment="Center" />
+            </StackPanel>
         </Grid>
 
         <!-- 2. Status Banner -->
@@ -72,16 +81,32 @@
                 Margin="0,0,0,12">
             <StackPanel Spacing="10">
                 <WrapPanel Orientation="Horizontal">
+                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="220">
+                        <TextBlock Text="Người dùng:" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                        <ComboBox ItemsSource="{Binding UserFilterOptions}"
+                                  SelectedItem="{Binding SelectedUserOption, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch"
+                                  Height="34"
+                                  CornerRadius="6"
+                                  FontSize="12">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="m:UiAuditUserOption">
+                                    <TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
                     <StackPanel Spacing="4" Margin="0,0,12,4" Width="210">
-                        <TextBlock Text="Người dùng (User ID):" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
-                        <TextBox Text="{Binding UserFilter, Mode=TwoWay}"
-                                 PlaceholderText="Tất cả hoặc nhập userId..."
+                        <TextBlock Text="Tìm nhanh (Hành động / Mục tiêu):" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                        <TextBox Text="{Binding SearchKeyword, Mode=TwoWay}"
+                                 PlaceholderText="VD: DeleteItem, /projects..."
                                  Height="34"
                                  CornerRadius="6"
                                  FontSize="12" />
                     </StackPanel>
 
-                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="170">
+                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="165">
                         <TextBlock Text="Từ ngày:" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
                         <CalendarDatePicker SelectedDate="{Binding FromDate, Mode=TwoWay}"
                                             PlaceholderText="Chọn từ ngày..."
@@ -91,7 +116,7 @@
                                             FontSize="12" />
                     </StackPanel>
 
-                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="170">
+                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="165">
                         <TextBlock Text="Đến ngày:" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
                         <CalendarDatePicker SelectedDate="{Binding ToDate, Mode=TwoWay}"
                                             PlaceholderText="Chọn đến ngày..."
@@ -107,6 +132,7 @@
                             <Button Content="Hôm nay"
                                     Command="{Binding ApplyDatePresetCommand}"
                                     CommandParameter="today"
+                                    IsEnabled="{Binding CanInteract}"
                                     Padding="10,5"
                                     Background="#FFFFFF"
                                     BorderBrush="#CBD5E1"
@@ -117,6 +143,7 @@
                             <Button Content="7 ngày"
                                     Command="{Binding ApplyDatePresetCommand}"
                                     CommandParameter="7d"
+                                    IsEnabled="{Binding CanInteract}"
                                     Padding="10,5"
                                     Background="#FFFFFF"
                                     BorderBrush="#CBD5E1"
@@ -127,6 +154,7 @@
                             <Button Content="30 ngày"
                                     Command="{Binding ApplyDatePresetCommand}"
                                     CommandParameter="30d"
+                                    IsEnabled="{Binding CanInteract}"
                                     Padding="10,5"
                                     Background="#FFFFFF"
                                     BorderBrush="#CBD5E1"
@@ -137,7 +165,7 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="110">
+                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="100">
                         <TextBlock Text="Giới hạn:" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
                         <ComboBox ItemsSource="{Binding LimitOptions}"
                                   SelectedItem="{Binding SelectedLimit, Mode=TwoWay}"
@@ -149,6 +177,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" Margin="0,0,0,4">
                         <Button Content="🔍 Áp dụng bộ lọc"
                                 Command="{Binding ApplyFilterCommand}"
+                                IsEnabled="{Binding CanInteract}"
                                 Padding="14,7"
                                 Background="#0284C7"
                                 Foreground="#FFFFFF"
@@ -158,6 +187,7 @@
 
                         <Button Content="↺ Xóa bộ lọc"
                                 Command="{Binding ClearFilterCommand}"
+                                IsEnabled="{Binding CanInteract}"
                                 Padding="12,7"
                                 Background="#FFFFFF"
                                 BorderBrush="#CBD5E1"
@@ -202,7 +232,10 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding TotalCountText, StringFormat='Hiển thị: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <TextBlock Text="{Binding TotalCountText, StringFormat='Hiển thị: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
+                            <TextBlock Text="{Binding LoadedCountText, StringFormat='/ {0}'}" FontSize="12" Foreground="#64748B" />
+                        </StackPanel>
                         <TextBlock Text="{Binding AllowedCountText, StringFormat='Allowed: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#166534" />
                         <TextBlock Text="{Binding DeniedCountText, StringFormat='Denied: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#991B1B" />
                     </StackPanel>
@@ -255,7 +288,8 @@
                                                    VerticalAlignment="Center" />
 
                                         <TextBlock Grid.Column="2"
-                                                   Text="{Binding UserId}"
+                                                   Text="{Binding UserDisplay}"
+                                                   ToolTip.Tip="{Binding UserTooltip}"
                                                    FontFamily="Consolas, Cascadia Mono, monospace"
                                                    FontSize="12"
                                                    Foreground="#0F172A"
@@ -264,6 +298,7 @@
 
                                         <TextBlock Grid.Column="3"
                                                    Text="{Binding Action}"
+                                                   ToolTip.Tip="{Binding Action}"
                                                    FontWeight="SemiBold"
                                                    FontSize="12"
                                                    Foreground="#0369A1"
@@ -272,6 +307,7 @@
 
                                         <TextBlock Grid.Column="4"
                                                    Text="{Binding Target}"
+                                                   ToolTip.Tip="{Binding Target}"
                                                    FontFamily="Consolas, Cascadia Mono, monospace"
                                                    FontSize="12"
                                                    Foreground="#334155"

@@ -13,7 +13,10 @@ namespace Dfs.Client.Desktop.ViewModels;
 public sealed class AuditLogViewModel : ViewModelBase
 {
     private readonly IDfsClient _client;
+    private readonly Dictionary<string, string> _userNamesById = new(StringComparer.Ordinal);
     private string _userFilter = "";
+    private UiAuditUserOption? _selectedUserOption;
+    private string _searchKeyword = "";
     private DateTime? _fromDate;
     private DateTime? _toDate;
     private string _statusFilter = "all"; // "all" | "allowed" | "denied"
@@ -24,12 +27,48 @@ public sealed class AuditLogViewModel : ViewModelBase
     private bool _statusIsError;
 
     public ObservableCollection<UiAuditEntryItem> Entries { get; } = [];
+    public ObservableCollection<UiAuditUserOption> UserFilterOptions { get; } = [];
     public IReadOnlyList<int> LimitOptions { get; } = [50, 100, 500, 1000];
 
     public string UserFilter
     {
         get => _userFilter;
-        set => SetProperty(ref _userFilter, value);
+        set
+        {
+            if (SetProperty(ref _userFilter, value))
+            {
+                SyncSelectedUserOptionFromFilter();
+            }
+        }
+    }
+
+    public UiAuditUserOption? SelectedUserOption
+    {
+        get => _selectedUserOption;
+        set
+        {
+            if (SetProperty(ref _selectedUserOption, value))
+            {
+                var nextFilter = value?.UserId ?? "";
+                if (!string.Equals(_userFilter, nextFilter, StringComparison.Ordinal))
+                {
+                    _userFilter = nextFilter;
+                    OnPropertyChanged(nameof(UserFilter));
+                }
+            }
+        }
+    }
+
+    public string SearchKeyword
+    {
+        get => _searchKeyword;
+        set
+        {
+            if (SetProperty(ref _searchKeyword, value))
+            {
+                NotifyEntriesChanged();
+            }
+        }
     }
 
     public DateTime? FromDate
@@ -85,14 +124,27 @@ public sealed class AuditLogViewModel : ViewModelBase
             else if (_statusFilter == "denied")
                 query = query.Where(e => !e.Allowed);
 
+            if (!string.IsNullOrWhiteSpace(_searchKeyword))
+            {
+                var kw = _searchKeyword.Trim();
+                query = query.Where(e =>
+                    e.Action.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                    || e.Target.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                    || e.UserDisplay.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                    || e.UserId.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                    || e.SeqText.Contains(kw, StringComparison.OrdinalIgnoreCase));
+            }
+
             return query.OrderByDescending(e => e.Seq);
         }
     }
 
     public string TotalCountText => FilteredEntries.Count().ToString();
-    public string AllowedCountText => FilteredEntries.Count(e => e.Allowed).ToString();
-    public string DeniedCountText => FilteredEntries.Count(e => !e.Allowed).ToString();
+    public string LoadedCountText => Entries.Count.ToString();
+    public string AllowedCountText => Entries.Count(e => e.Allowed).ToString();
+    public string DeniedCountText => Entries.Count(e => !e.Allowed).ToString();
     public bool HasActiveFilters => !string.IsNullOrWhiteSpace(_userFilter)
+        || !string.IsNullOrWhiteSpace(_searchKeyword)
         || _fromDate.HasValue
         || _toDate.HasValue
         || _statusFilter != "all";
@@ -100,6 +152,7 @@ public sealed class AuditLogViewModel : ViewModelBase
     public bool IsLoadErrorState => !IsBusy && _loadFailed && !FilteredEntries.Any();
     public bool IsFilterEmptyState => !IsBusy && !_loadFailed && !FilteredEntries.Any() && HasActiveFilters;
     public bool IsNoEntriesEmptyState => !IsBusy && !_loadFailed && !FilteredEntries.Any() && !HasActiveFilters;
+    public bool CanInteract => !IsBusy;
 
     public bool IsBusy
     {
@@ -108,6 +161,7 @@ public sealed class AuditLogViewModel : ViewModelBase
         {
             if (SetProperty(ref _isBusy, value))
             {
+                OnPropertyChanged(nameof(CanInteract));
                 NotifyEmptyStates();
             }
         }
@@ -155,11 +209,16 @@ public sealed class AuditLogViewModel : ViewModelBase
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
 
+        var allOption = new UiAuditUserOption(null, "Tất cả người dùng");
+        UserFilterOptions.Add(allOption);
+        _selectedUserOption = allOption;
+
         RefreshCommand = new RelayCommand(async () => await LoadAuditAsync());
         ApplyFilterCommand = new RelayCommand(async () => await LoadAuditAsync());
         ClearFilterCommand = new RelayCommand(async () =>
         {
             UserFilter = "";
+            SearchKeyword = "";
             FromDate = null;
             ToDate = null;
             StatusFilter = "all";
@@ -218,20 +277,25 @@ public sealed class AuditLogViewModel : ViewModelBase
 
         try
         {
+            await TryRefreshUserDirectoryAsync();
+
             var userId = string.IsNullOrWhiteSpace(UserFilter) ? null : UserFilter.Trim();
             var raw = await _client.ListAuditAsync(fromUtc, toUtc, userId, SelectedLimit);
 
             Entries.Clear();
             foreach (var entry in raw.OrderByDescending(e => e.Seq))
             {
-                Entries.Add(new UiAuditEntryItem(entry));
+                _userNamesById.TryGetValue(entry.UserId, out var username);
+                Entries.Add(new UiAuditEntryItem(entry, username));
             }
 
+            RebuildUserFilterOptions();
             NotifyEntriesChanged();
         }
         catch (NotSupportedException)
         {
             LoadFallbackEntries();
+            RebuildUserFilterOptions();
         }
         catch (DfsException ex) when (ex.Code == ErrorCode.Forbidden)
         {
@@ -300,10 +364,74 @@ public sealed class AuditLogViewModel : ViewModelBase
         NotifyEntriesChanged();
     }
 
+    private async Task TryRefreshUserDirectoryAsync()
+    {
+        try
+        {
+            var users = await _client.ListUsersAsync();
+            _userNamesById.Clear();
+            foreach (var user in users)
+            {
+                _userNamesById[user.Id] = user.Username;
+            }
+        }
+        catch
+        {
+            // Auditor or restricted accounts may not have user.manage permission; fallback to raw UserId.
+        }
+    }
+
+    private void RebuildUserFilterOptions()
+    {
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var options = new List<UiAuditUserOption>
+        {
+            new(null, "Tất cả người dùng")
+        };
+
+        foreach (var kv in _userNamesById.OrderBy(k => k.Value, StringComparer.OrdinalIgnoreCase))
+        {
+            if (seenIds.Add(kv.Key))
+            {
+                options.Add(new UiAuditUserOption(kv.Key, $"{kv.Value} ({kv.Key})"));
+            }
+        }
+
+        foreach (var entry in Entries)
+        {
+            if (seenIds.Add(entry.UserId))
+            {
+                options.Add(new UiAuditUserOption(entry.UserId, entry.UserId));
+            }
+        }
+
+        UserFilterOptions.Clear();
+        foreach (var opt in options)
+        {
+            UserFilterOptions.Add(opt);
+        }
+
+        SyncSelectedUserOptionFromFilter();
+    }
+
+    private void SyncSelectedUserOptionFromFilter()
+    {
+        var trimmed = string.IsNullOrWhiteSpace(_userFilter) ? null : _userFilter.Trim();
+        var match = UserFilterOptions.FirstOrDefault(o => string.Equals(o.UserId, trimmed, StringComparison.Ordinal))
+            ?? UserFilterOptions.FirstOrDefault();
+
+        if (!Equals(_selectedUserOption, match))
+        {
+            _selectedUserOption = match;
+            OnPropertyChanged(nameof(SelectedUserOption));
+        }
+    }
+
     private void NotifyEntriesChanged()
     {
         OnPropertyChanged(nameof(FilteredEntries));
         OnPropertyChanged(nameof(TotalCountText));
+        OnPropertyChanged(nameof(LoadedCountText));
         OnPropertyChanged(nameof(AllowedCountText));
         OnPropertyChanged(nameof(DeniedCountText));
         NotifyEmptyStates();

@@ -16,6 +16,7 @@ public sealed class AdminShellViewModel : ViewModelBase
     public bool HasAdminPanelAccess { get; }
     public bool CanViewCluster { get; }
     public bool CanViewAudit { get; }
+    public string RoleBadgeText => HasAdminPanelAccess ? "SYSTEM ADMIN" : "AUDITOR";
 
     public AdminPanelViewModel AdminPanelVm { get; }
     public ClusterStatusViewModel ClusterStatusVm { get; }

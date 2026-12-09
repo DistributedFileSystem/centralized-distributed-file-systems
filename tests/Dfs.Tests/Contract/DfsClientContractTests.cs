@@ -40,5 +40,6 @@ public class DfsClientContractTests
         var names = client.GetMethods().Select(m => m.Name).ToList();
         Assert.Contains(names, n => n.Contains("Upload", StringComparison.Ordinal));
         Assert.Contains(names, n => n.Contains("Download", StringComparison.Ordinal) || n.Contains("Open", StringComparison.Ordinal));
+        Assert.Contains(names, n => n == "GetReplicationStatusAsync");
     }
 }

@@ -228,18 +228,49 @@ public class Stage2ContractTests
     }
 
     [Fact]
+    public async Task ReplicationStatus_AndResponse_RoundTripJsonAndFrame()
+    {
+        var request = new ReplicationStatus(Rid, "s-1", "i-1", 4);
+        RoundTripJson(request, root =>
+        {
+            Assert.Equal(Rid, root.GetProperty("requestId").GetString());
+            Assert.Equal("s-1", root.GetProperty("session").GetString());
+            Assert.Equal("i-1", root.GetProperty("fileId").GetString());
+            Assert.Equal(4, root.GetProperty("version").GetInt32());
+        });
+        await RoundTripControlFrameAsync(MessageType.ReplicationStatus, request);
+
+        var item = new ItemInfo("i-1", "/a.txt", "a.txt", ItemKind.File, 4096, "u-1", 4,
+            new DateTime(2026, 11, 20, 9, 15, 2, DateTimeKind.Utc));
+        var replica = new ChunkReplicaInfo("ds-1", "192.168.10.11:7001", DataServerStatus.Alive,
+            "192.168.10.11", "192.168.10.11", true);
+        var chunk = new ChunkReplicationStatus(0, "c-01H", 4096, 3, 1, 1, 1, false,
+            ReplicationHealth.UnderReplicated, new ValueList<ChunkReplicaInfo>([replica]));
+        var response = new ReplicationStatusResponse(Rid, item, 4, 3, false,
+            ReplicationHealth.UnderReplicated, 0, 1, 0, 0, new ValueList<ChunkReplicationStatus>([chunk]));
+
+        RoundTripJson(response, root =>
+        {
+            Assert.Equal("UnderReplicated", root.GetProperty("status").GetString());
+            Assert.Equal(3, root.GetProperty("replicationFactor").GetInt32());
+            Assert.Single(root.GetProperty("chunks").EnumerateArray());
+        });
+        await RoundTripControlFrameAsync(MessageType.ReplicationStatusResponse, response);
+    }
+
+    [Fact]
     public void ProtocolDoc_DocumentsStage2RowsAndContractFields()
     {
         var lines = ContractSupport.DocLines("docs/protocol.md");
         var rows = ContractSupport.Section(lines, "Message id");
-        foreach (var (hex, name) in new[] { ("0x70", "ForwardChunk"), ("0x71", "CopyChunk") })
+        foreach (var (hex, name) in new[] { ("0x35", "ReplicationStatus"), ("0x70", "ForwardChunk"), ("0x71", "CopyChunk") })
         {
             var row = rows.FirstOrDefault(l => l.Contains(hex, StringComparison.Ordinal) && l.Contains(name, StringComparison.Ordinal));
             Assert.NotNull(row);
             Assert.DoesNotContain("chưa định nghĩa field", row!, StringComparison.OrdinalIgnoreCase);
         }
         var doc = string.Join(Environment.NewLine, lines);
-        foreach (var token in new[] { "NotLeader", "ForwardChunk", "CopyChunk", "sourceAddress", "expectedSha256", "targets", "metadataNodes" })
+        foreach (var token in new[] { "NotLeader", "ForwardChunk", "CopyChunk", "ReplicationStatus", "sourceAddress", "expectedSha256", "targets", "metadataNodes" })
             Assert.Contains(token, doc, StringComparison.Ordinal);
     }
 }

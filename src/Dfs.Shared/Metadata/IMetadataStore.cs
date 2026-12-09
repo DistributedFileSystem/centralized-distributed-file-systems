@@ -43,6 +43,13 @@ public interface IMetadataStore
     /// <returns>The chunks ordered by index; empty when the version does not exist.</returns>
     Task<IReadOnlyList<ChunkRecord>> GetVersionChunksAsync(string itemId, int version, CancellationToken cancellationToken = default);
 
+    /// <summary>Gets the chunks of one version of a file with raw <c>chunk_locations.server_id</c> entries.</summary>
+    /// <param name="itemId">Id of the file.</param>
+    /// <param name="version">Version number.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The chunks ordered by index with server ids preserved.</returns>
+    Task<IReadOnlyList<ChunkLocationRecord>> GetVersionChunkLocationsAsync(string itemId, int version, CancellationToken cancellationToken = default);
+
     /// <summary>Finds an upload that is not yet committed or aborted.</summary>
     /// <param name="uploadId">Id of the upload.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

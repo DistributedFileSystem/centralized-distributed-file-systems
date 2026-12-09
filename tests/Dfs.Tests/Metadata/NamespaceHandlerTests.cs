@@ -638,6 +638,9 @@ public sealed class NamespaceHandlerTests : IDisposable
         public Task<IReadOnlyList<ChunkRecord>> GetVersionChunksAsync(string itemId, int version, CancellationToken cancellationToken = default) =>
             inner.GetVersionChunksAsync(itemId, version, cancellationToken);
 
+        public Task<IReadOnlyList<ChunkLocationRecord>> GetVersionChunkLocationsAsync(string itemId, int version, CancellationToken cancellationToken = default) =>
+            inner.GetVersionChunkLocationsAsync(itemId, version, cancellationToken);
+
         public Task<UploadRecord?> FindUploadAsync(string uploadId, CancellationToken cancellationToken = default) =>
             inner.FindUploadAsync(uploadId, cancellationToken);
 

@@ -242,6 +242,9 @@ public class ClusterStatusViewModelTests
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken cancellationToken = default)
             => onClusterStatusDetails();
 
+        public Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
         public async Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken cancellationToken = default)
             => (await ClusterStatusDetailsAsync(cancellationToken)).DataServers;
 

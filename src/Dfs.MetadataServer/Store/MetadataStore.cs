@@ -134,6 +134,10 @@ public sealed class MetadataStore : IMetadataStore, IDisposable
         Read(() => _state.GetVersionChunks(itemId, version));
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<ChunkLocationRecord>> GetVersionChunkLocationsAsync(string itemId, int version, CancellationToken cancellationToken = default) =>
+        Read(() => _state.GetVersionChunkLocations(itemId, version));
+
+    /// <inheritdoc />
     public Task<UploadRecord?> FindUploadAsync(string uploadId, CancellationToken cancellationToken = default) =>
         Read(() => _state.FindUpload(uploadId));
 

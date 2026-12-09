@@ -177,6 +177,10 @@ public sealed class SqliteRaftStateAdapter : IMetadataStateApplier
         Read(() => _state.GetVersionChunks(itemId, version), cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<ChunkLocationRecord>> GetVersionChunkLocationsAsync(string itemId, int version, CancellationToken cancellationToken = default) =>
+        Read(() => _state.GetVersionChunkLocations(itemId, version), cancellationToken);
+
+    /// <inheritdoc />
     public Task<UploadRecord?> FindUploadAsync(string uploadId, CancellationToken cancellationToken = default) =>
         Read(() => _state.FindUpload(uploadId), cancellationToken);
 

@@ -647,6 +647,8 @@ public sealed class TransferHandlerTests : IAsyncDisposable
             inner.ListVersionsAsync(itemId, cancellationToken);
         public Task<IReadOnlyList<ChunkRecord>> GetVersionChunksAsync(string itemId, int version, CancellationToken cancellationToken = default) =>
             inner.GetVersionChunksAsync(itemId, version, cancellationToken);
+        public Task<IReadOnlyList<ChunkLocationRecord>> GetVersionChunkLocationsAsync(string itemId, int version, CancellationToken cancellationToken = default) =>
+            inner.GetVersionChunkLocationsAsync(itemId, version, cancellationToken);
         public Task<UploadRecord?> FindUploadAsync(string uploadId, CancellationToken cancellationToken = default) =>
             inner.FindUploadAsync(uploadId, cancellationToken);
         public Task<UserCredentials?> FindUserByNameAsync(string username, CancellationToken cancellationToken = default) =>

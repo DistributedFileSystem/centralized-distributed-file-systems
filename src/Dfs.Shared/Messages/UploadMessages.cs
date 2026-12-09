@@ -59,3 +59,73 @@ public sealed record ReportBadReplica(string RequestId, string Session, string I
 
 /// <summary>Acknowledges a replica failure report (0xB4).</summary>
 public sealed record ReportBadReplicaResponse(string RequestId);
+
+/// <summary>Query per-chunk replication status for a file version (0x35, permission file.read).</summary>
+/// <param name="RequestId">Correlation id (GUID string).</param>
+/// <param name="Session">Session token.</param>
+/// <param name="FileId">Id of the file item.</param>
+/// <param name="Version">Version to inspect; 0 means the current version.</param>
+public sealed record ReplicationStatus(string RequestId, string Session, string FileId, int Version = 0);
+
+/// <summary>Details of one stored replica for a chunk, including dead or unregistered Data Servers.</summary>
+/// <param name="NodeId">Data Server node id from <c>chunk_locations</c>.</param>
+/// <param name="Address">Registered endpoint address (<c>host:port</c>), or null when no Data Server record exists.</param>
+/// <param name="Status">Current server liveness (<c>Alive</c> / <c>Dead</c>), or null when no Data Server record exists.</param>
+/// <param name="Host">Normalized host identifier extracted from <paramref name="Address"/>, or null if unknown.</param>
+/// <param name="PlacementDomain">Placement domain used to evaluate distinct-host spread, or null if unknown.</param>
+/// <param name="ServerRegistered">True when a matching Data Server record exists in metadata.</param>
+public sealed record ChunkReplicaInfo(
+    string NodeId,
+    string? Address,
+    DataServerStatus? Status,
+    string? Host,
+    string? PlacementDomain,
+    bool ServerRegistered);
+
+/// <summary>Replication health details for a single chunk in a file version.</summary>
+/// <param name="Index">Zero-based index of the chunk within the file version.</param>
+/// <param name="ChunkId">Id of the chunk.</param>
+/// <param name="Size">Size of the chunk in bytes.</param>
+/// <param name="TargetReplicas">Target replication factor from Metadata Server configuration.</param>
+/// <param name="TotalReplicas">Total recorded replicas (including dead or unregistered servers).</param>
+/// <param name="AliveReplicas">Number of replicas hosted on <c>Alive</c> Data Servers.</param>
+/// <param name="DistinctAliveHosts">Number of distinct normalized hosts among <c>Alive</c> replicas.</param>
+/// <param name="PlacementSatisfied">True when alive replicas satisfy target count and distinct-host policy.</param>
+/// <param name="Status">Computed health status for this chunk.</param>
+/// <param name="Replicas">All recorded replicas for this chunk (dead and unregistered replicas are retained).</param>
+public sealed record ChunkReplicationStatus(
+    int Index,
+    string ChunkId,
+    long Size,
+    int TargetReplicas,
+    int TotalReplicas,
+    int AliveReplicas,
+    int DistinctAliveHosts,
+    bool PlacementSatisfied,
+    ReplicationHealth Status,
+    ValueList<ChunkReplicaInfo> Replicas);
+
+/// <summary>Response to <see cref="ReplicationStatus"/> (0xB5) summarizing file and per-chunk replication health.</summary>
+/// <param name="RequestId">Correlation id of the request.</param>
+/// <param name="Item">The inspected file item.</param>
+/// <param name="Version">Resolved file version number.</param>
+/// <param name="ReplicationFactor">Configured target replication factor.</param>
+/// <param name="AllowSameHostReplicas">Whether multiple replicas on the same host are permitted by server config.</param>
+/// <param name="Status">Overall replication health aggregated across all chunks.</param>
+/// <param name="HealthyChunks">Count of chunks in <see cref="ReplicationHealth.Healthy"/> state.</param>
+/// <param name="UnderReplicatedChunks">Count of chunks in <see cref="ReplicationHealth.UnderReplicated"/> state.</param>
+/// <param name="UnavailableChunks">Count of chunks in <see cref="ReplicationHealth.Unavailable"/> state.</param>
+/// <param name="OverReplicatedChunks">Count of chunks in <see cref="ReplicationHealth.OverReplicated"/> state.</param>
+/// <param name="Chunks">Ordered per-chunk replication status entries.</param>
+public sealed record ReplicationStatusResponse(
+    string RequestId,
+    ItemInfo Item,
+    int Version,
+    int ReplicationFactor,
+    bool AllowSameHostReplicas,
+    ReplicationHealth Status,
+    int HealthyChunks,
+    int UnderReplicatedChunks,
+    int UnavailableChunks,
+    int OverReplicatedChunks,
+    ValueList<ChunkReplicationStatus> Chunks);

@@ -308,6 +308,10 @@
                                                       IsVisible="{Binding !IsFolder}"
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenVersionHistoryDialogCommand}"
                                                       CommandParameter="{Binding}" />
+                                            <MenuItem Header="🧬 Trạng thái bản sao..."
+                                                      IsVisible="{Binding !IsFolder}"
+                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenReplicationStatusDialogCommand}"
+                                                      CommandParameter="{Binding}" />
                                             <Separator />
                                             <MenuItem Header="✏️ Đổi tên (F2)"
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenRenameDialogCommand}" />
@@ -565,6 +569,16 @@
             <views:VersionHistoryView DataContext="{Binding VersionHistoryVm}"
                                       HorizontalAlignment="Center"
                                       VerticalAlignment="Center" />
+        </Border>
+
+        <!-- MODAL OVERLAY: Replication Status Dialog -->
+        <Border Background="#80000000"
+                IsVisible="{Binding IsReplicationStatusDialogOpen}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+            <views:ReplicationStatusView DataContext="{Binding ReplicationStatusVm}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
         </Border>
     </Grid>
 </UserControl>

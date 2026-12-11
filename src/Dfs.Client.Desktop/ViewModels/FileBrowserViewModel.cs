@@ -43,6 +43,8 @@ public sealed class FileBrowserViewModel : ViewModelBase
     private bool _isPropertiesDialogOpen;
     private bool _isVersionHistoryDialogOpen;
     private VersionHistoryViewModel? _versionHistoryVm;
+    private bool _isReplicationStatusDialogOpen;
+    private ReplicationStatusViewModel? _replicationStatusVm;
 
     public ObservableCollection<UiFileItem> Items { get; } = [];
     public ObservableCollection<UiDirectoryNode> RootNodes { get; } = [];
@@ -70,6 +72,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             OnPropertyChanged(nameof(CanDeleteOrRename));
             OnPropertyChanged(nameof(CanDownload));
             OnPropertyChanged(nameof(CanOpenVersionHistory));
+            OnPropertyChanged(nameof(CanOpenReplicationStatus));
         }
     }
 
@@ -77,6 +80,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public bool CanDeleteOrRename => _selectedItem != null && !IsLoading;
     public bool CanDownload => _selectedItem != null && !_selectedItem.IsFolder;
     public bool CanOpenVersionHistory => _selectedItem != null && !_selectedItem.IsFolder;
+    public bool CanOpenReplicationStatus => _selectedItem != null && !_selectedItem.IsFolder;
 
     public string SearchQuery
     {
@@ -213,6 +217,18 @@ public sealed class FileBrowserViewModel : ViewModelBase
         set => SetProperty(ref _versionHistoryVm, value);
     }
 
+    public bool IsReplicationStatusDialogOpen
+    {
+        get => _isReplicationStatusDialogOpen;
+        set => SetProperty(ref _isReplicationStatusDialogOpen, value);
+    }
+
+    public ReplicationStatusViewModel? ReplicationStatusVm
+    {
+        get => _replicationStatusVm;
+        set => SetProperty(ref _replicationStatusVm, value);
+    }
+
     // Commands
     public ICommand RefreshCommand { get; }
     public ICommand NavigateUpCommand { get; }
@@ -245,6 +261,8 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     public ICommand OpenVersionHistoryDialogCommand { get; }
     public ICommand CloseVersionHistoryDialogCommand { get; }
+    public ICommand OpenReplicationStatusDialogCommand { get; }
+    public ICommand CloseReplicationStatusDialogCommand { get; }
 
     // Action event for outside listeners (e.g. MainViewModel transfer queue)
     public Action<UiFileItem>? DownloadRequested { get; set; }
@@ -372,6 +390,25 @@ public sealed class FileBrowserViewModel : ViewModelBase
             _ = VersionHistoryVm.LoadVersionsAsync();
         });
         CloseVersionHistoryDialogCommand = new RelayCommand(() => IsVersionHistoryDialogOpen = false);
+
+        OpenReplicationStatusDialogCommand = new RelayCommand(param =>
+        {
+            var target = param as UiFileItem ?? SelectedItem;
+            if (target == null || target.IsFolder) return;
+
+            ReplicationStatusVm?.Dispose();
+            ReplicationStatusVm = new ReplicationStatusViewModel(
+                _client,
+                target.Raw.Id,
+                target.Path,
+                target.Name,
+                onClose: CloseReplicationStatusDialog,
+                version: 0);
+
+            IsReplicationStatusDialogOpen = true;
+            _ = ReplicationStatusVm.LoadAsync();
+        });
+        CloseReplicationStatusDialogCommand = new RelayCommand(CloseReplicationStatusDialog);
     }
 
     public async Task LoadDirectoryAsync(string path)
@@ -804,5 +841,11 @@ public sealed class FileBrowserViewModel : ViewModelBase
             if (found != null) return found;
         }
         return null;
+    }
+
+    private void CloseReplicationStatusDialog()
+    {
+        ReplicationStatusVm?.Dispose();
+        IsReplicationStatusDialogOpen = false;
     }
 }

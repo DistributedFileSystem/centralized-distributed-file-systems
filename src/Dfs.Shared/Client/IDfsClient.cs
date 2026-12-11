@@ -178,4 +178,11 @@ public interface IDfsClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The <see cref="ClusterStatusResponse"/> containing registered Data Servers and Raft Metadata Nodes.</returns>
     Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Gets per-chunk replication status and placement health for a file version.</summary>
+    /// <param name="fileId">Id of the file item.</param>
+    /// <param name="version">Version number to inspect (0 for the current version).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The <see cref="ReplicationStatusResponse"/> containing file and chunk replica status.</returns>
+    Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken cancellationToken = default);
 }

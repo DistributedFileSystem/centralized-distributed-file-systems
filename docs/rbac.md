@@ -41,7 +41,7 @@ Admin có thể tạo thêm role trong admin panel. Người tạo thư mục / 
 | --- | --- | --- |
 | `ListDir` | `item.list` | thư mục (kết quả chỉ gồm item user có `item.list`) |
 | `Stat` | `item.list` | item |
-| `ListVersions`, `Open` | `file.read` | file |
+| `ListVersions`, `Open`, `ReplicationStatus` | `file.read` | file |
 | `CreateFolder` | `item.create` | thư mục cha |
 | `CreateUpload` / `CommitUpload` file mới | `item.create` | thư mục cha |
 | `CreateUpload` / `CommitUpload` version mới | `file.write` | file |

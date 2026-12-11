@@ -412,6 +412,46 @@ internal sealed class SqliteMetadataState : IDisposable
         return list;
     }
 
+    public IReadOnlyList<ChunkLocationRecord> GetVersionChunkLocations(string itemId, int version)
+    {
+        using var cmd = Command("""
+            SELECT vc.idx, c.id, c.size, c.sha256, cl.server_id
+            FROM version_chunks vc
+            JOIN chunks c ON vc.chunk_id = c.id
+            LEFT JOIN chunk_locations cl ON c.id = cl.chunk_id
+            WHERE vc.item_id = $item AND vc.version = $v
+            ORDER BY vc.idx, cl.server_id
+            """, ("$item", itemId), ("$v", version));
+
+        using var r = cmd.ExecuteReader();
+        var map = new Dictionary<int, (string ChunkId, long Size, string Sha256, List<string> ServerIds)>();
+        while (r.Read())
+        {
+            var idx = r.GetInt32(0);
+            var chunkId = r.GetString(1);
+            var size = r.GetInt64(2);
+            var sha256 = r.GetString(3);
+            var serverId = r.IsDBNull(4) ? null : r.GetString(4);
+
+            if (!map.TryGetValue(idx, out var entry))
+            {
+                entry = (chunkId, size, sha256, new List<string>());
+                map[idx] = entry;
+            }
+            if (!string.IsNullOrEmpty(serverId) && !entry.ServerIds.Contains(serverId, StringComparer.Ordinal))
+            {
+                entry.ServerIds.Add(serverId);
+            }
+        }
+
+        var list = new List<ChunkLocationRecord>(map.Count);
+        foreach (var (idx, entry) in map.OrderBy(kv => kv.Key))
+        {
+            list.Add(new ChunkLocationRecord(idx, entry.ChunkId, entry.Size, entry.Sha256, new ValueList<string>(entry.ServerIds)));
+        }
+        return list;
+    }
+
     public IReadOnlyList<VersionInfo> ListVersions(string itemId)
     {
         using var cmd = Command("""

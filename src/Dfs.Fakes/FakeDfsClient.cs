@@ -8,6 +8,12 @@ namespace Dfs.Fakes;
 public sealed class FakeDfsClient : IDfsClient
 {
     private bool _loggedIn;
+    private readonly Func<string, int, ReplicationStatusResponse>? _replicationStatusFactory;
+
+    public FakeDfsClient(Func<string, int, ReplicationStatusResponse>? replicationStatusFactory = null)
+    {
+        _replicationStatusFactory = replicationStatusFactory;
+    }
 
     public Task<LoginResponse> LoginAsync(string username, string password, CancellationToken cancellationToken = default)
     {
@@ -79,6 +85,39 @@ public sealed class FakeDfsClient : IDfsClient
             new("m3", "127.0.0.1:7020", MetadataNodeRole.Follower, false, 1, MetadataNodeHealth.Alive)
         ]);
         return Task.FromResult(new ClusterStatusResponse(Guid.NewGuid().ToString("D"), dataServers, metadataNodes));
+    }
+
+    public Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken cancellationToken = default)
+    {
+        RequireLogin(cancellationToken);
+        if (string.IsNullOrWhiteSpace(fileId) || version < 0)
+            throw new DfsException(ErrorCode.BadRequest, "Invalid fileId or version.");
+
+        if (_replicationStatusFactory is not null)
+            return Task.FromResult(_replicationStatusFactory(fileId, version));
+
+        var item = FakeSamples.Items.FirstOrDefault(i => i.Id == fileId)
+            ?? throw new DfsException(ErrorCode.NotFound, $"No demo item with id '{fileId}'.");
+        if (item.Kind != ItemKind.File)
+            throw new DfsException(ErrorCode.BadRequest, "Item is not a file.");
+
+        var resolvedVersion = version == 0 ? item.CurrentVersion : version;
+        if (resolvedVersion != FakeSamples.Version.Version)
+            throw new DfsException(ErrorCode.NotFound, $"Version {resolvedVersion} not found.");
+
+        var replicas = new ValueList<ChunkReplicaInfo>(
+        [
+            new("ds-1", "192.168.10.11:7001", DataServerStatus.Alive, "192.168.10.11", "192.168.10.11", true),
+            new("ds-2", "192.168.10.12:7001", DataServerStatus.Alive, "192.168.10.12", "192.168.10.12", true),
+            new("ds-3", "192.168.10.13:7001", DataServerStatus.Alive, "192.168.10.13", "192.168.10.13", true),
+        ]);
+        var chunks = new ValueList<ChunkReplicationStatus>(
+        [
+            new(0, FakeSamples.ChunkId, FakeSamples.Content.Length, 3, 3, 3, 3, true, ReplicationHealth.Healthy, replicas)
+        ]);
+        return Task.FromResult(new ReplicationStatusResponse(
+            Guid.NewGuid().ToString("D"), item, resolvedVersion, 3, false, ReplicationHealth.Healthy,
+            1, 0, 0, 0, chunks));
     }
 
     private static ItemInfo Find(string path) => FakeSamples.Items.FirstOrDefault(item => item.Path == path)

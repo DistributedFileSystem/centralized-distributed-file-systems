@@ -484,6 +484,23 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     }
 
     /// <inheritdoc />
+    public Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileId);
+        if (version < 0) throw new ArgumentOutOfRangeException(nameof(version), "Version cannot be negative.");
+
+        var reqId = Guid.NewGuid().ToString("D");
+        return SendAndReceiveAsync<ReplicationStatus, ReplicationStatusResponse>(
+            reqId,
+            MessageType.ReplicationStatus,
+            MessageType.ReplicationStatusResponse,
+            session => new ReplicationStatus(reqId, session!, fileId, version),
+            requiresSession: true,
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task<CommitUploadResponse> UploadFileAsync(string path, Stream content, int baseVersion, CancellationToken cancellationToken = default) =>
         UploadFileAsync(path, content, baseVersion, progress: null, cancellationToken);
 

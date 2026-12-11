@@ -121,73 +121,81 @@
                     </Border>
 
                     <!-- User Items List (Full Width Table) -->
-                    <ListBox Grid.Row="2"
-                             ItemsSource="{Binding FilteredUsers}"
-                             BorderBrush="#CBD5E1"
-                             BorderThickness="1,0,1,1"
-                             CornerRadius="0,0,6,6"
-                             Background="#FFFFFF">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="m:UiUserItem">
-                                <Grid ColumnDefinitions="2.5*,2*,2*,3*,2.5*" VerticalAlignment="Center" Margin="0,6">
-                                    <!-- Col 0: Username -->
-                                    <TextBlock Grid.Column="0" Text="{Binding Username}" FontWeight="Bold" FontSize="13" Foreground="#0F172A" VerticalAlignment="Center" />
+                    <Panel Grid.Row="2">
+                        <ListBox ItemsSource="{Binding FilteredUsers}"
+                                 BorderBrush="#CBD5E1"
+                                 BorderThickness="1,0,1,1"
+                                 CornerRadius="0,0,6,6"
+                                 Background="#FFFFFF">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="m:UiUserItem">
+                                    <Grid ColumnDefinitions="2.5*,2*,2*,3*,2.5*" VerticalAlignment="Center" Margin="0,6">
+                                        <!-- Col 0: Username -->
+                                        <TextBlock Grid.Column="0" Text="{Binding Username}" ToolTip.Tip="{Binding DisplayLabel}" FontWeight="Bold" FontSize="13" Foreground="#0F172A" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-                                    <!-- Col 1: ID -->
-                                    <TextBlock Grid.Column="1" Text="{Binding Id}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" />
+                                        <!-- Col 1: ID -->
+                                        <TextBlock Grid.Column="1" Text="{Binding Id}" ToolTip.Tip="{Binding Id}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-                                    <!-- Col 2: Status Pill Badge -->
-                                    <Border Grid.Column="2"
-                                            Background="{Binding StatusBadgeBackground}"
-                                            CornerRadius="12"
-                                            Padding="10,3"
-                                            HorizontalAlignment="Left"
-                                            VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding StatusText}"
-                                                   Foreground="{Binding StatusColor}"
-                                                   FontWeight="Bold"
-                                                   FontSize="11" />
-                                    </Border>
+                                        <!-- Col 2: Status Pill Badge -->
+                                        <Border Grid.Column="2"
+                                                Background="{Binding StatusBadgeBackground}"
+                                                CornerRadius="12"
+                                                Padding="10,3"
+                                                HorizontalAlignment="Left"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding StatusText}"
+                                                       Foreground="{Binding StatusColor}"
+                                                       FontWeight="Bold"
+                                                       FontSize="11" />
+                                        </Border>
 
-                                    <!-- Col 3: Groups -->
-                                    <Border Grid.Column="3"
-                                            Background="#F1F5F9"
-                                            CornerRadius="4"
-                                            Padding="8,3"
-                                            HorizontalAlignment="Left"
-                                            VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding GroupsText}" FontSize="11" Foreground="#334155" FontWeight="Medium" />
-                                    </Border>
-
-                                    <!-- Col 4: Action Buttons -->
-                                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <Button Content="🔑 Đổi pass"
-                                                Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).OpenResetPasswordDialogCommand}"
-                                                CommandParameter="{Binding}"
-                                                Padding="8,4"
-                                                FontSize="11"
+                                        <!-- Col 3: Groups -->
+                                        <Border Grid.Column="3"
+                                                Background="#F1F5F9"
                                                 CornerRadius="4"
-                                                Background="#F8FAFC"
-                                                BorderBrush="#CBD5E1"
-                                                BorderThickness="1"
-                                                Foreground="#334155" />
+                                                Padding="8,3"
+                                                HorizontalAlignment="Left"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding GroupsText}" ToolTip.Tip="{Binding GroupsText}" FontSize="11" Foreground="#334155" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                                        </Border>
 
-                                        <Button Content="{Binding ToggleActionText}"
-                                                Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).ToggleUserDisabledCommand}"
-                                                CommandParameter="{Binding}"
-                                                Padding="8,4"
-                                                FontSize="11"
-                                                CornerRadius="4"
-                                                Background="#F8FAFC"
-                                                BorderBrush="#CBD5E1"
-                                                BorderThickness="1"
-                                                Foreground="{Binding StatusColor}"
-                                                FontWeight="SemiBold" />
-                                    </StackPanel>
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                                        <!-- Col 4: Action Buttons -->
+                                        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Button Content="🔑 Đổi pass"
+                                                    Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).OpenResetPasswordDialogCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    Padding="8,4"
+                                                    FontSize="11"
+                                                    CornerRadius="4"
+                                                    Background="#F8FAFC"
+                                                    BorderBrush="#CBD5E1"
+                                                    BorderThickness="1"
+                                                    Foreground="#334155" />
+
+                                            <Button Content="{Binding ToggleActionText}"
+                                                    Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).ToggleUserDisabledCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    Padding="8,4"
+                                                    FontSize="11"
+                                                    CornerRadius="4"
+                                                    Background="#F8FAFC"
+                                                    BorderBrush="#CBD5E1"
+                                                    BorderThickness="1"
+                                                    Foreground="{Binding StatusColor}"
+                                                    FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <TextBlock Text="Không có tài khoản người dùng nào phù hợp."
+                                   IsVisible="{Binding IsUsersEmpty}"
+                                   FontSize="13"
+                                   Foreground="#64748B"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Panel>
 
                     <!-- Table Footer: Summary Stats -->
                     <Border Grid.Row="3" Margin="0,8,0,0" Padding="8,4">
@@ -248,30 +256,38 @@
                                 <TextBlock Text="DANH SÁCH NHÓM LÀM VIỆC" FontWeight="Bold" FontSize="11" Foreground="#475569" />
                             </Border>
 
-                            <ListBox Grid.Row="1"
-                                     ItemsSource="{Binding FilteredGroups}"
-                                     SelectedItem="{Binding SelectedGroup, Mode=TwoWay}"
-                                     BorderBrush="#CBD5E1"
-                                     BorderThickness="1,0,1,1"
-                                     CornerRadius="0,0,6,6"
-                                     Background="#FFFFFF">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate x:DataType="m:UiGroupItem">
-                                        <Border Padding="10,8" Margin="0,2" CornerRadius="6">
-                                            <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
-                                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" Foreground="#0F172A" />
-                                                    <TextBlock Text="{Binding Id}" FontFamily="Consolas, monospace" FontSize="11" Foreground="#94A3B8" />
-                                                </StackPanel>
+                            <Panel Grid.Row="1">
+                                <ListBox ItemsSource="{Binding FilteredGroups}"
+                                         SelectedItem="{Binding SelectedGroup, Mode=TwoWay}"
+                                         BorderBrush="#CBD5E1"
+                                         BorderThickness="1,0,1,1"
+                                         CornerRadius="0,0,6,6"
+                                         Background="#FFFFFF">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="m:UiGroupItem">
+                                            <Border Padding="10,8" Margin="0,2" CornerRadius="6">
+                                                <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" Foreground="#0F172A" />
+                                                        <TextBlock Text="{Binding Id}" FontFamily="Consolas, monospace" FontSize="11" Foreground="#94A3B8" />
+                                                    </StackPanel>
 
-                                                <Border Grid.Column="1" Background="#EDE9FE" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding MemberCountText}" Foreground="#6D28D9" FontWeight="Bold" FontSize="11" />
-                                                </Border>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
+                                                    <Border Grid.Column="1" Background="#EDE9FE" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding MemberCountText}" Foreground="#6D28D9" FontWeight="Bold" FontSize="11" />
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <TextBlock Text="Không có nhóm nào phù hợp."
+                                           IsVisible="{Binding IsGroupsEmpty}"
+                                           FontSize="12"
+                                           Foreground="#64748B"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                            </Panel>
                         </Grid>
 
                         <!-- COLUMN 2 (RIGHT - DETAIL): Members in Selected Group -->
@@ -321,9 +337,9 @@
                                 <ScrollViewer Grid.Row="2">
                                     <StackPanel Spacing="6">
                                         <!-- When a group is selected and has members -->
-                                        <ItemsControl ItemsSource="{Binding SelectedGroup.Members}">
+                                        <ItemsControl ItemsSource="{Binding SelectedGroup.MemberItems}">
                                             <ItemsControl.ItemTemplate>
-                                                <DataTemplate x:DataType="x:String">
+                                                <DataTemplate x:DataType="m:UiAdminOption">
                                                     <Border Background="#F8FAFC"
                                                             BorderBrush="#E2E8F0"
                                                             BorderThickness="1"
@@ -331,7 +347,7 @@
                                                             Padding="12,8"
                                                             Margin="0,2">
                                                         <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                                                            <TextBlock Grid.Column="0" Text="{Binding}" FontWeight="SemiBold" FontSize="13" Foreground="#1E293B" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="0" Text="{Binding DisplayLabel}" ToolTip.Tip="{Binding Id}" FontWeight="SemiBold" FontSize="13" Foreground="#1E293B" VerticalAlignment="Center" />
 
                                                             <Button Grid.Column="1"
                                                                     Content="🗑️ Xóa khỏi nhóm"
@@ -414,38 +430,46 @@
                     </Border>
 
                     <!-- Grants List -->
-                    <ListBox Grid.Row="2"
-                             ItemsSource="{Binding Grants}"
-                             BorderBrush="#CBD5E1"
-                             BorderThickness="1,0,1,1"
-                             CornerRadius="0,0,6,6"
-                             Background="#FFFFFF">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="m:UiGrantItem">
-                                <Grid ColumnDefinitions="2*,2.5*,2.5*,2.5*,2*,2*" VerticalAlignment="Center" Margin="0,5">
-                                    <TextBlock Grid.Column="0" Text="{Binding Id}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" />
-                                    <Border Grid.Column="1" Background="#EFF6FF" CornerRadius="4" Padding="8,3" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding RoleId}" FontWeight="Bold" FontSize="11" Foreground="#0284C7" />
-                                    </Border>
-                                    <TextBlock Grid.Column="2" Text="{Binding Subject}" FontWeight="Medium" FontSize="12" Foreground="#1E293B" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="3" Text="{Binding TargetPath}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#334155" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="4" Text="{Binding SourceText}" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" />
+                    <Panel Grid.Row="2">
+                        <ListBox ItemsSource="{Binding Grants}"
+                                 BorderBrush="#CBD5E1"
+                                 BorderThickness="1,0,1,1"
+                                 CornerRadius="0,0,6,6"
+                                 Background="#FFFFFF">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="m:UiGrantItem">
+                                    <Grid ColumnDefinitions="2*,2.5*,2.5*,2.5*,2*,2*" VerticalAlignment="Center" Margin="0,5">
+                                        <TextBlock Grid.Column="0" Text="{Binding Id}" ToolTip.Tip="{Binding Id}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <Border Grid.Column="1" Background="#EFF6FF" CornerRadius="4" Padding="8,3" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding RoleDisplay}" ToolTip.Tip="{Binding RoleId}" FontWeight="Bold" FontSize="11" Foreground="#0284C7" />
+                                        </Border>
+                                        <TextBlock Grid.Column="2" Text="{Binding SubjectDisplay}" ToolTip.Tip="{Binding Subject}" FontWeight="Medium" FontSize="12" Foreground="#1E293B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="3" Text="{Binding TargetPath}" ToolTip.Tip="{Binding TargetPath}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#334155" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="4" Text="{Binding SourceText}" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" />
 
-                                    <Button Grid.Column="5"
-                                            Content="Thu hồi quyền"
-                                            Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).RevokeGrantCommand}"
-                                            CommandParameter="{Binding}"
-                                            IsEnabled="{Binding CanRevoke}"
-                                            Padding="8,4"
-                                            FontSize="11"
-                                            CornerRadius="4"
-                                            Background="#FEF2F2"
-                                            Foreground="#E11D48"
-                                            HorizontalAlignment="Right" />
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                                        <Button Grid.Column="5"
+                                                Content="Thu hồi quyền"
+                                                Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).RevokeGrantCommand}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding CanRevoke}"
+                                                Padding="8,4"
+                                                FontSize="11"
+                                                CornerRadius="4"
+                                                Background="#FEF2F2"
+                                                Foreground="#E11D48"
+                                                HorizontalAlignment="Right" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <TextBlock Text="Chưa có quyền (Grant) nào được cấp."
+                                   IsVisible="{Binding IsGrantsEmpty}"
+                                   FontSize="13"
+                                   Foreground="#64748B"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Panel>
                 </Grid>
 
             <!-- SECTION 4: ROLE EDITOR (S1-10) -->
@@ -485,8 +509,18 @@
                     </StackPanel>
 
                     <StackPanel Spacing="4">
-                        <TextBlock Text="Nhóm gia nhập ban đầu:" FontSize="12" FontWeight="SemiBold" />
-                        <TextBox Text="{Binding NewUserGroup, Mode=TwoWay}" PlaceholderText="Ví dụ: Team A hoặc Guests" Height="36" CornerRadius="6" />
+                        <TextBlock Text="Nhóm gia nhập ban đầu (tùy chọn):" FontSize="12" FontWeight="SemiBold" />
+                        <ComboBox ItemsSource="{Binding CreateUserGroupOptions}"
+                                  SelectedItem="{Binding SelectedCreateUserGroup, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch"
+                                  Height="36"
+                                  CornerRadius="6">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="m:UiAdminOption">
+                                    <TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
@@ -574,8 +608,19 @@
                     <TextBlock Text="{Binding SelectedGroup.Name, StringFormat='Nhóm mục tiêu: {0}'}" FontSize="12" Foreground="#7C3AED" FontWeight="SemiBold" />
 
                     <StackPanel Spacing="4">
-                        <TextBlock Text="Tên đăng nhập (Username):" FontSize="12" FontWeight="SemiBold" />
-                        <TextBox Text="{Binding AddMemberUsername, Mode=TwoWay}" PlaceholderText="Ví dụ: an.nguyen hoặc chọn từ danh sách" Height="36" CornerRadius="6" />
+                        <TextBlock Text="Chọn người dùng:" FontSize="12" FontWeight="SemiBold" />
+                        <ComboBox ItemsSource="{Binding Users}"
+                                  SelectedItem="{Binding SelectedMemberToAdd, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch"
+                                  Height="36"
+                                  CornerRadius="6"
+                                  PlaceholderText="Chọn tài khoản...">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="m:UiUserItem">
+                                    <TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
@@ -603,13 +648,28 @@
                     <TextBlock Text="Cấp quyền truy cập mới (RBAC)" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
 
                     <StackPanel Spacing="4">
-                        <TextBlock Text="Loại đối tượng nhận quyền (User hoặc Group):" FontSize="12" FontWeight="SemiBold" />
-                        <TextBox Text="{Binding GrantSubjectType, Mode=TwoWay}" PlaceholderText="User hoặc Group" Height="36" CornerRadius="6" />
+                        <TextBlock Text="Loại đối tượng nhận quyền:" FontSize="12" FontWeight="SemiBold" />
+                        <ComboBox ItemsSource="{Binding GrantSubjectTypes}"
+                                  SelectedItem="{Binding GrantSubjectType, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch"
+                                  Height="36"
+                                  CornerRadius="6" />
                     </StackPanel>
 
                     <StackPanel Spacing="4">
-                        <TextBlock Text="Tên hoặc ID đối tượng (Username / Group Name):" FontSize="12" FontWeight="SemiBold" />
-                        <TextBox Text="{Binding GrantSubjectId, Mode=TwoWay}" PlaceholderText="Ví dụ: Team A hoặc tan.phan" Height="36" CornerRadius="6" />
+                        <TextBlock Text="Đối tượng nhận quyền:" FontSize="12" FontWeight="SemiBold" />
+                        <ComboBox ItemsSource="{Binding GrantSubjectOptions}"
+                                  SelectedItem="{Binding SelectedGrantSubject, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch"
+                                  Height="36"
+                                  CornerRadius="6"
+                                  PlaceholderText="Chọn User hoặc Group...">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="m:UiAdminOption">
+                                    <TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
                     </StackPanel>
 
                     <StackPanel Spacing="4">
@@ -632,8 +692,13 @@
                     </StackPanel>
 
                     <StackPanel Spacing="4">
-                        <TextBlock Text="Đường dẫn thư mục áp dụng (để trống nếu toàn cục):" FontSize="12" FontWeight="SemiBold" />
-                        <TextBox Text="{Binding GrantPath, Mode=TwoWay}" PlaceholderText="/projects" Height="36" CornerRadius="6" FontFamily="Consolas, monospace" />
+                        <TextBlock Text="{Binding GrantPathHint}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBox Text="{Binding GrantPath, Mode=TwoWay}"
+                                 IsEnabled="{Binding IsGrantPathEnabled}"
+                                 PlaceholderText="/projects"
+                                 Height="36"
+                                 CornerRadius="6"
+                                 FontFamily="Consolas, monospace" />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">

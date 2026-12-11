@@ -48,6 +48,7 @@
 | `0x32` | `AbortUpload` | Client → Metadata | 1 |
 | `0x33` | `Open` | Client → Metadata | 1 |
 | `0x34` | `ReportBadReplica` | Client → Metadata | 2 |
+| `0x35` | `ReplicationStatus` | Client → Metadata | 2 |
 | `0x40` | `WriteChunk` | Client → Data Server | 1 |
 | `0x41` | `ReadChunk` | Client → Data Server | 1 |
 | `0x42` | `DeleteChunk` | Metadata → Data Server | 1 |
@@ -188,6 +189,25 @@ Response: `{ "requestId": "…", "chunkId": "c-01H…", "size": 4194304, "sha256
 Response dạng chunk framing, header: `{ "requestId": "…", "chunkId": "c-01H…", "size": 4194304, "sha256": "9f86d0…" }` + raw bytes. Chunk không có → `NotFound`.
 
 **ReportBadReplica** — sau khi một bản sao đọc lỗi hoặc sai checksum, client gửi tới Metadata leader: `{ "requestId": "…", "session": "…", "itemId": "…", "version": 1, "chunkId": "…", "server": "192.168.10.13:7001", "reason": "ChecksumMismatch" }` → `{ "requestId": "…" }`. `reason` là `ChecksumMismatch` hoặc `Unavailable`. Leader xác thực session và quyền `file.read`, kiểm tra bản sao thuộc đúng version, rồi ghi báo cáo vào audit log. Client tiếp tục đọc bản sao kế tiếp dù gửi báo cáo thất bại.
+
+**ReplicationStatus** (`0x35`, `file.read`, Stage 2) — truy vấn chỉ đọc trạng thái nhân bản theo `fileId` và `version` (`0` = version hiện tại):
+```json
+{ "requestId": "…", "session": "…", "fileId": "i-01H…", "version": 4 }
+```
+Response `ReplicationStatusResponse` (`0xB5`):
+```json
+{ "requestId": "…", "item": <Item>, "version": 4, "replicationFactor": 3, "allowSameHostReplicas": false,
+  "status": "UnderReplicated", "healthyChunks": 1, "underReplicatedChunks": 1, "unavailableChunks": 0, "overReplicatedChunks": 0,
+  "chunks": [
+    { "index": 0, "chunkId": "c-01H…", "size": 4194304, "targetReplicas": 3, "totalReplicas": 3,
+      "aliveReplicas": 2, "distinctAliveHosts": 2, "placementSatisfied": false, "status": "UnderReplicated",
+      "replicas": [
+        { "nodeId": "ds-1", "address": "192.168.10.11:7001", "status": "Alive", "host": "192.168.10.11", "placementDomain": "192.168.10.11", "serverRegistered": true },
+        { "nodeId": "ds-3", "address": "192.168.10.13:7001", "status": "Dead", "host": "192.168.10.13", "placementDomain": "192.168.10.13", "serverRegistered": true }
+      ] }
+  ] }
+```
+Quy tắc phân loại theo chunk: `Unavailable` (`aliveReplicas == 0`); `UnderReplicated` (`aliveReplicas < replicationFactor` hoặc khi `allowSameHostReplicas = false` nhưng `distinctAliveHosts < replicationFactor`); `OverReplicated` (`aliveReplicas > replicationFactor` và thoả điều kiện placement); ngược lại `Healthy`. Trạng thái file tổng hợp theo mức nghiêm trọng nhất: `Unavailable` > `UnderReplicated` > `OverReplicated` > `Healthy`. Danh sách `replicas` giữ nguyên cả node `Dead` và `chunk_locations` không còn Data Server (`serverRegistered: false`). Lỗi: `NotFound` (file/version không tồn tại), `BadRequest` (`fileId` rỗng, `version < 0`, hoặc item là folder), `Forbidden` (thiếu `file.read`), `NotLeader` (gửi tới follower).
 
 **DeleteChunk** (Metadata → Data Server, không dùng token của user) — `{ "requestId": "…", "chunkIds": ["c-01H…"] }` → `{ "requestId": "…", "deleted": 1 }`. Chunk không tồn tại được coi là đã xoá. Stage 1: Data Server tin Metadata Server trong LAN.
 

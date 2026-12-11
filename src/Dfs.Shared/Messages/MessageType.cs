@@ -63,6 +63,10 @@ public enum MessageType : byte
     ReportBadReplica = 0x34,
     /// <summary>Response to <c>ReportBadReplica</c>.</summary>
     ReportBadReplicaResponse = 0xB4,
+    /// <summary>Client queries replication health status for a file version (stage 2).</summary>
+    ReplicationStatus = 0x35,
+    /// <summary>Response to <c>ReplicationStatus</c>.</summary>
+    ReplicationStatusResponse = 0xB5,
     /// <summary>Request <c>WriteChunk</c>.</summary>
     WriteChunk = 0x40,
     /// <summary>Response to <c>WriteChunk</c>.</summary>

@@ -170,6 +170,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             {
                 item.Cancel();
                 OnPropertyChanged(nameof(FilteredTransfers));
+                OnPropertyChanged(nameof(TotalSpeedText));
             }
         });
 
@@ -363,7 +364,10 @@ public sealed class TransferManagerViewModel : ViewModelBase
         item.IsCancelled = false;
         item.IsCompleted = false;
         item.Progress = 0;
+        item.Speed = "0 MB/s";
+        item.EtaText = "--";
         item.Status = "Đang kết nối socket và truyền các khối...";
+        OnPropertyChanged(nameof(TotalSpeedText));
 
         Func<Stream>? openLocalContent = null;
         Func<Stream>? openLocalDestination = null;
@@ -393,6 +397,8 @@ public sealed class TransferManagerViewModel : ViewModelBase
 
                 item.Progress = p;
                 item.Speed = $"{(4.0 + (p % 3) * 1.5):F1} MB/s";
+                var remainingTicks = (100 - p) / 5;
+                item.EtaText = TimeSpan.FromMilliseconds(remainingTicks * 150).ToString(@"hh\:mm\:ss");
                 item.Status = $"Đang truyền các khối dữ liệu ({p}%)...";
 
                 // Update chunks status
@@ -419,6 +425,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             item.Progress = 100;
             item.Status = "Hoàn tất (Mã băm SHA-256 đã xác minh)";
             item.Speed = "0 MB/s";
+            item.EtaText = "00:00:00";
             item.IsActive = false;
             item.IsCompleted = true;
 
@@ -434,6 +441,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             item.IsCancelled = true;
             item.Status = "Đã hủy bởi người dùng";
             item.Speed = "0 MB/s";
+            item.EtaText = "--";
         }
         catch (DfsException ex) when (ex.Code == ErrorCode.Conflict)
         {
@@ -441,6 +449,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             item.IsFailed = true;
             item.Status = "Xung đột phiên bản (Conflict) — đang chờ xử lý...";
             item.Speed = "0 MB/s";
+            item.EtaText = "--";
             await HandleUploadConflictAsync(item, ex, item.BaseVersion, item.SizeBytes, openLocalContent, openLocalDestination);
         }
         catch (NotSupportedException ex)
@@ -449,6 +458,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             item.IsFailed = true;
             item.Status = $"Client hiện tại chưa hỗ trợ Upload thực tế: {ex.Message}";
             item.Speed = "0 MB/s";
+            item.EtaText = "--";
         }
         catch (DfsException ex) when (ex.Code == ErrorCode.Unavailable)
         {
@@ -456,6 +466,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             item.IsFailed = true;
             item.Status = "Lỗi: Máy chủ dữ liệu không khả dụng (Unavailable)";
             item.Speed = "0 MB/s";
+            item.EtaText = "--";
             UnavailableAlert = $"⚠️ Data Server ngắt kết nối: {ex.Message}";
         }
         catch (Exception ex)
@@ -464,10 +475,12 @@ public sealed class TransferManagerViewModel : ViewModelBase
             item.IsFailed = true;
             item.Status = $"Lỗi: {ex.Message}";
             item.Speed = "0 MB/s";
+            item.EtaText = "--";
         }
         finally
         {
             OnPropertyChanged(nameof(FilteredTransfers));
+            OnPropertyChanged(nameof(TotalSpeedText));
         }
     }
 
@@ -549,16 +562,10 @@ public sealed class TransferManagerViewModel : ViewModelBase
 
                 var pct = (int)Math.Clamp((p.BytesTransferred * 100L) / p.TotalBytes, 0, 100);
                 if (pct == lastReportedPct) return;
-                lastReportedPct = pct;
-
-                var elapsedSeconds = Math.Max(0.05, stopwatch.Elapsed.TotalSeconds);
-                var mbPerSec = (p.BytesTransferred / (1024.0 * 1024.0)) / elapsedSeconds;
-
-                item.Progress = pct;
-                item.Speed = $"{mbPerSec:F1} MB/s";
-                item.Status = $"Đang tải xuống ({pct}%)...";
-                UpdateChunkProgress(item, pct);
-                OnPropertyChanged(nameof(TotalSpeedText));
+                if (ApplyTransferProgress(item, p.BytesTransferred, p.TotalBytes, stopwatch.Elapsed.TotalSeconds, isDownload: true, ct))
+                {
+                    lastReportedPct = pct;
+                }
             });
 
             await concreteClient.DownloadFileAsync(item.DestinationPath, destination, item.Version, progress, ct);
@@ -597,6 +604,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             ? "Hoàn tất tải xuống (Mã băm SHA-256 đã xác minh)"
             : $"Hoàn tất tải xuống ({savedPath})";
         item.Speed = "0 MB/s";
+        item.EtaText = "00:00:00";
         item.IsActive = false;
         item.IsCompleted = true;
 
@@ -605,6 +613,52 @@ public sealed class TransferManagerViewModel : ViewModelBase
             ch.Progress = 100;
             ch.Status = "100% (SHA-256 Verified)";
         }
+    }
+
+    public bool ApplyTransferProgress(
+        UiTransferItem item,
+        long bytesTransferred,
+        long totalBytes,
+        double elapsedSeconds,
+        bool isDownload,
+        CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || !item.IsActive || item.IsCompleted || item.IsFailed || item.IsCancelled)
+        {
+            return false;
+        }
+
+        if (totalBytes <= 0) return false;
+
+        var pct = (int)Math.Clamp((bytesTransferred * 100L) / totalBytes, 0, 100);
+        var safeElapsed = Math.Max(0.05, elapsedSeconds);
+        var mbPerSec = (bytesTransferred / (1024.0 * 1024.0)) / safeElapsed;
+
+        item.Progress = pct;
+        item.Speed = $"{mbPerSec:F1} MB/s";
+        item.EtaText = FormatEta(bytesTransferred, totalBytes, safeElapsed);
+        item.Status = isDownload ? $"Đang tải xuống ({pct}%)..." : $"Đang truyền dữ liệu ({pct}%)...";
+        if (isDownload)
+        {
+            UpdateChunkProgress(item, pct);
+        }
+        OnPropertyChanged(nameof(TotalSpeedText));
+        return true;
+    }
+
+    private static string FormatEta(long bytesTransferred, long totalBytes, double elapsedSeconds)
+    {
+        if (bytesTransferred <= 0 || totalBytes <= 0 || elapsedSeconds < 0.05)
+            return "--";
+        if (bytesTransferred >= totalBytes)
+            return "00:00:00";
+
+        var bytesPerSecond = bytesTransferred / elapsedSeconds;
+        if (bytesPerSecond <= 0)
+            return "--";
+
+        var remainingSeconds = (long)Math.Ceiling((totalBytes - bytesTransferred) / bytesPerSecond);
+        return TimeSpan.FromSeconds(Math.Max(0, remainingSeconds)).ToString(@"hh\:mm\:ss");
     }
 
     private static void TryDeleteFile(string path)
@@ -671,12 +725,19 @@ public sealed class TransferManagerViewModel : ViewModelBase
         CommitUploadResponse response;
         if (_client is DfsClient concreteClient)
         {
+            var stopwatch = Stopwatch.StartNew();
+            var lastReportedPct = -1;
+
             var progress = new Progress<(long BytesTransferred, long TotalBytes)>(p =>
             {
                 if (p.TotalBytes <= 0) return;
-                var pct = (int)Math.Clamp((p.BytesTransferred * 100) / p.TotalBytes, 0, 100);
-                item.Progress = pct;
-                item.Status = $"Đang truyền dữ liệu ({pct}%)...";
+
+                var pct = (int)Math.Clamp((p.BytesTransferred * 100L) / p.TotalBytes, 0, 100);
+                if (pct == lastReportedPct) return;
+                if (ApplyTransferProgress(item, p.BytesTransferred, p.TotalBytes, stopwatch.Elapsed.TotalSeconds, isDownload: false, ct))
+                {
+                    lastReportedPct = pct;
+                }
             });
             response = await concreteClient.UploadFileAsync(item.DestinationPath, uploadStream, item.BaseVersion, progress, ct);
         }
@@ -688,6 +749,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
         item.Progress = 100;
         item.Status = $"Hoàn tất tải lên (v{response.Version}, SHA-256 Verified)";
         item.Speed = "0 MB/s";
+        item.EtaText = "00:00:00";
         item.IsActive = false;
         item.IsCompleted = true;
 

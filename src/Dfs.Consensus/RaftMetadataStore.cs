@@ -478,6 +478,13 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ChunkLocationRecord>> GetVersionChunkLocationsAsync(string itemId, int version, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.GetVersionChunkLocationsAsync(itemId, version, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<UploadRecord?> FindUploadAsync(string uploadId, CancellationToken cancellationToken = default)
     {
         await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);

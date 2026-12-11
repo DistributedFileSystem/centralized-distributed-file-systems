@@ -66,7 +66,8 @@ public sealed class TransferHandler
         MessageType.CommitUpload or
         MessageType.AbortUpload or
         MessageType.Open or
-        MessageType.ReportBadReplica;
+        MessageType.ReportBadReplica or
+        MessageType.ReplicationStatus;
 
     /// <summary>Dispatches a transfer frame and returns the encoded response.</summary>
     public async Task<RawFrame> HandleAsync(RawFrame frame, CancellationToken cancellationToken = default)
@@ -102,6 +103,12 @@ public sealed class TransferHandler
                 var req = FrameSerialization.DeserializeJson<ReportBadReplica>(frame.Payload);
                 var res = await ReportBadReplicaAsync(req, cancellationToken).ConfigureAwait(false);
                 return new RawFrame(MessageType.ReportBadReplicaResponse, FrameSerialization.SerializeJson(res));
+            }
+            case MessageType.ReplicationStatus:
+            {
+                var req = FrameSerialization.DeserializeJson<ReplicationStatus>(frame.Payload);
+                var res = await GetReplicationStatusAsync(req, cancellationToken).ConfigureAwait(false);
+                return new RawFrame(MessageType.ReplicationStatusResponse, FrameSerialization.SerializeJson(res));
             }
             default:
                 throw new DfsException(ErrorCode.BadRequest, $"Unsupported transfer message type {frame.Type}.");
@@ -468,6 +475,184 @@ public sealed class TransferHandler
         }
 
         return new OpenResponse(request.RequestId, item, targetVersion, targetVerInfo.Size, _defaultChunkSize, new ValueList<OpenChunk>(openChunks));
+    }
+
+    /// <summary>Handles ReplicationStatus: aggregates per-chunk replica health for a file version without mutating metadata.</summary>
+    public async Task<ReplicationStatusResponse> GetReplicationStatusAsync(ReplicationStatus request, CancellationToken cancellationToken = default)
+    {
+        var userId = await ResolveUserAsync(request.RequestId, request.Session, cancellationToken).ConfigureAwait(false);
+
+        if (string.IsNullOrWhiteSpace(request.FileId))
+        {
+            throw new DfsException(ErrorCode.BadRequest, "FileId must not be empty.");
+        }
+
+        if (request.Version < 0)
+        {
+            throw new DfsException(ErrorCode.BadRequest, "Version cannot be negative.");
+        }
+
+        var item = await _store.FindItemByIdAsync(request.FileId, cancellationToken).ConfigureAwait(false);
+        if (item is null)
+        {
+            throw new DfsException(ErrorCode.NotFound, $"File '{request.FileId}' not found.");
+        }
+
+        await AuthorizeAsync(userId, Permission.FileRead, item.Id, cancellationToken).ConfigureAwait(false);
+
+        if (item.Kind != ItemKind.File)
+        {
+            throw new DfsException(ErrorCode.BadRequest, $"Item '{item.Path}' is not a file.");
+        }
+
+        var targetVersion = request.Version == 0 ? item.CurrentVersion : request.Version;
+        if (targetVersion <= 0 || targetVersion > item.CurrentVersion)
+        {
+            throw new DfsException(ErrorCode.NotFound, $"Version {targetVersion} not found for file '{item.Path}'.");
+        }
+
+        var versions = await _store.ListVersionsAsync(item.Id, cancellationToken).ConfigureAwait(false);
+        var targetVerInfo = versions.FirstOrDefault(v => v.Version == targetVersion);
+        if (targetVerInfo is null)
+        {
+            throw new DfsException(ErrorCode.NotFound, $"Version {targetVersion} not found for file '{item.Path}'.");
+        }
+
+        var chunkLocations = await _store.GetVersionChunkLocationsAsync(item.Id, targetVersion, cancellationToken).ConfigureAwait(false);
+        if (chunkLocations.Count == 0 && targetVerInfo.Size > 0)
+        {
+            throw new DfsException(ErrorCode.NotFound, $"Version {targetVersion} chunks not found for file '{item.Path}'.");
+        }
+
+        var allServers = await _store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
+        var serversById = allServers.ToDictionary(s => s.NodeId, StringComparer.Ordinal);
+
+        var chunkStatuses = new List<ChunkReplicationStatus>(chunkLocations.Count);
+        var healthyCount = 0;
+        var underReplicatedCount = 0;
+        var unavailableCount = 0;
+        var overReplicatedCount = 0;
+
+        foreach (var chunk in chunkLocations)
+        {
+            var chunkStatus = BuildChunkReplicationStatus(chunk, serversById);
+            chunkStatuses.Add(chunkStatus);
+
+            switch (chunkStatus.Status)
+            {
+                case ReplicationHealth.Healthy:
+                    healthyCount++;
+                    break;
+                case ReplicationHealth.UnderReplicated:
+                    underReplicatedCount++;
+                    break;
+                case ReplicationHealth.Unavailable:
+                    unavailableCount++;
+                    break;
+                case ReplicationHealth.OverReplicated:
+                    overReplicatedCount++;
+                    break;
+            }
+        }
+
+        var overallStatus = unavailableCount > 0
+            ? ReplicationHealth.Unavailable
+            : underReplicatedCount > 0
+                ? ReplicationHealth.UnderReplicated
+                : overReplicatedCount > 0
+                    ? ReplicationHealth.OverReplicated
+                    : ReplicationHealth.Healthy;
+
+        return new ReplicationStatusResponse(
+            request.RequestId,
+            item,
+            targetVersion,
+            _replicationFactor,
+            _allowSameHostReplicas,
+            overallStatus,
+            healthyCount,
+            underReplicatedCount,
+            unavailableCount,
+            overReplicatedCount,
+            new ValueList<ChunkReplicationStatus>(chunkStatuses));
+    }
+
+    private ChunkReplicationStatus BuildChunkReplicationStatus(
+        ChunkLocationRecord chunk,
+        IReadOnlyDictionary<string, DataServerInfo> serversById)
+    {
+        var replicas = new List<ChunkReplicaInfo>(chunk.ServerIds.Count);
+        foreach (var serverId in chunk.ServerIds)
+        {
+            if (serversById.TryGetValue(serverId, out var server))
+            {
+                var host = ChunkPlacement.ExtractHost(server.Address);
+                var domain = ChunkPlacement.GetPlacementDomain(server.Address, _allowSameHostReplicas);
+                replicas.Add(new ChunkReplicaInfo(
+                    server.NodeId,
+                    server.Address,
+                    server.Status,
+                    string.IsNullOrEmpty(host) ? null : host,
+                    string.IsNullOrEmpty(domain) ? null : domain,
+                    ServerRegistered: true));
+            }
+            else
+            {
+                replicas.Add(new ChunkReplicaInfo(
+                    serverId,
+                    Address: null,
+                    Status: null,
+                    Host: null,
+                    PlacementDomain: null,
+                    ServerRegistered: false));
+            }
+        }
+
+        var aliveReplicas = 0;
+        var distinctAliveHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var distinctAliveDomains = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var replica in replicas)
+        {
+            if (replica.Status != DataServerStatus.Alive)
+            {
+                continue;
+            }
+
+            aliveReplicas++;
+            if (!string.IsNullOrEmpty(replica.Host))
+            {
+                distinctAliveHosts.Add(replica.Host);
+            }
+            if (!string.IsNullOrEmpty(replica.PlacementDomain))
+            {
+                distinctAliveDomains.Add(replica.PlacementDomain);
+            }
+        }
+
+        var placementSatisfied = aliveReplicas > 0 && (_allowSameHostReplicas
+            ? aliveReplicas >= _replicationFactor && distinctAliveDomains.Count >= _replicationFactor
+            : distinctAliveHosts.Count >= _replicationFactor);
+
+        var status = aliveReplicas == 0
+            ? ReplicationHealth.Unavailable
+            : !placementSatisfied
+                ? ReplicationHealth.UnderReplicated
+                : aliveReplicas > _replicationFactor
+                    ? ReplicationHealth.OverReplicated
+                    : ReplicationHealth.Healthy;
+
+        return new ChunkReplicationStatus(
+            chunk.Index,
+            chunk.ChunkId,
+            chunk.Size,
+            _replicationFactor,
+            replicas.Count,
+            aliveReplicas,
+            distinctAliveHosts.Count,
+            placementSatisfied,
+            status,
+            new ValueList<ChunkReplicaInfo>(replicas));
     }
 
     private async Task<string> ResolveUserAsync(string? requestId, string? session, CancellationToken cancellationToken)

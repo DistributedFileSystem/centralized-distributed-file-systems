@@ -79,6 +79,20 @@ public enum MetadataNodeHealth
     Unknown,
 }
 
+/// <summary>Replication health state for a chunk or file version (stage 2).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ReplicationHealth
+{
+    /// <summary>Alive replicas satisfy the target replication factor and distinct-host placement policy.</summary>
+    Healthy,
+    /// <summary>At least one replica is alive, but fewer than target replicas or distinct hosts are satisfied.</summary>
+    UnderReplicated,
+    /// <summary>Zero alive replicas remain; the chunk or file version cannot currently be read.</summary>
+    Unavailable,
+    /// <summary>More alive replicas exist than the configured target replication factor.</summary>
+    OverReplicated,
+}
+
 /// <summary>Error code carried by <see cref="ErrorResponse"/> and <see cref="DfsException"/>.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum ErrorCode

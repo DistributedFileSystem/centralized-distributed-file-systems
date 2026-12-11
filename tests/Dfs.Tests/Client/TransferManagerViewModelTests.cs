@@ -314,6 +314,7 @@ public class TransferManagerViewModelTests
         public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from = null, DateTime? to = null, string? userId = null, int limit = 100, CancellationToken cancellationToken = default) => _inner.ListAuditAsync(from, to, userId, limit, cancellationToken);
         public Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken cancellationToken = default) => _inner.ClusterStatusAsync(cancellationToken);
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken cancellationToken = default) => _inner.ClusterStatusDetailsAsync(cancellationToken);
+        public Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken cancellationToken = default) => _inner.GetReplicationStatusAsync(fileId, version, cancellationToken);
     }
 
     private sealed class BlockingReadStream : Stream
@@ -387,6 +388,7 @@ public class TransferManagerViewModelTests
         public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from = null, DateTime? to = null, string? userId = null, int limit = 100, CancellationToken ct = default) => inner.ListAuditAsync(from, to, userId, limit, ct);
         public Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken ct = default) => inner.ClusterStatusAsync(ct);
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken ct = default) => inner.ClusterStatusDetailsAsync(ct);
+        public Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken ct = default) => inner.GetReplicationStatusAsync(fileId, version, ct);
     }
 
     [Fact]

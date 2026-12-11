@@ -38,12 +38,6 @@ for (int i = 0; i < args.Length; i++)
     }
 }
 
-if (string.IsNullOrEmpty(password))
-{
-    Console.Write($"Password for {user}@{server}: ");
-    password = ReadPassword();
-}
-
 var options = new DfsClientOptions
 {
     MetadataEndpoints = DfsClientOptions.ParseEndpoints(server),
@@ -52,6 +46,12 @@ var options = new DfsClientOptions
 };
 
 await using var client = new DfsClient(options);
+
+if (string.IsNullOrEmpty(password))
+{
+    Console.Write($"Password for {user}@{server}: ");
+    password = ReadPassword();
+}
 
 try
 {

@@ -207,8 +207,8 @@ Tất cả cần session; permission ghi ở từng message. Response liệt kê
 | --- | --- | --- | --- |
 | `CreateUser` | `user.manage` | `username`, `password` | `user` |
 | `ListUsers` | `user.manage` | – | `users[]` |
-| `SetUserDisabled` | `user.manage` | `userId`, `disabled` | rỗng |
-| `ResetPassword` | `user.manage` | `userId`, `newPassword` | rỗng; thành công sẽ huỷ mọi session hiện tại của `userId` |
+| `SetUserDisabled` | `user.manage`; cần grant `Admin` nếu user đích có system grant trực tiếp hoặc qua group | `userId`, `disabled` | rỗng |
+| `ResetPassword` | `user.manage`; cần grant `Admin` nếu user đích có system grant trực tiếp hoặc qua group | `userId`, `newPassword` | rỗng; thành công sẽ huỷ mọi session hiện tại của `userId` |
 | `CreateGroup` | `group.manage` | `name` | `group` |
 | `DeleteGroup` | `group.manage`; cần grant `Admin` nếu group có system grant | `groupId` | rỗng |
 | `ListGroups` | `group.manage` | – | `groups[]` |

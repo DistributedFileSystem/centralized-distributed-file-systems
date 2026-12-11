@@ -716,6 +716,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var request = FrameSerialization.DeserializeJson<SetUserDisabledRequest>(frame.Payload);
                     RequireRequestId(request.RequestId);
                     await RequireAdminPermissionAsync(request.Session, Permission.UserManage, null, cancellationToken).ConfigureAwait(false);
+                    await RequireAdminForPrivilegedUserAsync(request.Session, request.UserId, cancellationToken).ConfigureAwait(false);
                     await SubmitAdminCommandAsync(new SetUserDisabledCommand(request.UserId, request.Disabled,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
                     await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
@@ -728,6 +729,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var request = FrameSerialization.DeserializeJson<ResetPasswordRequest>(frame.Payload);
                     RequireRequestId(request.RequestId);
                     await RequireAdminPermissionAsync(request.Session, Permission.UserManage, null, cancellationToken).ConfigureAwait(false);
+                    await RequireAdminForPrivilegedUserAsync(request.Session, request.UserId, cancellationToken).ConfigureAwait(false);
                     var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     if (string.IsNullOrEmpty(request.NewPassword))
                         throw new DfsException(ErrorCode.BadRequest, "NewPassword is required.");
@@ -999,6 +1001,25 @@ public sealed class MetadataServerHost : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(groupId)) return;
         var grants = await Store.ListGrantsAsync(null, groupId, true, cancellationToken).ConfigureAwait(false);
         if (grants.Any(grant => grant.SubjectType == SubjectType.Group && grant.SubjectId == groupId))
+            await RequireSystemAdminAsync(session, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RequireAdminForPrivilegedUserAsync(string session, string userId,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(userId)) return;
+        var grants = await Store.ListGrantsAsync(null, null, true, cancellationToken).ConfigureAwait(false);
+        if (grants.Any(grant => grant.SubjectType == SubjectType.User && grant.SubjectId == userId))
+        {
+            await RequireSystemAdminAsync(session, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var grantedGroupIds = grants.Where(grant => grant.SubjectType == SubjectType.Group)
+            .Select(grant => grant.SubjectId).ToHashSet(StringComparer.Ordinal);
+        if (grantedGroupIds.Count == 0) return;
+        var groups = await Store.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
+        if (groups.Any(group => grantedGroupIds.Contains(group.Id) && group.MemberIds.Contains(userId)))
             await RequireSystemAdminAsync(session, cancellationToken).ConfigureAwait(false);
     }
 

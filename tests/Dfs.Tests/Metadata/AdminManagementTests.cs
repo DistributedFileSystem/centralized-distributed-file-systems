@@ -160,6 +160,48 @@ public sealed class AdminManagementTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task DelegatedUserManager_CannotResetOrDisableSystemGrantedUsers()
+    {
+        var host = await StartHostAsync();
+        var admin = await LoginAsync("admin", "AdminPassword123!");
+        var adminUser = await host.Store.FindUserByNameAsync("admin");
+        Assert.NotNull(adminUser);
+        var manager = await admin.CreateUserAsync("manager", "ManagerPassword123!");
+        var protectedUser = await admin.CreateUserAsync("auditor", "AuditorPassword123!");
+        var ordinaryUser = await admin.CreateUserAsync("ordinary", "OrdinaryPassword123!");
+        var managerRole = await admin.CreateRoleAsync("User managers", RoleScope.System, [Permission.UserManage]);
+        await admin.CreateGrantAsync(managerRole.Id, SubjectType.User, manager.Id);
+        var privilegedGroup = await admin.CreateGroupAsync("Auditors");
+        await admin.CreateGrantAsync(BuiltInRoles.AuditorId, SubjectType.Group, privilegedGroup.Id);
+        await admin.SetGroupMemberAsync(privilegedGroup.Id, protectedUser.Id, true);
+        var managerClient = await LoginAsync("manager", "ManagerPassword123!");
+
+        foreach (var targetId in new[] { adminUser.Id, protectedUser.Id })
+        {
+            Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
+                () => managerClient.ResetPasswordAsync(targetId, "StolenPassword123!"))).Code);
+            Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
+                () => managerClient.SetUserDisabledAsync(targetId, true))).Code);
+        }
+
+        var unchangedAdmin = await host.Store.FindUserByIdAsync(adminUser.Id);
+        Assert.NotNull(unchangedAdmin);
+        Assert.Equal(adminUser.PasswordHash, unchangedAdmin.PasswordHash);
+        Assert.Equal(adminUser.Salt, unchangedAdmin.Salt);
+        Assert.False(unchangedAdmin.Disabled);
+        var unchangedAuditor = await host.Store.FindUserByIdAsync(protectedUser.Id);
+        Assert.NotNull(unchangedAuditor);
+        Assert.False(unchangedAuditor.Disabled);
+        await AssertLoginFailsAsync("auditor", "StolenPassword123!");
+        Assert.NotNull(await LoginAsync("admin", "AdminPassword123!"));
+        Assert.NotNull(await LoginAsync("auditor", "AuditorPassword123!"));
+
+        await managerClient.ResetPasswordAsync(ordinaryUser.Id, "UpdatedPassword123!");
+        await managerClient.SetUserDisabledAsync(ordinaryUser.Id, true);
+        Assert.True((await host.Store.FindUserByIdAsync(ordinaryUser.Id))!.Disabled);
+    }
+
+    [Fact]
     public async Task DelegatedManagers_CannotEscalateSystemPrivileges_OverTcpOrRawProtocol()
     {
         var host = await StartHostAsync();

@@ -388,4 +388,134 @@ public class TransferManagerViewModelTests
         public Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken ct = default) => inner.ClusterStatusAsync(ct);
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken ct = default) => inner.ClusterStatusDetailsAsync(ct);
     }
+
+    [Fact]
+    public async Task UserShellViewModel_FileBrowserSavePicker_ForwardsChosenPathAndRespectsCancel()
+    {
+        await _fakeClient.LoginAsync("demo", "demo");
+        var shell = new UserShellViewModel(_fakeClient, new UserRef("u-demo", "demo"), () => { });
+
+        var fileItem = new UiFileItem(new ItemInfo("i-1", "/projects/dfs/readme.txt", "readme.txt", ItemKind.File, 1024, "demo", 1, DateTime.UtcNow));
+
+        // 1. User cancels SaveFilePicker -> no transfer queued
+        shell.FileBrowserVm.PickSaveFilePathAsync = _ => Task.FromResult<string?>(null);
+        shell.FileBrowserVm.DownloadItemCommand.Execute(fileItem);
+        await Task.Delay(50);
+        Assert.Empty(shell.TransferManagerVm.Transfers);
+
+        // 2. User selects a custom local path -> forwarded to TransferManager
+        var chosenPath = Path.Combine(Path.GetTempPath(), $"dfs_pick_{Guid.NewGuid():N}.txt");
+        shell.FileBrowserVm.PickSaveFilePathAsync = _ => Task.FromResult<string?>(chosenPath);
+        shell.FileBrowserVm.DownloadItemCommand.Execute(fileItem);
+        await Task.Delay(50);
+
+        Assert.Single(shell.TransferManagerVm.Transfers);
+        Assert.Equal(chosenPath, shell.TransferManagerVm.Transfers[0].LocalFilePath);
+        Assert.Equal(Path.GetFileName(chosenPath), shell.TransferManagerVm.Transfers[0].FileName);
+    }
+
+    [Fact]
+    public void UiTransferItem_CancelAndRetry_ResetEtaAndSpeedWithPropertyChanged()
+    {
+        var item = new UiTransferItem
+        {
+            IsActive = true,
+            Speed = "12.5 MB/s",
+            EtaText = "00:01:20",
+            Progress = 45
+        };
+
+        var changed = new List<string>();
+        item.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != null) changed.Add(e.PropertyName);
+        };
+
+        item.Cancel();
+
+        Assert.False(item.IsActive);
+        Assert.True(item.IsCancelled);
+        Assert.Equal("0 MB/s", item.Speed);
+        Assert.Equal("--", item.EtaText);
+        Assert.Contains(nameof(UiTransferItem.Speed), changed);
+        Assert.Contains(nameof(UiTransferItem.EtaText), changed);
+
+        // Retry resets stale speed/ETA immediately
+        var vm = new TransferManagerViewModel(_fakeClient);
+        item.Speed = "9.9 MB/s";
+        item.EtaText = "00:00:45";
+        vm.RetryTransferCommand.Execute(item);
+
+        Assert.Equal("0 MB/s", item.Speed);
+        Assert.Equal("--", item.EtaText);
+        item.Cancel();
+    }
+
+    [Fact]
+    public void ApplyTransferProgress_AfterTerminalStateOrCancellation_DoesNotOverwriteState()
+    {
+        var vm = new TransferManagerViewModel(_fakeClient);
+
+        // Completed item should not be overwritten by late progress callback
+        var completed = new UiTransferItem
+        {
+            IsActive = false,
+            IsCompleted = true,
+            Progress = 100,
+            Speed = "0 MB/s",
+            EtaText = "00:00:00",
+            Status = "Hoàn tất"
+        };
+        var updatedCompleted = vm.ApplyTransferProgress(completed, 512, 1024, 1.0, isDownload: true, CancellationToken.None);
+        Assert.False(updatedCompleted);
+        Assert.Equal(100, completed.Progress);
+        Assert.Equal("0 MB/s", completed.Speed);
+        Assert.Equal("00:00:00", completed.EtaText);
+        Assert.Equal("Hoàn tất", completed.Status);
+
+        // Cancelled token should not overwrite active item
+        var active = new UiTransferItem
+        {
+            IsActive = true,
+            Progress = 30,
+            Speed = "0 MB/s",
+            EtaText = "--",
+            Status = "Đã hủy bởi người dùng"
+        };
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var updatedCancelled = vm.ApplyTransferProgress(active, 800, 1024, 1.0, isDownload: false, cts.Token);
+        Assert.False(updatedCancelled);
+        Assert.Equal(30, active.Progress);
+        Assert.Equal("--", active.EtaText);
+    }
+
+    [Fact]
+    public async Task FileBrowserViewModel_VersionDownload_HandlesCancelErrorAndChosenPath()
+    {
+        await _fakeClient.LoginAsync("demo", "demo");
+        var shell = new UserShellViewModel(_fakeClient, new UserRef("u-demo", "demo"), () => { });
+
+        // 1. User cancels picker -> no transfer queued, no error notification
+        shell.FileBrowserVm.PickSaveFileAsync = _ => Task.FromResult(new SaveFilePickResult(Cancelled: true, LocalPath: null));
+        await shell.FileBrowserVm.ExecuteDownloadVersionAsync("/projects/dfs/readme.txt", "readme_v1.txt", 1024, 1);
+        Assert.Empty(shell.TransferManagerVm.Transfers);
+        Assert.False(shell.FileBrowserVm.NotificationIsError);
+
+        // 2. StorageProvider unavailable -> shows error notification instead of silent fail
+        shell.FileBrowserVm.PickSaveFileAsync = _ => Task.FromResult(new SaveFilePickResult(Cancelled: false, LocalPath: null, ErrorMessage: "Picker unavailable"));
+        await shell.FileBrowserVm.ExecuteDownloadVersionAsync("/projects/dfs/readme.txt", "readme_v1.txt", 1024, 1);
+        Assert.Empty(shell.TransferManagerVm.Transfers);
+        Assert.True(shell.FileBrowserVm.NotificationIsError);
+        Assert.Contains("Picker unavailable", shell.FileBrowserVm.NotificationMessage);
+
+        // 3. Picker chooses local path -> queues version download with local path
+        var chosenPath = Path.Combine(Path.GetTempPath(), $"dfs_ver_{Guid.NewGuid():N}.txt");
+        shell.FileBrowserVm.PickSaveFileAsync = _ => Task.FromResult(new SaveFilePickResult(Cancelled: false, LocalPath: chosenPath));
+        await shell.FileBrowserVm.ExecuteDownloadVersionAsync("/projects/dfs/readme.txt", "readme_v1.txt", 1024, 1);
+
+        Assert.Single(shell.TransferManagerVm.Transfers);
+        Assert.Equal(1, shell.TransferManagerVm.Transfers[0].Version);
+        Assert.Equal(chosenPath, shell.TransferManagerVm.Transfers[0].LocalFilePath);
+    }
 }

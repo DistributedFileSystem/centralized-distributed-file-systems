@@ -14,6 +14,9 @@ namespace Dfs.Client.Desktop.ViewModels;
 public sealed class AdminPanelViewModel : ViewModelBase
 {
     private readonly IDfsClient _client;
+    private bool _usersAreFallback = true;
+    private bool _groupsAreFallback = true;
+    private bool _grantsAreFallback = true;
     private int _selectedTabIndex;
     private string _statusMessage = "";
     private bool _statusIsError;
@@ -22,7 +25,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
     private bool _isCreateUserDialogOpen;
     private string _newUsername = "";
     private string _newUserPassword = "";
-    private string _newUserGroup = "Team A";
+    private string _newUserGroup = "";
+    private UiAdminOption? _selectedCreateUserGroup;
 
     // Reset Password Dialog
     private bool _isResetPasswordDialogOpen;
@@ -37,11 +41,13 @@ public sealed class AdminPanelViewModel : ViewModelBase
     private bool _isAddMemberDialogOpen;
     private UiGroupItem? _selectedGroup;
     private string _addMemberUsername = "";
+    private UiUserItem? _selectedMemberToAdd;
 
     // Create Grant Dialog
     private bool _isCreateGrantDialogOpen;
     private string _grantSubjectType = "User"; // "User" or "Group"
-    private string _grantSubjectId = "tan.phan";
+    private string _grantSubjectId = "";
+    private UiAdminOption? _selectedGrantSubject;
     private string _grantRoleId = BuiltInRoles.EditorId;
     private UiRoleItem? _selectedGrantRole;
     private string _grantPath = "/projects";
@@ -49,6 +55,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ObservableCollection<UiUserItem> Users { get; } = [];
     public ObservableCollection<UiGroupItem> Groups { get; } = [];
     public ObservableCollection<UiGrantItem> Grants { get; } = [];
+    public ObservableCollection<UiAdminOption> CreateUserGroupOptions { get; } = [];
+    public ObservableCollection<UiAdminOption> GrantSubjectOptions { get; } = [];
+    public IReadOnlyList<string> GrantSubjectTypes { get; } = ["User", "Group"];
 
     private string _searchUserQuery = "";
     private string _searchGroupQuery = "";
@@ -61,6 +70,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             if (SetProperty(ref _searchUserQuery, value))
             {
                 OnPropertyChanged(nameof(FilteredUsers));
+                OnPropertyChanged(nameof(IsUsersEmpty));
             }
         }
     }
@@ -73,17 +83,24 @@ public sealed class AdminPanelViewModel : ViewModelBase
             if (SetProperty(ref _searchGroupQuery, value))
             {
                 OnPropertyChanged(nameof(FilteredGroups));
+                OnPropertyChanged(nameof(IsGroupsEmpty));
             }
         }
     }
 
     public IEnumerable<UiUserItem> FilteredUsers => string.IsNullOrWhiteSpace(_searchUserQuery)
         ? Users
-        : Users.Where(u => u.Username.Contains(_searchUserQuery.Trim(), StringComparison.OrdinalIgnoreCase));
+        : Users.Where(u => u.Username.Contains(_searchUserQuery.Trim(), StringComparison.OrdinalIgnoreCase)
+            || u.Id.Contains(_searchUserQuery.Trim(), StringComparison.OrdinalIgnoreCase));
 
     public IEnumerable<UiGroupItem> FilteredGroups => string.IsNullOrWhiteSpace(_searchGroupQuery)
         ? Groups
-        : Groups.Where(g => g.Name.Contains(_searchGroupQuery.Trim(), StringComparison.OrdinalIgnoreCase));
+        : Groups.Where(g => g.Name.Contains(_searchGroupQuery.Trim(), StringComparison.OrdinalIgnoreCase)
+            || g.Id.Contains(_searchGroupQuery.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public bool IsUsersEmpty => !FilteredUsers.Any();
+    public bool IsGroupsEmpty => !FilteredGroups.Any();
+    public bool IsGrantsEmpty => Grants.Count == 0;
 
     public int SelectedTabIndex
     {
@@ -163,6 +180,18 @@ public sealed class AdminPanelViewModel : ViewModelBase
         set => SetProperty(ref _newUserGroup, value);
     }
 
+    public UiAdminOption? SelectedCreateUserGroup
+    {
+        get => _selectedCreateUserGroup;
+        set
+        {
+            if (SetProperty(ref _selectedCreateUserGroup, value))
+            {
+                NewUserGroup = value?.Id ?? "";
+            }
+        }
+    }
+
     // Reset Password Dialog Props
     public bool IsResetPasswordDialogOpen
     {
@@ -223,7 +252,28 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public string AddMemberUsername
     {
         get => _addMemberUsername;
-        set => SetProperty(ref _addMemberUsername, value);
+        set
+        {
+            if (SetProperty(ref _addMemberUsername, value)
+                && _selectedMemberToAdd != null
+                && !string.Equals(_selectedMemberToAdd.Id, value, StringComparison.Ordinal))
+            {
+                _selectedMemberToAdd = null;
+                OnPropertyChanged(nameof(SelectedMemberToAdd));
+            }
+        }
+    }
+
+    public UiUserItem? SelectedMemberToAdd
+    {
+        get => _selectedMemberToAdd;
+        set
+        {
+            if (SetProperty(ref _selectedMemberToAdd, value) && value != null)
+            {
+                AddMemberUsername = value.Id;
+            }
+        }
     }
 
     // Create Grant Dialog Props
@@ -236,13 +286,31 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public string GrantSubjectType
     {
         get => _grantSubjectType;
-        set => SetProperty(ref _grantSubjectType, value);
+        set
+        {
+            if (SetProperty(ref _grantSubjectType, value))
+            {
+                RebuildGrantSubjectOptions();
+            }
+        }
     }
 
     public string GrantSubjectId
     {
         get => _grantSubjectId;
         set => SetProperty(ref _grantSubjectId, value);
+    }
+
+    public UiAdminOption? SelectedGrantSubject
+    {
+        get => _selectedGrantSubject;
+        set
+        {
+            if (SetProperty(ref _selectedGrantSubject, value))
+            {
+                GrantSubjectId = value?.Id ?? "";
+            }
+        }
     }
 
     public string GrantRoleId
@@ -256,12 +324,30 @@ public sealed class AdminPanelViewModel : ViewModelBase
         get => _selectedGrantRole;
         set
         {
-            if (SetProperty(ref _selectedGrantRole, value) && value != null)
+            if (SetProperty(ref _selectedGrantRole, value))
             {
-                GrantRoleId = value.Id;
+                if (value != null)
+                {
+                    GrantRoleId = value.Id;
+                    if (value.Scope == RoleScope.System)
+                    {
+                        GrantPath = "";
+                    }
+                    else if (string.IsNullOrWhiteSpace(GrantPath))
+                    {
+                        GrantPath = "/projects";
+                    }
+                }
+                OnPropertyChanged(nameof(IsGrantPathEnabled));
+                OnPropertyChanged(nameof(GrantPathHint));
             }
         }
     }
+
+    public bool IsGrantPathEnabled => SelectedGrantRole?.Scope != RoleScope.System;
+    public string GrantPathHint => IsGrantPathEnabled
+        ? "Đường dẫn thư mục áp dụng (ví dụ: /projects):"
+        : "Vai trò phạm vi System áp dụng toàn hệ thống (không cần đường dẫn):";
 
     public string GrantPath
     {
@@ -312,7 +398,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
         {
             NewUsername = "";
             NewUserPassword = "";
-            NewUserGroup = "Team A";
+            RebuildCreateUserGroupOptions();
+            SelectedCreateUserGroup = CreateUserGroupOptions.FirstOrDefault();
+            NewUserGroup = "";
             IsCreateUserDialogOpen = true;
         });
         ConfirmCreateUserCommand = new RelayCommand(async () => await ExecuteCreateUserAsync());
@@ -349,7 +437,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
             if (param is UiGroupItem group)
             {
                 SelectedGroup = group;
-                AddMemberUsername = "";
+                SelectedMemberToAdd = Users.FirstOrDefault(u => !group.Members.Contains(u.Id) && !group.Members.Contains(u.Username))
+                    ?? Users.FirstOrDefault();
+                AddMemberUsername = SelectedMemberToAdd?.Id ?? "";
                 IsAddMemberDialogOpen = true;
             }
         });
@@ -358,9 +448,14 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
         RemoveMemberCommand = new RelayCommand(async param =>
         {
-            if (param is string memberUsername && SelectedGroup != null)
+            if (SelectedGroup == null) return;
+            if (param is UiAdminOption option)
             {
-                await ExecuteRemoveMemberAsync(SelectedGroup, memberUsername);
+                await ExecuteRemoveMemberAsync(SelectedGroup, option.Id);
+            }
+            else if (param is string memberIdOrName)
+            {
+                await ExecuteRemoveMemberAsync(SelectedGroup, memberIdOrName);
             }
         });
 
@@ -382,11 +477,16 @@ public sealed class AdminPanelViewModel : ViewModelBase
         StatusMessage = "Đang đồng bộ dữ liệu quản trị từ Metadata Server...";
         StatusIsError = false;
 
+        IReadOnlyList<UserInfo>? rawUsers = null;
+        IReadOnlyList<GroupInfo>? rawGroups = null;
+        IReadOnlyList<GrantInfo>? rawGrants = null;
+
         try
         {
-            var users = await _client.ListUsersAsync();
+            rawUsers = await _client.ListUsersAsync();
+            _usersAreFallback = false;
             Users.Clear();
-            foreach (var u in users) Users.Add(new UiUserItem(u));
+            foreach (var u in rawUsers) Users.Add(new UiUserItem(u));
         }
         catch (NotSupportedException)
         {
@@ -394,53 +494,61 @@ public sealed class AdminPanelViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            ClearRemainingFallbackData();
             StatusMessage = $"Lỗi đồng bộ người dùng: {ex.Message}";
             StatusIsError = true;
+            NotifyListStates();
             return;
         }
 
         try
         {
-            var groups = await _client.ListGroupsAsync();
+            rawGroups = await _client.ListGroupsAsync();
+            _groupsAreFallback = false;
+            var prevGroupId = SelectedGroup?.Id;
             Groups.Clear();
-            foreach (var g in groups) Groups.Add(new UiGroupItem(g));
-            if (SelectedGroup == null || !Groups.Contains(SelectedGroup))
-            {
-                SelectedGroup = Groups.FirstOrDefault();
-            }
+            foreach (var g in rawGroups) Groups.Add(new UiGroupItem(g));
+            SelectedGroup = Groups.FirstOrDefault(g => g.Id == prevGroupId) ?? Groups.FirstOrDefault();
         }
         catch (NotSupportedException) { }
         catch (Exception ex)
         {
+            ClearRemainingFallbackData();
             StatusMessage = $"Lỗi đồng bộ nhóm: {ex.Message}";
             StatusIsError = true;
-            return;
-        }
-
-        try
-        {
-            var grants = await _client.ListGrantsAsync();
-            Grants.Clear();
-            foreach (var g in grants) Grants.Add(new UiGrantItem(g));
-        }
-        catch (NotSupportedException) { }
-        catch (Exception ex)
-        {
-            StatusMessage = $"Lỗi đồng bộ quyền: {ex.Message}";
-            StatusIsError = true;
+            NotifyListStates();
             return;
         }
 
         if (!RoleEditorVm.HasUnsavedChanges)
         {
             await RoleEditorVm.LoadRolesAsync();
-            StatusMessage = "Đồng bộ dữ liệu Quản trị viên thành công.";
-        }
-        else
-        {
-            StatusMessage = "Đã đồng bộ Users/Groups/Grants (giữ nguyên thay đổi vai trò chưa lưu).";
         }
 
+        try
+        {
+            rawGrants = await _client.ListGrantsAsync();
+            _grantsAreFallback = false;
+            RebuildGrantsWithDisplayNames(rawGrants);
+        }
+        catch (NotSupportedException) { }
+        catch (Exception ex)
+        {
+            ClearRemainingFallbackData();
+            StatusMessage = $"Lỗi đồng bộ quyền: {ex.Message}";
+            StatusIsError = true;
+            NotifyListStates();
+            return;
+        }
+
+        ResolveUserAndGroupDisplayNames();
+        RebuildCreateUserGroupOptions();
+        RebuildGrantSubjectOptions();
+        NotifyListStates();
+
+        StatusMessage = !RoleEditorVm.HasUnsavedChanges
+            ? "Đồng bộ dữ liệu Quản trị viên thành công."
+            : "Đã đồng bộ Users/Groups/Grants (giữ nguyên thay đổi vai trò chưa lưu).";
         StatusIsError = false;
     }
 
@@ -452,13 +560,13 @@ public sealed class AdminPanelViewModel : ViewModelBase
         }
 
         GrantSubjectType = "User";
-        GrantSubjectId = "tan.phan";
-        GrantPath = "/projects";
+        RebuildGrantSubjectOptions();
         SelectedGrantRole = RoleEditorVm.Roles.FirstOrDefault(r => r.Id == BuiltInRoles.EditorId)
             ?? RoleEditorVm.Roles.FirstOrDefault();
         if (SelectedGrantRole == null)
         {
             GrantRoleId = BuiltInRoles.EditorId;
+            GrantPath = "/projects";
         }
         IsCreateGrantDialogOpen = true;
     }
@@ -475,6 +583,10 @@ public sealed class AdminPanelViewModel : ViewModelBase
         }
 
         IsCreateUserDialogOpen = false;
+        var selectedGroupId = SelectedCreateUserGroup?.Id;
+        var groupLabel = string.IsNullOrWhiteSpace(selectedGroupId)
+            ? (string.IsNullOrWhiteSpace(NewUserGroup) ? "Không có" : NewUserGroup.Trim())
+            : (Groups.FirstOrDefault(g => g.Id == selectedGroupId)?.Name ?? selectedGroupId);
 
         try
         {
@@ -482,13 +594,37 @@ public sealed class AdminPanelViewModel : ViewModelBase
             try
             {
                 created = await _client.CreateUserAsync(username, password);
+                if (!string.IsNullOrWhiteSpace(selectedGroupId))
+                {
+                    try
+                    {
+                        await _client.SetGroupMemberAsync(selectedGroupId, created.Id, member: true);
+                        var targetGroup = Groups.FirstOrDefault(g => g.Id == selectedGroupId);
+                        if (targetGroup != null && !targetGroup.Members.Contains(created.Id))
+                        {
+                            targetGroup.Members.Add(created.Id);
+                        }
+                    }
+                    catch (NotSupportedException) { }
+                }
             }
             catch (NotSupportedException)
             {
-                created = new UserInfo($"u-{Guid.NewGuid():N}"[..8], username, false, new ValueList<string>([NewUserGroup]));
+                var groups = string.IsNullOrWhiteSpace(NewUserGroup) ? Array.Empty<string>() : [NewUserGroup.Trim()];
+                created = new UserInfo($"u-{Guid.NewGuid():N}"[..8], username, false, new ValueList<string>(groups));
             }
 
-            Users.Insert(0, new UiUserItem(created));
+            var uiUser = new UiUserItem(created);
+            if (!string.IsNullOrWhiteSpace(selectedGroupId))
+            {
+                if (!uiUser.GroupIds.Contains(selectedGroupId))
+                    uiUser.GroupIds.Add(selectedGroupId);
+                uiUser.GroupsText = groupLabel;
+            }
+            Users.Insert(0, uiUser);
+            ResolveUserAndGroupDisplayNames();
+            RebuildGrantSubjectOptions();
+            NotifyListStates();
             SetStatus($"Đã tạo người dùng '{username}' thành công (Mật khẩu PBKDF2).", isError: false);
         }
         catch (Exception ex)
@@ -509,6 +645,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
             catch (NotSupportedException) { }
 
             user.Disabled = targetState;
+            OnPropertyChanged(nameof(ActiveUsersCount));
+            OnPropertyChanged(nameof(DisabledUsersCount));
             SetStatus($"Đã {(targetState ? "khóa" : "kích hoạt lại")} tài khoản '{user.Username}'.", isError: false);
         }
         catch (Exception ex)
@@ -570,6 +708,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
             }
 
             Groups.Insert(0, new UiGroupItem(created));
+            RebuildCreateUserGroupOptions();
+            RebuildGrantSubjectOptions();
+            NotifyListStates();
             SetStatus($"Đã tạo nhóm '{groupName}' thành công.", isError: false);
         }
         catch (Exception ex)
@@ -581,10 +722,15 @@ public sealed class AdminPanelViewModel : ViewModelBase
     private async Task ExecuteAddMemberAsync()
     {
         if (SelectedGroup == null) return;
-        var username = AddMemberUsername?.Trim();
-        if (string.IsNullOrWhiteSpace(username))
+        var rawInput = AddMemberUsername?.Trim();
+        var matchedUser = SelectedMemberToAdd
+            ?? Users.FirstOrDefault(u => string.Equals(u.Id, rawInput, StringComparison.Ordinal)
+                || string.Equals(u.Username, rawInput, StringComparison.OrdinalIgnoreCase));
+        var memberId = matchedUser?.Id ?? rawInput;
+
+        if (string.IsNullOrWhiteSpace(memberId))
         {
-            SetStatus("Tên người dùng không được để trống.", isError: true);
+            SetStatus("Vui lòng chọn người dùng cần thêm vào nhóm.", isError: true);
             return;
         }
 
@@ -595,16 +741,21 @@ public sealed class AdminPanelViewModel : ViewModelBase
         {
             try
             {
-                await _client.SetGroupMemberAsync(grp.Id, username, member: true);
+                await _client.SetGroupMemberAsync(grp.Id, memberId, member: true);
             }
             catch (NotSupportedException) { }
 
-            if (!grp.Members.Contains(username))
+            if (!grp.Members.Contains(memberId))
             {
-                grp.Members.Add(username);
-                grp.MemberCountText = $"{grp.Members.Count} thành viên";
+                grp.Members.Add(memberId);
+                if (matchedUser != null && !matchedUser.GroupIds.Contains(grp.Id))
+                {
+                    matchedUser.GroupIds.Add(grp.Id);
+                }
+                ResolveUserAndGroupDisplayNames();
             }
-            SetStatus($"Đã thêm '{username}' vào nhóm '{grp.Name}'.", isError: false);
+            var displayName = matchedUser != null ? $"{matchedUser.Username} ({matchedUser.Id})" : memberId;
+            SetStatus($"Đã thêm '{displayName}' vào nhóm '{grp.Name}'.", isError: false);
         }
         catch (Exception ex)
         {
@@ -612,19 +763,27 @@ public sealed class AdminPanelViewModel : ViewModelBase
         }
     }
 
-    private async Task ExecuteRemoveMemberAsync(UiGroupItem grp, string username)
+    private async Task ExecuteRemoveMemberAsync(UiGroupItem grp, string memberId)
     {
         try
         {
             try
             {
-                await _client.SetGroupMemberAsync(grp.Id, username, member: false);
+                await _client.SetGroupMemberAsync(grp.Id, memberId, member: false);
             }
             catch (NotSupportedException) { }
 
-            grp.Members.Remove(username);
-            grp.MemberCountText = $"{grp.Members.Count} thành viên";
-            SetStatus($"Đã xóa '{username}' khỏi nhóm '{grp.Name}'.", isError: false);
+            grp.Members.Remove(memberId);
+            var matchedUser = Users.FirstOrDefault(u => string.Equals(u.Id, memberId, StringComparison.Ordinal)
+                || string.Equals(u.Username, memberId, StringComparison.OrdinalIgnoreCase));
+            if (matchedUser != null)
+            {
+                matchedUser.GroupIds.Remove(grp.Id);
+                matchedUser.GroupIds.Remove(grp.Name);
+            }
+            ResolveUserAndGroupDisplayNames();
+            var displayName = matchedUser != null ? matchedUser.Username : memberId;
+            SetStatus($"Đã xóa '{displayName}' khỏi nhóm '{grp.Name}'.", isError: false);
         }
         catch (Exception ex)
         {
@@ -634,7 +793,12 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
     private async Task ExecuteCreateGrantAsync()
     {
-        var subjectId = GrantSubjectId?.Trim();
+        var subjectType = string.Equals(GrantSubjectType?.Trim(), "Group", StringComparison.OrdinalIgnoreCase)
+            ? SubjectType.Group
+            : SubjectType.User;
+
+        var rawSubject = GrantSubjectId?.Trim();
+        var subjectId = ResolveSubjectId(subjectType, rawSubject);
         if (string.IsNullOrWhiteSpace(subjectId))
         {
             SetStatus("Đối tượng nhận quyền không được để trống.", isError: true);
@@ -642,8 +806,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
         }
 
         IsCreateGrantDialogOpen = false;
-        var subjectType = GrantSubjectType == "Group" ? SubjectType.Group : SubjectType.User;
-        var path = string.IsNullOrWhiteSpace(GrantPath) ? null : GrantPath.Trim();
+        var isSystemRole = SelectedGrantRole?.Scope == RoleScope.System;
+        var path = isSystemRole || string.IsNullOrWhiteSpace(GrantPath) ? null : GrantPath.Trim();
 
         try
         {
@@ -663,8 +827,11 @@ public sealed class AdminPanelViewModel : ViewModelBase
                     ItemId: null);
             }
 
-            Grants.Insert(0, new UiGrantItem(created));
-            SetStatus($"Đã cấp quyền '{GrantRoleId}' cho {subjectType} '{subjectId}' trên '{path ?? "Hệ thống"}' thành công.", isError: false);
+            var roleName = RoleEditorVm.Roles.FirstOrDefault(r => r.Id == created.RoleId)?.Name;
+            var subjectDisplay = ResolveSubjectDisplayName(created.SubjectType, created.SubjectId);
+            Grants.Insert(0, new UiGrantItem(created, roleName, subjectDisplay));
+            NotifyListStates();
+            SetStatus($"Đã cấp quyền '{roleName ?? GrantRoleId}' cho {subjectType} '{subjectDisplay}' trên '{path ?? "Hệ thống"}' thành công.", isError: false);
         }
         catch (Exception ex)
         {
@@ -683,12 +850,168 @@ public sealed class AdminPanelViewModel : ViewModelBase
             catch (NotSupportedException) { }
 
             Grants.Remove(grant);
-            SetStatus($"Đã thu hồi quyền '{grant.RoleId}' của '{grant.Subject}'.", isError: false);
+            NotifyListStates();
+            SetStatus($"Đã thu hồi quyền '{grant.RoleDisplay}' của '{grant.SubjectDisplay}'.", isError: false);
         }
         catch (Exception ex)
         {
             SetStatus($"Lỗi thu hồi quyền: {ex.Message}", isError: true);
         }
+    }
+
+    private void ClearRemainingFallbackData()
+    {
+        if (_usersAreFallback)
+        {
+            _usersAreFallback = false;
+            Users.Clear();
+        }
+        if (_groupsAreFallback)
+        {
+            _groupsAreFallback = false;
+            Groups.Clear();
+            SelectedGroup = null;
+        }
+        if (_grantsAreFallback)
+        {
+            _grantsAreFallback = false;
+            Grants.Clear();
+        }
+    }
+
+    private void ResolveUserAndGroupDisplayNames()
+    {
+        var userNamesById = Users.ToDictionary(u => u.Id, u => u.Username, StringComparer.Ordinal);
+        var groupNamesById = Groups.ToDictionary(g => g.Id, g => g.Name, StringComparer.Ordinal);
+
+        foreach (var grp in Groups)
+        {
+            grp.SyncMemberItems(userNamesById);
+        }
+
+        foreach (var user in Users)
+        {
+            var resolvedNames = new List<string>();
+            var seenGroupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var grp in Groups)
+            {
+                if (grp.Members.Contains(user.Id) || grp.Members.Contains(user.Username))
+                {
+                    if (seenGroupNames.Add(grp.Name))
+                    {
+                        resolvedNames.Add(grp.Name);
+                    }
+                }
+            }
+
+            foreach (var id in user.GroupIds)
+            {
+                var name = groupNamesById.TryGetValue(id, out var mapped) ? mapped : id;
+                if (seenGroupNames.Add(name))
+                {
+                    resolvedNames.Add(name);
+                }
+            }
+
+            if (resolvedNames.Count > 0)
+            {
+                user.GroupsText = string.Join(", ", resolvedNames);
+            }
+            else if (!_groupsAreFallback || !_usersAreFallback)
+            {
+                user.GroupsText = "Không có";
+            }
+        }
+    }
+
+    private void RebuildGrantsWithDisplayNames(IReadOnlyList<GrantInfo> rawGrants)
+    {
+        var roleNamesById = RoleEditorVm.Roles.ToDictionary(r => r.Id, r => r.Name, StringComparer.Ordinal);
+        Grants.Clear();
+        foreach (var g in rawGrants)
+        {
+            roleNamesById.TryGetValue(g.RoleId, out var roleName);
+            var subjectDisplay = ResolveSubjectDisplayName(g.SubjectType, g.SubjectId);
+            Grants.Add(new UiGrantItem(g, roleName, subjectDisplay));
+        }
+    }
+
+    private string? ResolveSubjectId(SubjectType subjectType, string? rawSubject)
+    {
+        if (string.IsNullOrWhiteSpace(rawSubject)) return null;
+
+        if (subjectType == SubjectType.User)
+        {
+            var matched = Users.FirstOrDefault(u => string.Equals(u.Id, rawSubject, StringComparison.Ordinal)
+                || string.Equals(u.Username, rawSubject, StringComparison.OrdinalIgnoreCase));
+            return matched?.Id ?? rawSubject;
+        }
+
+        var matchedGroup = Groups.FirstOrDefault(g => string.Equals(g.Id, rawSubject, StringComparison.Ordinal)
+            || string.Equals(g.Name, rawSubject, StringComparison.OrdinalIgnoreCase));
+        return matchedGroup?.Id ?? rawSubject;
+    }
+
+    private string ResolveSubjectDisplayName(SubjectType subjectType, string subjectId)
+    {
+        if (subjectType == SubjectType.User)
+        {
+            var user = Users.FirstOrDefault(u => string.Equals(u.Id, subjectId, StringComparison.Ordinal));
+            return user != null ? $"{user.Username} ({user.Id})" : subjectId;
+        }
+
+        var group = Groups.FirstOrDefault(g => string.Equals(g.Id, subjectId, StringComparison.Ordinal));
+        return group != null ? $"{group.Name} ({group.Id})" : subjectId;
+    }
+
+    private void RebuildCreateUserGroupOptions()
+    {
+        CreateUserGroupOptions.Clear();
+        CreateUserGroupOptions.Add(new UiAdminOption("", "Không chọn nhóm"));
+        foreach (var g in Groups)
+        {
+            CreateUserGroupOptions.Add(new UiAdminOption(g.Id, g.DisplayLabel));
+        }
+    }
+
+    private void RebuildGrantSubjectOptions()
+    {
+        GrantSubjectOptions.Clear();
+        var isGroup = string.Equals(GrantSubjectType?.Trim(), "Group", StringComparison.OrdinalIgnoreCase);
+        if (isGroup)
+        {
+            foreach (var g in Groups)
+            {
+                GrantSubjectOptions.Add(new UiAdminOption(g.Id, g.DisplayLabel));
+            }
+        }
+        else
+        {
+            foreach (var u in Users)
+            {
+                GrantSubjectOptions.Add(new UiAdminOption(u.Id, u.DisplayLabel));
+            }
+        }
+
+        var nextSelection = GrantSubjectOptions.FirstOrDefault();
+        SelectedGrantSubject = nextSelection;
+        if (nextSelection is null)
+        {
+            GrantSubjectId = "";
+        }
+    }
+
+    private void NotifyListStates()
+    {
+        OnPropertyChanged(nameof(FilteredUsers));
+        OnPropertyChanged(nameof(FilteredGroups));
+        OnPropertyChanged(nameof(IsUsersEmpty));
+        OnPropertyChanged(nameof(IsGroupsEmpty));
+        OnPropertyChanged(nameof(IsGrantsEmpty));
+        OnPropertyChanged(nameof(TotalUsersCount));
+        OnPropertyChanged(nameof(ActiveUsersCount));
+        OnPropertyChanged(nameof(DisabledUsersCount));
     }
 
     private void SetStatus(string msg, bool isError)
@@ -723,6 +1046,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
         Groups.Add(auditors);
 
         SelectedGroup = teamA;
+        ResolveUserAndGroupDisplayNames();
+        RebuildCreateUserGroupOptions();
+        RebuildGrantSubjectOptions();
 
         Grants.Clear();
         Grants.Add(new UiGrantItem("grant-01", BuiltInRoles.Owner, "User: an.nguyen", "/projects", true, "Trực tiếp"));

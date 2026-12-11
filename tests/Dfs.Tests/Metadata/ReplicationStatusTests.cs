@@ -1,12 +1,16 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Dfs.Client.Core;
+using Dfs.Consensus;
 using Dfs.Fakes;
 using Dfs.MetadataServer.Config;
 using Dfs.MetadataServer.Hosting;
 using Dfs.MetadataServer.Security;
 using Dfs.MetadataServer.Store;
 using Dfs.Shared.Commands;
+using Dfs.Shared.Framing;
 using Dfs.Shared.Messages;
 using Dfs.Shared.Metadata;
 using Dfs.Shared.Security;
@@ -301,6 +305,236 @@ public sealed class ReplicationStatusTests : IAsyncDisposable
         Assert.Equal(3, status.Chunks[0].AliveReplicas);
     }
 
+    [Fact]
+    public async Task ReplicationStatus_SameHostDifferentPorts_IsHealthyWhenAllowSameHostEnabled()
+    {
+        var (host, admin) = await StartServerAsync(replicationFactor: 2, allowSameHostReplicas: true);
+        var now = DateTime.UtcNow;
+
+        await RegisterServerAsync(host.Store, "ds-1", "192.168.10.11:7001", now);
+        await RegisterServerAsync(host.Store, "ds-2", "192.168.10.11:7002", now);
+
+        var file = await SeedCommittedFileAsync(host.Store, "/samehost-allowed.bin",
+            [("c-1", 512, ["ds-1", "ds-2"])]);
+
+        var status = await admin.GetReplicationStatusAsync(file.Id);
+
+        Assert.True(status.AllowSameHostReplicas);
+        Assert.Equal(ReplicationHealth.Healthy, status.Status);
+        var chunk = Assert.Single(status.Chunks);
+        Assert.Equal(ReplicationHealth.Healthy, chunk.Status);
+        Assert.Equal(2, chunk.AliveReplicas);
+        Assert.Equal(1, chunk.DistinctAliveHosts);
+        Assert.True(chunk.PlacementSatisfied);
+        Assert.Contains(chunk.Replicas, r => r.NodeId == "ds-1" && r.PlacementDomain == "192.168.10.11:7001");
+        Assert.Contains(chunk.Replicas, r => r.NodeId == "ds-2" && r.PlacementDomain == "192.168.10.11:7002");
+    }
+
+    [Fact]
+    public async Task ReplicationStatus_MoreAliveReplicasThanFactorOnFewerHosts_ReturnsUnderReplicated()
+    {
+        var (host, admin) = await StartServerAsync(replicationFactor: 3, allowSameHostReplicas: false);
+        var now = DateTime.UtcNow;
+
+        // 4 ALIVE nodes, but only 2 distinct hosts (192.168.10.11 and 192.168.10.12)
+        await RegisterServerAsync(host.Store, "ds-1", "192.168.10.11:7001", now);
+        await RegisterServerAsync(host.Store, "ds-2", "192.168.10.11:7002", now);
+        await RegisterServerAsync(host.Store, "ds-3", "192.168.10.12:7001", now);
+        await RegisterServerAsync(host.Store, "ds-4", "192.168.10.12:7002", now);
+
+        var file = await SeedCommittedFileAsync(host.Store, "/four-on-two-hosts.bin",
+            [("c-1", 256, ["ds-1", "ds-2", "ds-3", "ds-4"])]);
+
+        var status = await admin.GetReplicationStatusAsync(file.Id);
+
+        Assert.Equal(ReplicationHealth.UnderReplicated, status.Status);
+        Assert.Equal(1, status.UnderReplicatedChunks);
+        Assert.Equal(0, status.OverReplicatedChunks);
+        var chunk = Assert.Single(status.Chunks);
+        Assert.Equal(ReplicationHealth.UnderReplicated, chunk.Status);
+        Assert.Equal(4, chunk.AliveReplicas);
+        Assert.Equal(2, chunk.DistinctAliveHosts);
+        Assert.False(chunk.PlacementSatisfied);
+    }
+
+    [Fact]
+    public async Task ReplicationStatus_MultiVersionFile_ReturnsRequestedVersionOrCurrentWhenZero()
+    {
+        var (host, admin) = await StartServerAsync(replicationFactor: 2, allowSameHostReplicas: false);
+        var now = DateTime.UtcNow;
+
+        await RegisterServerAsync(host.Store, "ds-1", "192.168.10.11:7001", now);
+        await RegisterServerAsync(host.Store, "ds-2", "192.168.10.12:7001", now);
+
+        var file = await SeedCommittedFileAsync(host.Store, "/versioned.bin",
+            [("c-v1", 128, ["ds-1", "ds-2"])]);
+        await SeedNewVersionAsync(host.Store, file, baseVersion: 1,
+            [("c-v2", 256, ["ds-1"])]);
+
+        var currentStatus = await admin.GetReplicationStatusAsync(file.Id, 0);
+        Assert.Equal(2, currentStatus.Version);
+        Assert.Equal(ReplicationHealth.UnderReplicated, currentStatus.Status);
+        Assert.Equal("c-v2", Assert.Single(currentStatus.Chunks).ChunkId);
+
+        var v1Status = await admin.GetReplicationStatusAsync(file.Id, 1);
+        Assert.Equal(1, v1Status.Version);
+        Assert.Equal(ReplicationHealth.Healthy, v1Status.Status);
+        Assert.Equal("c-v1", Assert.Single(v1Status.Chunks).ChunkId);
+    }
+
+    [Fact]
+    public async Task ReplicationStatus_EmptyFileIdOrNegativeVersion_ReturnsBadRequestOverTcp()
+    {
+        var (host, _) = await StartServerAsync(replicationFactor: 1, allowSameHostReplicas: false);
+
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync("127.0.0.1", host.BoundPort);
+        await using var stream = tcp.GetStream();
+
+        await FrameCodec.WriteMessageAsync(stream, MessageType.Hello,
+            new Hello(Guid.NewGuid().ToString("D"), 1, NodeType.Client));
+        var helloResp = await FrameCodec.ReadRawFrameAsync(stream);
+        Assert.NotNull(helloResp);
+        Assert.Equal(MessageType.HelloResponse, helloResp!.Type);
+
+        await FrameCodec.WriteMessageAsync(stream, MessageType.Login,
+            new Login(Guid.NewGuid().ToString("D"), "admin", "AdminPassword123!"));
+        var loginFrame = await FrameCodec.ReadRawFrameAsync(stream);
+        Assert.NotNull(loginFrame);
+        Assert.Equal(MessageType.LoginResponse, loginFrame!.Type);
+        var loginResp = FrameSerialization.DeserializeJson<LoginResponse>(loginFrame.Payload);
+
+        var emptyReqId = Guid.NewGuid().ToString("D");
+        await FrameCodec.WriteMessageAsync(stream, MessageType.ReplicationStatus,
+            new ReplicationStatus(emptyReqId, loginResp.Session, "", 0));
+        var emptyErrFrame = await FrameCodec.ReadRawFrameAsync(stream);
+        Assert.NotNull(emptyErrFrame);
+        Assert.Equal(MessageType.Error, emptyErrFrame!.Type);
+        var emptyErr = FrameSerialization.DeserializeJson<ErrorResponse>(emptyErrFrame.Payload);
+        Assert.Equal(emptyReqId, emptyErr.RequestId);
+        Assert.Equal(ErrorCode.BadRequest, emptyErr.Code);
+
+        var negReqId = Guid.NewGuid().ToString("D");
+        await FrameCodec.WriteMessageAsync(stream, MessageType.ReplicationStatus,
+            new ReplicationStatus(negReqId, loginResp.Session, "i-any", -1));
+        var negErrFrame = await FrameCodec.ReadRawFrameAsync(stream);
+        Assert.NotNull(negErrFrame);
+        Assert.Equal(MessageType.Error, negErrFrame!.Type);
+        var negErr = FrameSerialization.DeserializeJson<ErrorResponse>(negErrFrame.Payload);
+        Assert.Equal(negReqId, negErr.RequestId);
+        Assert.Equal(ErrorCode.BadRequest, negErr.Code);
+    }
+
+    [Fact]
+    public async Task ReplicationStatus_ThreeNodeRaftCluster_FollowerRejectsAndClientRedirectsToLeader()
+    {
+        var baseDir = CreateTempDir();
+        Directory.CreateDirectory(baseDir);
+
+        var ports = AllocateDistinctFreePorts(6);
+        var raftPorts = ports[..3];
+        var clientPorts = ports[3..];
+        var raftPeers = Enumerable.Range(0, 3)
+            .Select(i => $"m{i + 1}=127.0.0.1:{raftPorts[i]}|127.0.0.1:{clientPorts[i]}")
+            .ToArray();
+        var endpoints = clientPorts.Select(p => $"127.0.0.1:{p}").ToArray();
+
+        var hosts = new List<MetadataServerHost>(3);
+        for (var i = 0; i < 3; i++)
+        {
+            var config = new MetadataServerConfig(
+                NodeRole: "metadata",
+                NodeId: $"m{i + 1}",
+                ListenPort: clientPorts[i],
+                AdvertiseHost: "127.0.0.1",
+                MetadataEndpoints: endpoints,
+                DataDir: Path.Combine(baseDir, $"m{i + 1}"),
+                TokenKey: "0123456789abcdef0123456789abcdef",
+                AdminUser: "admin",
+                AdminPassword: "AdminPassword123!",
+                RaftPort: raftPorts[i],
+                RaftPeers: raftPeers,
+                ReplicationFactor: 2,
+                AllowSameHostReplicas: false);
+            var host = new MetadataServerHost(config);
+            hosts.Add(host);
+            _disposables.Add(host);
+        }
+
+        await Task.WhenAll(hosts.Select(h => h.StartAsync()));
+
+        MetadataServerHost? leaderHost = null;
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (DateTime.UtcNow < deadline)
+        {
+            leaderHost = hosts.FirstOrDefault(h => h.Store is RaftMetadataStore { IsLeader: true });
+            if (leaderHost is not null)
+            {
+                try
+                {
+                    if (await leaderHost.Store.FindUserByNameAsync("admin") is not null)
+                        break;
+                }
+                catch (DfsException ex) when (ex.Code == ErrorCode.NotLeader)
+                {
+                    leaderHost = null;
+                }
+            }
+            await Task.Delay(50);
+        }
+
+        Assert.NotNull(leaderHost);
+        var followerHost = hosts.First(h => !ReferenceEquals(h, leaderHost));
+        var leaderEndpoint = $"127.0.0.1:{leaderHost!.BoundPort}";
+        var followerEndpoint = $"127.0.0.1:{followerHost.BoundPort}";
+
+        var now = DateTime.UtcNow;
+        await RegisterServerAsync(leaderHost.Store, "ds-1", "192.168.10.11:7001", now);
+        await RegisterServerAsync(leaderHost.Store, "ds-2", "192.168.10.12:7001", now);
+        var file = await SeedCommittedFileAsync(leaderHost.Store, "/raft-repl.bin",
+            [("c-raft", 512, ["ds-1", "ds-2"])]);
+
+        // 1. Direct TCP request to Raft follower must return NotLeader with leader hint (no stale read)
+        using var leaderClient = new DfsClient(leaderEndpoint);
+        await leaderClient.ConnectAsync();
+        var loginResp = await leaderClient.LoginAsync("admin", "AdminPassword123!");
+
+        using (var tcp = new TcpClient())
+        {
+            await tcp.ConnectAsync("127.0.0.1", followerHost.BoundPort);
+            await using var stream = tcp.GetStream();
+            await FrameCodec.WriteMessageAsync(stream, MessageType.Hello,
+                new Hello(Guid.NewGuid().ToString("D"), 1, NodeType.Client));
+            var helloResp = await FrameCodec.ReadRawFrameAsync(stream);
+            Assert.NotNull(helloResp);
+            Assert.Equal(MessageType.HelloResponse, helloResp!.Type);
+
+            var reqId = Guid.NewGuid().ToString("D");
+            await FrameCodec.WriteMessageAsync(stream, MessageType.ReplicationStatus,
+                new ReplicationStatus(reqId, loginResp.Session, file.Id, 0));
+            var errFrame = await FrameCodec.ReadRawFrameAsync(stream);
+            Assert.NotNull(errFrame);
+            Assert.Equal(MessageType.Error, errFrame!.Type);
+            var err = FrameSerialization.DeserializeJson<ErrorResponse>(errFrame.Payload);
+            Assert.Equal(reqId, err.RequestId);
+            Assert.Equal(ErrorCode.NotLeader, err.Code);
+            Assert.Equal(leaderEndpoint, err.Details?["leader"].GetString());
+        }
+
+        // 2. DfsClient targeting follower first automatically follows NotLeader redirect to leader
+        var redirectClient = new DfsClient(new DfsClientOptions
+        {
+            MetadataEndpoints = [followerEndpoint, leaderEndpoint]
+        });
+        _disposables.Add(redirectClient);
+        await redirectClient.LoginAsync("admin", "AdminPassword123!");
+
+        var status = await redirectClient.GetReplicationStatusAsync(file.Id);
+        Assert.Equal(ReplicationHealth.Healthy, status.Status);
+        Assert.Equal(leaderEndpoint, redirectClient.ConnectedEndpoint);
+        Assert.Equal("c-raft", Assert.Single(status.Chunks).ChunkId);
+    }
+
     private string CreateTempDir()
     {
         var dir = Path.Combine(Path.GetTempPath(), "dfs-repl-status-" + Guid.NewGuid().ToString("N"));
@@ -377,6 +611,65 @@ public sealed class ReplicationStatusTests : IAsyncDisposable
         Assert.True(commit.Success, commit.Message);
 
         return (await store.FindItemByIdAsync(itemId))!;
+    }
+
+    private static async Task<ItemInfo> SeedNewVersionAsync(
+        IMetadataStore store,
+        ItemInfo existingFile,
+        int baseVersion,
+        (string ChunkId, long Size, string[] ServerIds)[] chunks)
+    {
+        var now = DateTime.UtcNow;
+        var totalSize = chunks.Sum(c => c.Size);
+        var serverById = (await store.ListDataServersAsync()).ToDictionary(s => s.NodeId, StringComparer.Ordinal);
+        var planned = new List<PlannedChunk>(chunks.Length);
+        var checksums = new List<ChecksumInfo>(chunks.Length);
+
+        for (var i = 0; i < chunks.Length; i++)
+        {
+            var (chunkId, size, serverIds) = chunks[i];
+            var addresses = serverIds.Select(id => serverById[id].Address).ToList();
+            planned.Add(new PlannedChunk(i, chunkId, new ValueList<string>(addresses)));
+            var sha = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(chunkId)));
+            checksums.Add(new ChecksumInfo(chunkId, size, sha));
+        }
+
+        var chunkSize = chunks.Length > 1 ? (int)chunks[0].Size : 4 * 1024 * 1024;
+        var uploadId = "up-" + Guid.NewGuid().ToString("N")[..8];
+        var begin = await store.SubmitAsync(new Dfs.Shared.Commands.BeginUpload(
+            uploadId, existingFile.Id, "root", existingFile.Name, "u-admin", totalSize, baseVersion, chunkSize,
+            new ValueList<PlannedChunk>(planned), now));
+        Assert.True(begin.Success, begin.Message);
+
+        var commit = await store.SubmitAsync(new Dfs.Shared.Commands.CommitUpload(
+            uploadId, new ValueList<ChecksumInfo>(checksums), 5, now));
+        Assert.True(commit.Success, commit.Message);
+
+        return (await store.FindItemByIdAsync(existingFile.Id))!;
+    }
+
+    private static int[] AllocateDistinctFreePorts(int count)
+    {
+        var listeners = new List<TcpListener>(count);
+        var ports = new int[count];
+        try
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                listeners.Add(listener);
+                ports[i] = ((IPEndPoint)listener.LocalEndpoint).Port;
+            }
+            return ports;
+        }
+        finally
+        {
+            foreach (var listener in listeners)
+            {
+                listener.Stop();
+            }
+        }
     }
 
     private static Microsoft.Data.Sqlite.SqliteConnection OpenRawDb(string dbPath)

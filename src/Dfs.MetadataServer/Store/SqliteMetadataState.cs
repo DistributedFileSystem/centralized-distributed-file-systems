@@ -13,6 +13,7 @@ using MoveItem = Dfs.Shared.Commands.MoveItem;
 using RenameItem = Dfs.Shared.Commands.RenameItem;
 using CreateRole = Dfs.Shared.Commands.CreateRole;
 using CreateGroup = Dfs.Shared.Commands.CreateGroup;
+using DeleteGroup = Dfs.Shared.Commands.DeleteGroup;
 using SetGroupMember = Dfs.Shared.Commands.SetGroupMember;
 using UpdateRole = Dfs.Shared.Commands.UpdateRole;
 using RevokeGrant = Dfs.Shared.Commands.RevokeGrant;
@@ -87,6 +88,7 @@ internal sealed class SqliteMetadataState : IDisposable
         SetUserDisabled c => ValidateSetUserDisabled(c),
         CommandResetPassword c => ValidateResetPassword(c),
         CreateGroup c => ValidateGroup(c),
+        DeleteGroup c => ValidateDeleteGroup(c),
         SetGroupMember c => ValidateGroupMember(c),
         CreateRole c => ValidateRole(c),
         UpdateRole c => ValidateRoleUpdate(c),
@@ -150,9 +152,15 @@ internal sealed class SqliteMetadataState : IDisposable
             case CommandResetPassword c:
                 Exec("UPDATE users SET password_hash = $hash, salt = $salt WHERE id = $id",
                     ("$hash", c.PasswordHash), ("$salt", c.Salt), ("$id", c.UserId));
+                Exec("DELETE FROM sessions WHERE user_id = $id", ("$id", c.UserId));
                 break;
             case CreateGroup c:
                 Exec("INSERT INTO groups (id, name) VALUES ($id, $name)", ("$id", c.GroupId), ("$name", c.Name));
+                break;
+            case DeleteGroup c:
+                Exec("DELETE FROM grants WHERE subject_type = 'Group' AND subject_id = $id", ("$id", c.GroupId));
+                Exec("DELETE FROM group_members WHERE group_id = $id", ("$id", c.GroupId));
+                Exec("DELETE FROM groups WHERE id = $id", ("$id", c.GroupId));
                 break;
             case SetGroupMember c:
                 if (c.Member)
@@ -766,6 +774,14 @@ internal sealed class SqliteMetadataState : IDisposable
             return CommandResult.Fail(ErrorCode.BadRequest, "Invalid group.");
         return Scalar("SELECT 1 FROM groups WHERE id = $id OR name = $name", ("$id", c.GroupId), ("$name", c.Name)) is not null
             ? CommandResult.Fail(ErrorCode.AlreadyExists, "Group already exists.") : null;
+    }
+
+    private CommandResult? ValidateDeleteGroup(DeleteGroup c)
+    {
+        if (string.IsNullOrWhiteSpace(c.GroupId))
+            return CommandResult.Fail(ErrorCode.BadRequest, "GroupId is required.");
+        return Scalar("SELECT 1 FROM groups WHERE id = $id", ("$id", c.GroupId)) is null
+            ? CommandResult.Fail(ErrorCode.NotFound, "Group not found.") : null;
     }
 
     private CommandResult? ValidateGroupMember(SetGroupMember c)

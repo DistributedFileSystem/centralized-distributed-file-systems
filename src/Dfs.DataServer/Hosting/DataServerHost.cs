@@ -45,7 +45,7 @@ public sealed class DataServerHost : IAsyncDisposable
     public DataServerHost(DataServerConfig config, IChunkStorage? storage = null, TimeProvider? timeProvider = null)
     {
         Config = config;
-        TlsTransport.ValidateServerConfiguration(config.TlsCertificatePath, config.TlsCaCertificatePath);
+        TlsTransport.ValidateServerConfiguration(config.TlsCertificatePath, config.TlsCaCertificatePath, config.RequireTls);
         if (storage is not null)
         {
             _storage = storage;

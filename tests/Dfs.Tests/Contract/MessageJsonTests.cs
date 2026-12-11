@@ -108,6 +108,8 @@ public class MessageJsonTests
         yield return Ex("ResetPassword", """{ "requestId": "…", "session": "…", "userId": "u-01H", "newPassword": "new-secret" }""");
         yield return Ex("CreateGroup", """{ "requestId": "…", "session": "…", "name": "Team A" }""");
         yield return Ex("CreateGroupResponse", """{ "requestId": "…", "group": { "id": "g-01H", "name": "Team A", "memberIds": ["u-01H"] } }""");
+        yield return Ex("DeleteGroup", """{ "requestId": "…", "session": "…", "groupId": "g-01H" }""");
+        yield return Ex("DeleteGroupResponse", """{ "requestId": "…" }""");
         yield return Ex("SetGroupMember", """{ "requestId": "…", "session": "…", "groupId": "g-01H", "userId": "u-01H", "member": true }""");
         yield return Ex("CreateRole", """{ "requestId": "…", "session": "…", "name": "Reviewer", "scope": "item", "permissions": ["item.list", "file.read"] }""");
         yield return Ex("CreateRoleResponse", """{ "requestId": "…", "role": { "id": "r-01H", "name": "Reviewer", "scope": "item", "builtIn": false, "permissions": ["item.list", "file.read"] } }""");

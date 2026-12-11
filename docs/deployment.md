@@ -36,6 +36,7 @@ Mỗi laptop vừa là storage node vừa là user: mỗi thành viên đăng nh
 | `TLS_CERT_PATH` | Đường dẫn tới chứng chỉ server PKCS#12 (`.pfx`) trên Metadata/Data Server | `/certs/node.pfx` |
 | `TLS_CERT_PASSWORD` | Mật khẩu của chứng chỉ PKCS#12; cung cấp qua secret/env, không commit | — |
 | `TLS_CA_CERT_PATH` | Chứng chỉ CA tin cậy (`.cer`/`.pem`) trên client và mọi server để xác thực hostname/IP của peer | `/certs/ca.cer` |
+| `REQUIRE_TLS` | Đặt `true` trên client và mọi Metadata/Data Server trong production; khởi động thất bại nếu thiếu chứng chỉ/CA, không hạ cấp sang TCP thuần | `true` |
 | `ADMIN_USER`, `ADMIN_PASSWORD` | Admin đầu tiên, chỉ dùng lần khởi động đầu | — |
 | `KEEP_VERSIONS` | Số phiên bản file tối đa được giữ lại | `5` |
 | `REPLICATION_FACTOR` | Số Data Server khác nhau giữ mỗi chunk; mặc định `1` cho Stage 1, đặt `3` cho Stage 2 | `3` |
@@ -49,6 +50,8 @@ Mỗi laptop vừa là storage node vừa là user: mỗi thành viên đăng nh
 Khi bật `REPLICATION_FACTOR=3`, Metadata Server chỉ cấp phát upload nếu có ít nhất ba Data Server đang sống và đủ chỗ cho từng bản sao. Client ghi chunk vào địa chỉ đầu tiên; các Data Server chuyển tiếp theo danh sách `targets` và chỉ xác nhận khi toàn bộ pipeline trả cùng checksum.
 
 Khi triển khai TLS, đặt `TLS_CERT_PATH` và `TLS_CA_CERT_PATH` trên mọi Metadata/Data Server; client desktop hoặc SDK cần `TLS_CA_CERT_PATH`. Chứng chỉ server phải có SAN khớp hostname/IP trong `METADATA_ENDPOINTS` và địa chỉ `ADVERTISE_HOST:PORT`. TLS chạy trước `Hello` trên các kết nối DFS: client ↔ Metadata, client ↔ Data, Data ↔ Metadata, Data ↔ Data và Metadata → Data cho GC. Chứng chỉ CA sai hoặc hostname không khớp làm kết nối thất bại. Nếu không đặt các biến TLS, hệ thống dùng TCP thuần để duy trì môi trường Stage 1; không cấu hình lẫn lộn giữa các node. Việc tạo và mount chứng chỉ cho Compose/LAN thuộc S3-01.
+
+Production: đặt `REQUIRE_TLS=true` trên từng client (kể cả CLI/Desktop) và từng Metadata/Data Server, cùng `TLS_CA_CERT_PATH` ở client và cặp `TLS_CERT_PATH`/`TLS_CA_CERT_PATH` ở server. Cấu hình thiếu làm tiến trình thất bại trước khi gửi `Login`, `CreateUser` hoặc `ResetPassword`; CA sai, SAN sai hoặc chứng chỉ hết hạn làm TLS handshake thất bại, không thử lại bằng TCP thuần. Chế độ dev/Compose có thể để `REQUIRE_TLS=false` để chạy với chứng chỉ tự tạo hoặc TCP thuần. Kênh Raft RPC nội bộ cần bảo vệ ở lớp mạng triển khai riêng.
 
 ## Chế độ High Availability (Stage 2 – 3 Metadata node)
 

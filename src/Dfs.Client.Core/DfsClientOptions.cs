@@ -31,6 +31,9 @@ public sealed class DfsClientOptions
     /// <summary>PEM/DER CA certificate used to verify metadata and data server TLS identities. Null uses plain TCP.</summary>
     public string? TlsCaCertificatePath { get; init; }
 
+    /// <summary>Refuse plain TCP when TLS is required for production.</summary>
+    public bool RequireTls { get; init; }
+
     /// <summary>
     /// Creates options by reading the <c>METADATA_ENDPOINTS</c> environment variable,
     /// falling back to <see cref="DefaultEndpoint"/> if unset or empty.
@@ -42,8 +45,17 @@ public sealed class DfsClientOptions
         return new DfsClientOptions
         {
             MetadataEndpoints = endpoints.Count > 0 ? endpoints : new[] { DefaultEndpoint },
-            TlsCaCertificatePath = Environment.GetEnvironmentVariable("TLS_CA_CERT_PATH")
+            TlsCaCertificatePath = Environment.GetEnvironmentVariable("TLS_CA_CERT_PATH"),
+            RequireTls = ReadRequireTls()
         };
+    }
+
+    private static bool ReadRequireTls()
+    {
+        var value = Environment.GetEnvironmentVariable("REQUIRE_TLS");
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        return bool.TryParse(value, out var enabled)
+            ? enabled : throw new ArgumentException("REQUIRE_TLS must be true or false.");
     }
 
     /// <summary>

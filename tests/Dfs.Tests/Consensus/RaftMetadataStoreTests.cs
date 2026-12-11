@@ -15,6 +15,9 @@ using RenameItem = Dfs.Shared.Commands.RenameItem;
 using CommandBeginUpload = Dfs.Shared.Commands.BeginUpload;
 using CommandCommitUpload = Dfs.Shared.Commands.CommitUpload;
 using CreateRole = Dfs.Shared.Commands.CreateRole;
+using CreateGroup = Dfs.Shared.Commands.CreateGroup;
+using DeleteGroup = Dfs.Shared.Commands.DeleteGroup;
+using SetGroupMember = Dfs.Shared.Commands.SetGroupMember;
 using UpdateRole = Dfs.Shared.Commands.UpdateRole;
 
 namespace Dfs.Tests.Consensus;
@@ -64,6 +67,7 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
             new RegisterDataServer("ds-1", "127.0.0.1:7101", 10L * 1024 * 1024 * 1024, 5L * 1024 * 1024 * 1024, T0),
             new UpdateHeartbeat("ds-1", 4L * 1024 * 1024 * 1024, 12, T0.AddSeconds(5)),
             new Dfs.Shared.Commands.ResetPassword("u-1", "new-hash", "new-salt", T0.AddSeconds(6)),
+            new DeleteGroup("g-1", T0.AddSeconds(7)),
             new RemoveExcessReplica("ds-1", "c-0", 3, T0.AddSeconds(6)),
             new RenameItem("f-1", "projects-renamed", T0.AddSeconds(10)),
             new DeleteItem("f-1", T0.AddSeconds(15)),
@@ -161,6 +165,44 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
 
             return true;
         }, ReplicationTimeout, "Committed folder should be replicated to all 3 SQLite databases.");
+
+        Assert.True((await leader.Store.SubmitAsync(new CreateUser("u-group", "group-user", "hash", "salt", T0))).Success);
+        Assert.True((await leader.Store.SubmitAsync(new CreateGroup("g-raft", "Raft group", T0))).Success);
+        Assert.True((await leader.Store.SubmitAsync(new SetGroupMember("g-raft", "u-group", true, T0))).Success);
+        Assert.True((await leader.Store.SubmitAsync(new CreateRole("r-raft-viewer", "Raft viewer", RoleScope.Item,
+            new ValueList<string>(["item.list"]), T0))).Success);
+        Assert.True((await leader.Store.SubmitAsync(new SetGrant("gr-raft", "r-raft-viewer", SubjectType.Group,
+            "g-raft", "f-docs", T0))).Success);
+        var deleteGroup = await leader.Store.SubmitAsync(new DeleteGroup("g-raft", T0.AddSeconds(1)));
+        Assert.True(deleteGroup.Success);
+        await WaitUntilAsync(async () =>
+        {
+            foreach (var node in cluster.Nodes)
+            {
+                if (node.State.AppliedSeq() < deleteGroup.Seq ||
+                    (await node.State.ListGroupsAsync()).Any(g => g.Id == "g-raft") ||
+                    (await node.State.ListGrantsAsync(null, null, false)).Any(g => g.Id == "gr-raft") ||
+                    (await node.State.ListUsersAsync()).Any(u => u.Id == "u-group" && u.GroupIds.Contains("g-raft")))
+                    return false;
+            }
+            return true;
+        }, ReplicationTimeout, "Deleted group, memberships and grants should converge on all Raft nodes.");
+
+        Assert.True((await leader.Store.SubmitAsync(new CreateSession("raft-session", "u-group",
+            T0.AddHours(1), T0))).Success);
+        var reset = await leader.Store.SubmitAsync(new Dfs.Shared.Commands.ResetPassword("u-group", "new-hash",
+            "new-salt", T0.AddSeconds(2)));
+        Assert.True(reset.Success);
+        await WaitUntilAsync(async () =>
+        {
+            foreach (var node in cluster.Nodes)
+            {
+                if (node.State.AppliedSeq() < reset.Seq ||
+                    await node.State.FindSessionAsync("raft-session") is not null)
+                    return false;
+            }
+            return true;
+        }, ReplicationTimeout, "Password reset should revoke the user's session on all Raft nodes.");
 
         // Invalid duplicate folder should be rejected cleanly without destabilizing the cluster.
         var duplicate = await leader.Store.SubmitAsync(new CreateFolder("f-docs-dup", RootId, "docs", "u-owner", T0.AddSeconds(1)));

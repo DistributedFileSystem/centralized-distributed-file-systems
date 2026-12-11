@@ -23,7 +23,8 @@ public sealed record MetadataServerConfig(
     bool AllowSameHostReplicas = MetadataServerConfig.DefaultAllowSameHostReplicas,
     string? TlsCertificatePath = null,
     string? TlsCertificatePassword = null,
-    string? TlsCaCertificatePath = null)
+    string? TlsCaCertificatePath = null,
+    bool RequireTls = false)
 {
     /// <summary>Default port for the Metadata Server.</summary>
     public const int DefaultPort = 7000;
@@ -136,6 +137,15 @@ public sealed record MetadataServerConfig(
             allowSameHostReplicas,
             Environment.GetEnvironmentVariable("TLS_CERT_PATH"),
             Environment.GetEnvironmentVariable("TLS_CERT_PASSWORD"),
-            Environment.GetEnvironmentVariable("TLS_CA_CERT_PATH"));
+            Environment.GetEnvironmentVariable("TLS_CA_CERT_PATH"),
+            ReadRequireTls());
+    }
+
+    private static bool ReadRequireTls()
+    {
+        var value = Environment.GetEnvironmentVariable("REQUIRE_TLS");
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        return bool.TryParse(value, out var enabled)
+            ? enabled : throw new ArgumentException("REQUIRE_TLS must be true or false.");
     }
 }

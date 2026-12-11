@@ -17,7 +17,7 @@ using SetGroupMember = Dfs.Shared.Commands.SetGroupMember;
 using UpdateRole = Dfs.Shared.Commands.UpdateRole;
 using RevokeGrant = Dfs.Shared.Commands.RevokeGrant;
 using SetUserDisabled = Dfs.Shared.Commands.SetUserDisabled;
-using ResetPassword = Dfs.Shared.Commands.ResetPassword;
+using CommandResetPassword = Dfs.Shared.Commands.ResetPassword;
 using CommandBeginUpload = Dfs.Shared.Commands.BeginUpload;
 using CommandCommitUpload = Dfs.Shared.Commands.CommitUpload;
 using CommandAbortUpload = Dfs.Shared.Commands.AbortUpload;
@@ -83,15 +83,9 @@ internal sealed class SqliteMetadataState : IDisposable
         RenameItem c => ValidateRename(c),
         MoveItem c => ValidateMove(c),
         DeleteItem c => ValidateDelete(c),
-        CreateUser c => Scalar("SELECT 1 FROM users WHERE username = $v OR id = $i", ("$v", c.Username), ("$i", c.UserId)) is not null
-            ? CommandResult.Fail(ErrorCode.AlreadyExists, $"User '{c.Username}' already exists.")
-            : null,
-        SetUserDisabled c => Scalar("SELECT 1 FROM users WHERE id = $id", ("$id", c.UserId)) is null
-            ? CommandResult.Fail(ErrorCode.NotFound, "User not found.") : null,
-        ResetPassword c => string.IsNullOrWhiteSpace(c.PasswordHash) || string.IsNullOrWhiteSpace(c.Salt)
-            ? CommandResult.Fail(ErrorCode.BadRequest, "Password hash and salt are required.")
-            : Scalar("SELECT 1 FROM users WHERE id = $id", ("$id", c.UserId)) is null
-                ? CommandResult.Fail(ErrorCode.NotFound, "User not found.") : null,
+        CreateUser c => ValidateCreateUser(c),
+        SetUserDisabled c => ValidateSetUserDisabled(c),
+        CommandResetPassword c => ValidateResetPassword(c),
         CreateGroup c => ValidateGroup(c),
         SetGroupMember c => ValidateGroupMember(c),
         CreateRole c => ValidateRole(c),
@@ -153,8 +147,9 @@ internal sealed class SqliteMetadataState : IDisposable
             case SetUserDisabled c:
                 Exec("UPDATE users SET disabled = $disabled WHERE id = $id", ("$disabled", c.Disabled ? 1 : 0), ("$id", c.UserId));
                 break;
-            case ResetPassword c:
-                Exec("UPDATE users SET password_hash = $h, salt = $s WHERE id = $id", ("$h", c.PasswordHash), ("$s", c.Salt), ("$id", c.UserId));
+            case CommandResetPassword c:
+                Exec("UPDATE users SET password_hash = $hash, salt = $salt WHERE id = $id",
+                    ("$hash", c.PasswordHash), ("$salt", c.Salt), ("$id", c.UserId));
                 break;
             case CreateGroup c:
                 Exec("INSERT INTO groups (id, name) VALUES ($id, $name)", ("$id", c.GroupId), ("$name", c.Name));
@@ -859,6 +854,31 @@ internal sealed class SqliteMetadataState : IDisposable
         var disabled = Scalar("SELECT disabled FROM users WHERE id = $id", ("$id", c.UserId));
         return disabled is null ? CommandResult.Fail(ErrorCode.NotFound, "User not found.")
             : (long)disabled != 0 ? CommandResult.Fail(ErrorCode.Unauthorized, "User is disabled.") : null;
+    }
+
+    private CommandResult? ValidateResetPassword(CommandResetPassword c)
+    {
+        if (string.IsNullOrWhiteSpace(c.UserId) || string.IsNullOrWhiteSpace(c.PasswordHash) || string.IsNullOrWhiteSpace(c.Salt))
+            return CommandResult.Fail(ErrorCode.BadRequest, "User id, password hash and salt are required.");
+        return Scalar("SELECT 1 FROM users WHERE id = $id", ("$id", c.UserId)) is null
+            ? CommandResult.Fail(ErrorCode.NotFound, "User not found.") : null;
+    }
+
+    private CommandResult? ValidateCreateUser(CreateUser c)
+    {
+        if (string.IsNullOrWhiteSpace(c.UserId) || string.IsNullOrWhiteSpace(c.Username) ||
+            string.IsNullOrWhiteSpace(c.PasswordHash) || string.IsNullOrWhiteSpace(c.Salt))
+            return CommandResult.Fail(ErrorCode.BadRequest, "User id, username, password hash and salt are required.");
+        return Scalar("SELECT 1 FROM users WHERE username = $name OR id = $id", ("$name", c.Username), ("$id", c.UserId)) is not null
+            ? CommandResult.Fail(ErrorCode.AlreadyExists, $"User '{c.Username}' already exists.") : null;
+    }
+
+    private CommandResult? ValidateSetUserDisabled(SetUserDisabled c)
+    {
+        if (string.IsNullOrWhiteSpace(c.UserId))
+            return CommandResult.Fail(ErrorCode.BadRequest, "UserId is required.");
+        return Scalar("SELECT 1 FROM users WHERE id = $id", ("$id", c.UserId)) is null
+            ? CommandResult.Fail(ErrorCode.NotFound, "User not found.") : null;
     }
 
     private static CommandResult? ValidateRegisterDataServer(RegisterDataServer c)

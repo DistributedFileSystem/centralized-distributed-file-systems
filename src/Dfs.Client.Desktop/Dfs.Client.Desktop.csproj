@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Dfs.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Dfs.Client.Core\Dfs.Client.Core.csproj" />
     <ProjectReference Include="..\Dfs.Fakes\Dfs.Fakes.csproj" />
   </ItemGroup>

@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using Avalonia;
+using Avalonia.Threading;
 using Dfs.Client.Desktop.Models;
 using Dfs.Shared.Client;
 using Dfs.Shared.Messages;
@@ -20,9 +22,9 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
     private readonly int _requestedVersion;
     private readonly Action _onClose;
     private readonly object _loadLock = new();
+    private readonly object _uiStateLock = new();
 
-    private CancellationTokenSource? _activeCts;
-    private Task? _activeLoadTask;
+    private LoadRequest? _activeRequest;
     private bool _isDisposed;
 
     private bool _isLoading;
@@ -327,104 +329,221 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
 
     public Task LoadAsync()
     {
-        CancellationTokenSource cts;
-        TaskCompletionSource tcs;
-
-        lock (_loadLock)
+        var (task, newRequest) = ExecuteUnderUiStateLock<(Task Task, LoadRequest? NewRequest)>(() =>
         {
-            if (_isDisposed)
+            lock (_loadLock)
             {
-                return Task.CompletedTask;
+                if (_isDisposed)
+                {
+                    return (Task.CompletedTask, null);
+                }
+
+                if (_activeRequest is { IsCancelled: false } active &&
+                    !active.Tcs.Task.IsCompleted)
+                {
+                    return (active.Tcs.Task, null);
+                }
+
+                var created = new LoadRequest();
+                _activeRequest = created;
+                return (created.Tcs.Task, created);
             }
+        });
 
-            if (_activeLoadTask is not null &&
-                !_activeLoadTask.IsCompleted &&
-                _activeCts is { IsCancellationRequested: false })
-            {
-                return _activeLoadTask;
-            }
-
-            _activeCts = new CancellationTokenSource();
-            cts = _activeCts;
-
-            tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _activeLoadTask = tcs.Task;
+        if (newRequest is not null)
+        {
+            _ = ExecuteLoadAsync(newRequest);
         }
 
-        _ = ExecuteLoadAsync(cts, tcs);
-        return tcs.Task;
+        return task;
     }
 
-    private async Task ExecuteLoadAsync(CancellationTokenSource cts, TaskCompletionSource tcs)
-    {
-        var isCurrent = false;
+    // Test-only hooks for deterministic concurrency testing.
+    internal Func<Task>? BeforeApplyUiStateAsync { get; set; }
+    internal Action? OnAfterCurrentRequestVerified { get; set; }
+    internal Action? OnUiStateLockContended { get; set; }
 
+    private async Task ExecuteLoadAsync(LoadRequest request)
+    {
         try
         {
-            if (cts.IsCancellationRequested || IsDisposed())
+            var canStart = false;
+            await RunOnUiThreadAsync(() =>
+            {
+                lock (_uiStateLock)
+                {
+                    if (!IsCurrentRequest(request))
+                    {
+                        return;
+                    }
+
+                    canStart = true;
+                    IsLoading = true;
+                    ErrorMessage = "";
+                }
+            }).ConfigureAwait(false);
+
+            if (!canStart)
             {
                 return;
             }
 
-            IsLoading = true;
-            ErrorMessage = "";
-
-            var response = await _client.GetReplicationStatusAsync(_fileId, _requestedVersion, cts.Token);
-            if (cts.IsCancellationRequested || IsDisposed())
+            var response = await _client.GetReplicationStatusAsync(_fileId, _requestedVersion, request.Cts.Token);
+            if (BeforeApplyUiStateAsync is not null)
             {
-                return;
+                await BeforeApplyUiStateAsync();
             }
 
-            ApplySnapshot(response);
+            await ApplyUiUpdateIfCurrentAsync(request, () => ApplySnapshot(response)).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested || IsDisposed())
+        catch (OperationCanceledException) when (IsCancelledOrDisposed(request))
         {
             // Dialog closed or cancelled: do not surface cancellation as an error.
         }
         catch (DfsException ex)
         {
-            if (!cts.IsCancellationRequested && !IsDisposed())
+            if (BeforeApplyUiStateAsync is not null)
+            {
+                await BeforeApplyUiStateAsync();
+            }
+
+            await ApplyUiUpdateIfCurrentAsync(request, () =>
             {
                 ClearSnapshot();
                 ErrorMessage = MapDfsError(ex.Code);
-            }
+            }).ConfigureAwait(false);
         }
         catch (Exception)
         {
-            if (!cts.IsCancellationRequested && !IsDisposed())
+            if (BeforeApplyUiStateAsync is not null)
+            {
+                await BeforeApplyUiStateAsync();
+            }
+
+            await ApplyUiUpdateIfCurrentAsync(request, () =>
             {
                 ClearSnapshot();
                 ErrorMessage = "Không thể kết nối tới Metadata Server hoặc đã xảy ra lỗi khi tải trạng thái nhân bản.";
-            }
+            }).ConfigureAwait(false);
         }
         finally
         {
-            lock (_loadLock)
+            var callbackExecuted = false;
+            try
             {
-                if (ReferenceEquals(_activeCts, cts))
+                await RunOnUiThreadAsync(() =>
                 {
-                    _activeCts = null;
-                    _activeLoadTask = null;
-                    isCurrent = true;
-                }
-            }
+                    callbackExecuted = true;
+                    lock (_uiStateLock)
+                    {
+                        bool shouldClearLoading;
+                        lock (_loadLock)
+                        {
+                            if (ReferenceEquals(_activeRequest, request))
+                            {
+                                _activeRequest = null;
+                                shouldClearLoading = true;
+                            }
+                            else
+                            {
+                                shouldClearLoading = false;
+                            }
+                        }
 
-            cts.Dispose();
-            if (isCurrent)
+                        if (shouldClearLoading)
+                        {
+                            try
+                            {
+                                IsLoading = false;
+                            }
+                            catch (Exception)
+                            {
+                                // PropertyChanged listener failed while clearing IsLoading;
+                                // _activeRequest is already detached, so avoid masking the original
+                                // load outcome or preventing CTS/TCS cleanup.
+                            }
+                        }
+                    }
+                }).ConfigureAwait(false);
+            }
+            catch (Exception) when (!callbackExecuted)
             {
-                IsLoading = false;
+                // Dispatcher rejected or failed before executing the cleanup callback;
+                // detach the request safely without touching UI-bound properties off-thread.
+                DetachRequestIfCurrent(request);
             }
+            finally
+            {
+                var shouldDisposeCts = false;
+                lock (_loadLock)
+                {
+                    if (request.ActiveCancelCalls == 0)
+                    {
+                        shouldDisposeCts = true;
+                    }
+                    else
+                    {
+                        request.DisposePending = true;
+                    }
+                }
 
-            tcs.TrySetResult();
+                if (shouldDisposeCts)
+                {
+                    request.Cts.Dispose();
+                }
+
+                request.Tcs.TrySetResult();
+            }
         }
     }
 
-    private bool IsDisposed()
+    private Task ApplyUiUpdateIfCurrentAsync(LoadRequest request, Action update)
+    {
+        return RunOnUiThreadAsync(() =>
+        {
+            lock (_uiStateLock)
+            {
+                if (!IsCurrentRequest(request))
+                {
+                    return;
+                }
+
+                OnAfterCurrentRequestVerified?.Invoke();
+                update();
+            }
+        });
+    }
+
+    private bool IsCurrentRequest(LoadRequest request)
     {
         lock (_loadLock)
         {
-            return _isDisposed;
+            return !_isDisposed &&
+                   !request.IsCancelled &&
+                   !request.Cts.IsCancellationRequested &&
+                   ReferenceEquals(_activeRequest, request);
         }
+    }
+
+    private bool IsCancelledOrDisposed(LoadRequest request)
+    {
+        lock (_loadLock)
+        {
+            return _isDisposed ||
+                   request.IsCancelled ||
+                   request.Cts.IsCancellationRequested;
+        }
+    }
+
+    private static async Task RunOnUiThreadAsync(Action action)
+    {
+        if (Application.Current is null || Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+            return;
+        }
+
+        await Dispatcher.UIThread.InvokeAsync(action);
     }
 
     private void ApplySnapshot(ReplicationStatusResponse response)
@@ -496,10 +615,15 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
 
     public void CancelPendingLoad()
     {
-        lock (_loadLock)
+        var requestToCancel = ExecuteUnderUiStateLock(() =>
         {
-            _activeCts?.Cancel();
-        }
+            lock (_loadLock)
+            {
+                return BeginCancelLocked();
+            }
+        });
+
+        CompleteCancel(requestToCancel);
     }
 
     private void Close()
@@ -510,12 +634,106 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
-        lock (_loadLock)
+        var requestToCancel = ExecuteUnderUiStateLock(() =>
         {
-            if (_isDisposed) return;
-            _isDisposed = true;
-            _activeCts?.Cancel();
+            lock (_loadLock)
+            {
+                if (_isDisposed) return null;
+                _isDisposed = true;
+                return BeginCancelLocked();
+            }
+        });
+
+        CompleteCancel(requestToCancel);
+    }
+
+    private T ExecuteUnderUiStateLock<T>(Func<T> action)
+    {
+        var lockTaken = false;
+        try
+        {
+            Monitor.TryEnter(_uiStateLock, 0, ref lockTaken);
+            if (!lockTaken)
+            {
+                OnUiStateLockContended?.Invoke();
+                Monitor.Enter(_uiStateLock, ref lockTaken);
+            }
+
+            return action();
         }
+        finally
+        {
+            if (lockTaken)
+            {
+                Monitor.Exit(_uiStateLock);
+            }
+        }
+    }
+
+    private void DetachRequestIfCurrent(LoadRequest request)
+    {
+        lock (_uiStateLock)
+        {
+            lock (_loadLock)
+            {
+                if (ReferenceEquals(_activeRequest, request))
+                {
+                    _activeRequest = null;
+                }
+            }
+        }
+    }
+
+    private LoadRequest? BeginCancelLocked()
+    {
+        if (_activeRequest is null || _activeRequest.IsCancelled)
+        {
+            return null;
+        }
+
+        var request = _activeRequest;
+        request.IsCancelled = true;
+        request.ActiveCancelCalls++;
+        return request;
+    }
+
+    private void CompleteCancel(LoadRequest? request)
+    {
+        if (request is null)
+        {
+            return;
+        }
+
+        try
+        {
+            request.Cts.Cancel();
+        }
+        finally
+        {
+            var shouldDispose = false;
+            lock (_loadLock)
+            {
+                request.ActiveCancelCalls--;
+                if (request.ActiveCancelCalls == 0 && request.DisposePending)
+                {
+                    shouldDispose = true;
+                }
+            }
+
+            if (shouldDispose)
+            {
+                request.Cts.Dispose();
+            }
+        }
+    }
+
+    private sealed class LoadRequest
+    {
+        public CancellationTokenSource Cts { get; } = new();
+        public TaskCompletionSource Tcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool IsCancelled { get; set; }
+        public int ActiveCancelCalls { get; set; }
+        public bool DisposePending { get; set; }
     }
 
     private static string MapDfsError(ErrorCode code) => code switch

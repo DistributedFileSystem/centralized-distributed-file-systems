@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -565,6 +566,418 @@ public sealed class ReplicationStatusViewModelTests
         await req3;
         Assert.False(vm.IsLoading);
         Assert.Equal("OVER-REPLICATED", vm.OverallHealthLabel);
+    }
+
+    [Fact]
+    public async Task RequestAReceivesResult_SupersededByRequestBBeforeApplyingSnapshot_DoesNotOverwriteB()
+    {
+        var callCount = 0;
+        var reqAReceivedResult = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowReqAContinue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var stub = new InterceptingClient(new FakeDfsClient(), (_, _, _) =>
+        {
+            var n = Interlocked.Increment(ref callCount);
+            if (n == 1)
+            {
+                return Task.FromResult(BuildResponse(
+                    ReplicationHealth.Unavailable,
+                    healthy: 0, under: 0, unavailable: 1, over: 0,
+                    new ChunkReplicationStatus(0, "c-stale", 512, 3, 1, 0, 0, false, ReplicationHealth.Unavailable, new ValueList<ChunkReplicaInfo>())));
+            }
+
+            return Task.FromResult(BuildResponse(
+                ReplicationHealth.Healthy,
+                healthy: 2, under: 0, unavailable: 0, over: 0,
+                new ChunkReplicationStatus(0, "c-fresh-0", 1024, 3, 3, 3, 3, true, ReplicationHealth.Healthy, new ValueList<ChunkReplicaInfo>()),
+                new ChunkReplicationStatus(1, "c-fresh-1", 1024, 3, 3, 3, 3, true, ReplicationHealth.Healthy, new ValueList<ChunkReplicaInfo>())));
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+        vm.BeforeApplyUiStateAsync = async () =>
+        {
+            vm.BeforeApplyUiStateAsync = null;
+            reqAReceivedResult.SetResult();
+            await allowReqAContinue.Task;
+        };
+
+        var reqA = vm.LoadAsync();
+        await reqAReceivedResult.Task;
+
+        // Cancel A and immediately start B before A can apply its snapshot
+        vm.CancelPendingLoad();
+        var reqB = vm.LoadAsync();
+        await reqB;
+
+        Assert.Equal(2, callCount);
+        Assert.True(vm.HasData);
+        Assert.False(vm.IsLoading);
+        Assert.False(vm.HasError);
+        Assert.Equal("HEALTHY", vm.OverallHealthLabel);
+        Assert.Equal(2, vm.FilteredChunks.Count);
+
+        // Now allow A to continue after receiving its result
+        allowReqAContinue.SetResult();
+        await reqA;
+
+        // B's snapshot, error state, and loading state must remain intact
+        Assert.True(vm.HasData);
+        Assert.False(vm.IsLoading);
+        Assert.False(vm.HasError);
+        Assert.Equal("HEALTHY", vm.OverallHealthLabel);
+        Assert.Equal(2, vm.FilteredChunks.Count);
+        Assert.Equal("c-fresh-0", vm.FilteredChunks[0].ChunkId);
+    }
+
+    [Fact]
+    public async Task RequestAFails_SupersededByRequestBBeforeApplyingError_DoesNotClearBSnapshotOrSetError()
+    {
+        var callCount = 0;
+        var reqAFailed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowReqAContinue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var stub = new InterceptingClient(new FakeDfsClient(), (_, _, _) =>
+        {
+            var n = Interlocked.Increment(ref callCount);
+            if (n == 1)
+            {
+                return Task.FromException<ReplicationStatusResponse>(new DfsException(ErrorCode.Unavailable, "stale down"));
+            }
+
+            return Task.FromResult(BuildResponse(
+                ReplicationHealth.Healthy,
+                healthy: 1, under: 0, unavailable: 0, over: 0,
+                new ChunkReplicationStatus(0, "c-fresh", 1024, 3, 3, 3, 3, true, ReplicationHealth.Healthy, new ValueList<ChunkReplicaInfo>())));
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+        vm.BeforeApplyUiStateAsync = async () =>
+        {
+            vm.BeforeApplyUiStateAsync = null;
+            reqAFailed.SetResult();
+            await allowReqAContinue.Task;
+        };
+
+        var reqA = vm.LoadAsync();
+        await reqAFailed.Task;
+
+        vm.CancelPendingLoad();
+        var reqB = vm.LoadAsync();
+        await reqB;
+
+        Assert.True(vm.HasData);
+        Assert.False(vm.HasError);
+        Assert.Equal("HEALTHY", vm.OverallHealthLabel);
+
+        allowReqAContinue.SetResult();
+        await reqA;
+
+        Assert.True(vm.HasData);
+        Assert.False(vm.IsLoading);
+        Assert.False(vm.HasError);
+        Assert.Equal("", vm.ErrorMessage);
+        Assert.Equal("HEALTHY", vm.OverallHealthLabel);
+        var chunk = Assert.Single(vm.FilteredChunks);
+        Assert.Equal("c-fresh", chunk.ChunkId);
+    }
+
+    [Fact]
+    public async Task RequestA_VerifiedCurrent_RequestBAttemptsReplaceBetweenCheckAndUpdate_SerializedWithoutOverwritingB()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        var callCount = 0;
+        var aResponse = BuildResponse(
+            ReplicationHealth.Unavailable,
+            healthy: 0, under: 0, unavailable: 1, over: 0,
+            new ChunkReplicationStatus(0, "c-stale-a", 512, 3, 1, 0, 0, false, ReplicationHealth.Unavailable, new ValueList<ChunkReplicaInfo>()));
+        var bResponse = BuildResponse(
+            ReplicationHealth.Healthy,
+            healthy: 2, under: 0, unavailable: 0, over: 0,
+            new ChunkReplicationStatus(0, "c-fresh-b0", 1024, 3, 3, 3, 3, true, ReplicationHealth.Healthy, new ValueList<ChunkReplicaInfo>()),
+            new ChunkReplicationStatus(1, "c-fresh-b1", 1024, 3, 3, 3, 3, true, ReplicationHealth.Healthy, new ValueList<ChunkReplicaInfo>()));
+
+        var stub = new InterceptingClient(new FakeDfsClient(), async (_, _, _) =>
+        {
+            var n = Interlocked.Increment(ref callCount);
+            await Task.Yield();
+            return n == 1 ? aResponse : bResponse;
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+
+        var events = new ConcurrentQueue<string>();
+        using var bContended = new ManualResetEventSlim(false);
+        var bFinishedCancel = false;
+        var bCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? bTask = null;
+
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(ReplicationStatusViewModel.HasData) &&
+                vm.HasData &&
+                vm.OverallHealthLabel == "UNAVAILABLE")
+            {
+                events.Enqueue("A:updated-snapshot");
+                Assert.False(Volatile.Read(ref bFinishedCancel));
+                Assert.False(bCompleted.Task.IsCompleted);
+            }
+        };
+
+        vm.OnAfterCurrentRequestVerified = () =>
+        {
+            // Fires only once for Request A, strictly between IsCurrentRequest(A) == true and update()
+            vm.OnAfterCurrentRequestVerified = null;
+            events.Enqueue("A:verified-current");
+
+            vm.OnUiStateLockContended = () =>
+            {
+                vm.OnUiStateLockContended = null;
+                events.Enqueue("B:contended-on-lock");
+                bContended.Set();
+            };
+
+            bTask = Task.Run(async () =>
+            {
+                try
+                {
+                    events.Enqueue("B:starting-replace");
+                    vm.CancelPendingLoad();
+                    Volatile.Write(ref bFinishedCancel, true);
+                    events.Enqueue("B:cancelled-A");
+                    await vm.LoadAsync().WaitAsync(timeout);
+                    events.Enqueue("B:load-completed");
+                    bCompleted.SetResult();
+                }
+                catch (Exception ex)
+                {
+                    bCompleted.TrySetException(ex);
+                }
+            });
+
+            // Wait deterministically until B actually fails Monitor.TryEnter(_uiStateLock) and blocks
+            Assert.True(bContended.Wait(timeout));
+
+            // B must not finish CancelPendingLoad while A holds _uiStateLock
+            Assert.False(Volatile.Read(ref bFinishedCancel));
+            Assert.False(bCompleted.Task.IsCompleted);
+        };
+
+        var reqA = vm.LoadAsync();
+        await reqA.WaitAsync(timeout);
+        Assert.NotNull(bTask);
+        await bTask!.WaitAsync(timeout);
+        await bCompleted.Task.WaitAsync(timeout);
+
+        Assert.True(Volatile.Read(ref bFinishedCancel));
+        Assert.Equal(2, callCount);
+        Assert.Equal(
+            [
+                "A:verified-current",
+                "B:starting-replace",
+                "B:contended-on-lock",
+                "A:updated-snapshot",
+                "B:cancelled-A",
+                "B:load-completed"
+            ],
+            events.ToArray());
+
+        Assert.True(vm.HasData);
+        Assert.False(vm.IsLoading);
+        Assert.False(vm.HasError);
+        Assert.Equal("HEALTHY", vm.OverallHealthLabel);
+        Assert.Equal(2, vm.FilteredChunks.Count);
+        Assert.Equal("c-fresh-b0", vm.FilteredChunks[0].ChunkId);
+    }
+
+    [Fact]
+    public async Task RequestA_VerifiedCurrent_CancelAndDisposeBetweenCheckAndUpdate_AreSerialized()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        var aResponse = BuildResponse(
+            ReplicationHealth.Healthy,
+            healthy: 1, under: 0, unavailable: 0, over: 0,
+            new ChunkReplicationStatus(0, "c-a", 1024, 3, 3, 3, 3, true, ReplicationHealth.Healthy, new ValueList<ChunkReplicaInfo>()));
+
+        var callCount = 0;
+        var stub = new InterceptingClient(new FakeDfsClient(), async (_, _, _) =>
+        {
+            Interlocked.Increment(ref callCount);
+            await Task.Yield();
+            return aResponse;
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+
+        var events = new ConcurrentQueue<string>();
+        using var cancelContended = new ManualResetEventSlim(false);
+        var cancelCompleted = false;
+        var cancelDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? cancelTask = null;
+
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(ReplicationStatusViewModel.HasData) && vm.HasData)
+            {
+                events.Enqueue("A:updated-snapshot");
+                Assert.False(Volatile.Read(ref cancelCompleted));
+                Assert.False(cancelDone.Task.IsCompleted);
+            }
+        };
+
+        vm.OnAfterCurrentRequestVerified = () =>
+        {
+            vm.OnAfterCurrentRequestVerified = null;
+            events.Enqueue("A:verified-current");
+
+            vm.OnUiStateLockContended = () =>
+            {
+                vm.OnUiStateLockContended = null;
+                events.Enqueue("CancelDispose:contended-on-lock");
+                cancelContended.Set();
+            };
+
+            cancelTask = Task.Run(() =>
+            {
+                try
+                {
+                    events.Enqueue("CancelDispose:starting");
+                    vm.CancelPendingLoad();
+                    events.Enqueue("CancelDispose:cancelled");
+                    vm.Dispose();
+                    Volatile.Write(ref cancelCompleted, true);
+                    events.Enqueue("CancelDispose:disposed");
+                    cancelDone.SetResult();
+                }
+                catch (Exception ex)
+                {
+                    cancelDone.TrySetException(ex);
+                }
+            });
+
+            // Wait deterministically until CancelPendingLoad actually fails Monitor.TryEnter(_uiStateLock) and blocks
+            Assert.True(cancelContended.Wait(timeout));
+
+            // CancelPendingLoad and Dispose must be serialized behind A's current-request update
+            Assert.False(Volatile.Read(ref cancelCompleted));
+            Assert.False(cancelDone.Task.IsCompleted);
+        };
+
+        await vm.LoadAsync().WaitAsync(timeout);
+        Assert.NotNull(cancelTask);
+        await cancelTask!.WaitAsync(timeout);
+        await cancelDone.Task.WaitAsync(timeout);
+
+        Assert.True(Volatile.Read(ref cancelCompleted));
+        Assert.Equal(
+            [
+                "A:verified-current",
+                "CancelDispose:starting",
+                "CancelDispose:contended-on-lock",
+                "A:updated-snapshot",
+                "CancelDispose:cancelled",
+                "CancelDispose:disposed"
+            ],
+            events.ToArray());
+
+        Assert.False(vm.IsLoading);
+        Assert.False(vm.HasError);
+
+        // Disposed VM ignores subsequent LoadAsync
+        await vm.LoadAsync().WaitAsync(timeout);
+        Assert.Equal(1, callCount);
+    }
+
+    [Fact]
+    public async Task CancelPendingLoad_ExecutesCancellationCallbacksOutsideLocks_WithoutCtsDisposeRace()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        var callCount = 0;
+        var req1Started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callbackEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowCallbackFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var req2Tcs = new TaskCompletionSource<ReplicationStatusResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var stub = new InterceptingClient(new FakeDfsClient(), (_, _, ct) =>
+        {
+            var n = Interlocked.Increment(ref callCount);
+            if (n == 1)
+            {
+                var tcs = new TaskCompletionSource<ReplicationStatusResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+                ct.Register(() =>
+                {
+                    callbackEntered.TrySetResult();
+                    tcs.TrySetCanceled(ct);
+                    Assert.True(allowCallbackFinish.Task.Wait(timeout));
+                });
+                req1Started.TrySetResult();
+                return tcs.Task;
+            }
+
+            return req2Tcs.Task;
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+
+        var req1 = vm.LoadAsync();
+        await req1Started.Task.WaitAsync(timeout);
+
+        var cancelTask = Task.Run(() => vm.CancelPendingLoad());
+        await callbackEntered.Task.WaitAsync(timeout);
+
+        // While req1's cancellation callback is still blocked inside Cts.Cancel():
+        // 1) req1 finishes its finally block (deferring Cts.Dispose() via DisposePending instead of disposing prematurely).
+        // 2) Another thread can call LoadAsync() for req2 without blocking on _uiStateLock or _loadLock.
+        await req1.WaitAsync(timeout);
+        Task? req2 = null;
+        await Task.Run(() => { req2 = vm.LoadAsync(); }).WaitAsync(timeout);
+        Assert.NotNull(req2);
+        Assert.Equal(2, callCount);
+
+        // Now let the cancellation callback finish; CompleteCancel will safely dispose req1's Cts.
+        allowCallbackFinish.SetResult();
+        await cancelTask.WaitAsync(timeout);
+
+        req2Tcs.SetResult(BuildResponse(ReplicationHealth.Healthy, 1, 0, 0, 0));
+        await req2!.WaitAsync(timeout);
+
+        Assert.False(vm.IsLoading);
+        Assert.False(vm.HasError);
+        Assert.Equal("HEALTHY", vm.OverallHealthLabel);
+    }
+
+    [Fact]
+    public async Task LoadAsync_CleanupExceptionInFinally_StillCompletesTaskAndAllowsNextLoad()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        var callCount = 0;
+        var throwOnLoadingCleared = true;
+        var stub = new InterceptingClient(new FakeDfsClient(), (_, _, _) =>
+        {
+            Interlocked.Increment(ref callCount);
+            return Task.FromResult(BuildResponse(ReplicationHealth.Healthy, 1, 0, 0, 0));
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (throwOnLoadingCleared &&
+                args.PropertyName == nameof(ReplicationStatusViewModel.IsLoading) &&
+                !vm.IsLoading)
+            {
+                throwOnLoadingCleared = false;
+                throw new InvalidOperationException("Simulated cleanup/dispatcher failure");
+            }
+        };
+
+        // LoadAsync must still complete Tcs and clear _activeRequest even when finally cleanup throws
+        await vm.LoadAsync().WaitAsync(timeout);
+
+        Assert.False(vm.IsLoading);
+        Assert.True(vm.HasData);
+
+        // Next LoadAsync must execute a new request rather than hanging on a stale active task
+        await vm.LoadAsync().WaitAsync(timeout);
+        Assert.Equal(2, callCount);
     }
 
     private sealed class InterceptingClient(

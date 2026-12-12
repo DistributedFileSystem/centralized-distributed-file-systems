@@ -119,7 +119,9 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
         var caRequest = new CertificateRequest("CN=DFS test CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
-        using var ca = caRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
+        var notBefore = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var notAfter = notBefore.AddDays(1);
+        using var ca = caRequest.CreateSelfSigned(notBefore, notAfter);
 
         using var serverKey = RSA.Create(2048);
         var serverRequest = new CertificateRequest("CN=127.0.0.1", serverKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -130,8 +132,8 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
         serverRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
         serverRequest.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
             new OidCollection { new Oid("1.3.6.1.5.5.7.3.1") }, true));
-        using var signed = serverRequest.Create(ca, DateTimeOffset.UtcNow.AddMinutes(-5),
-            DateTimeOffset.UtcNow.AddDays(1), RandomNumberGenerator.GetBytes(16));
+        using var signed = serverRequest.Create(ca, notBefore,
+            notAfter, RandomNumberGenerator.GetBytes(16));
         using var certificate = signed.CopyWithPrivateKey(serverKey);
         await File.WriteAllBytesAsync(caPath, ca.Export(X509ContentType.Cert));
         await File.WriteAllBytesAsync(certificatePath, certificate.Export(X509ContentType.Pkcs12));

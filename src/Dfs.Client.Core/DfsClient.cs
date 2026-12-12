@@ -471,6 +471,23 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     }
 
     /// <inheritdoc />
+    public Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(fileId);
+        if (version < 0) throw new ArgumentOutOfRangeException(nameof(version), "Version cannot be negative.");
+
+        var reqId = Guid.NewGuid().ToString("D");
+        return SendAndReceiveAsync<ReplicationStatus, ReplicationStatusResponse>(
+            reqId,
+            MessageType.ReplicationStatus,
+            MessageType.ReplicationStatusResponse,
+            session => new ReplicationStatus(reqId, session!, fileId, version),
+            requiresSession: true,
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task<CommitUploadResponse> UploadFileAsync(string path, Stream content, int baseVersion, CancellationToken cancellationToken = default) =>
         UploadFileAsync(path, content, baseVersion, progress: null, cancellationToken);
 
@@ -896,6 +913,71 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             MessageType.SetGroupMember, MessageType.SetGroupMemberResponse,
             (requestId, session) => new SetGroupMember(requestId, session, groupId, userId, member),
             cancellationToken);
+    public async Task<UserInfo> CreateUserAsync(string username, string password, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<CreateUser, CreateUserResponse>(requestId,
+            MessageType.CreateUser, MessageType.CreateUserResponse,
+            session => new CreateUser(requestId, session!, username, password), true, cancellationToken).ConfigureAwait(false);
+        return response.User;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<ListUsers, ListUsersResponse>(requestId,
+            MessageType.ListUsers, MessageType.ListUsersResponse,
+            session => new ListUsers(requestId, session!), true, cancellationToken).ConfigureAwait(false);
+        return response.Users;
+    }
+
+    /// <inheritdoc />
+    public async Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        await SendAndReceiveAsync<SetUserDisabled, SetUserDisabledResponse>(requestId,
+            MessageType.SetUserDisabled, MessageType.SetUserDisabledResponse,
+            session => new SetUserDisabled(requestId, session!, userId, disabled), true, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task ResetPasswordAsync(string userId, string newPassword, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        await SendAndReceiveAsync<ResetPassword, ResetPasswordResponse>(requestId,
+            MessageType.ResetPassword, MessageType.ResetPasswordResponse,
+            session => new ResetPassword(requestId, session!, userId, newPassword), true, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<CreateGroup, CreateGroupResponse>(requestId,
+            MessageType.CreateGroup, MessageType.CreateGroupResponse,
+            session => new CreateGroup(requestId, session!, name), true, cancellationToken).ConfigureAwait(false);
+        return response.Group;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<ListGroups, ListGroupsResponse>(requestId,
+            MessageType.ListGroups, MessageType.ListGroupsResponse,
+            session => new ListGroups(requestId, session!), true, cancellationToken).ConfigureAwait(false);
+        return response.Groups;
+    }
+
+    /// <inheritdoc />
+    public async Task SetGroupMemberAsync(string groupId, string userId, bool member, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        await SendAndReceiveAsync<SetGroupMember, SetGroupMemberResponse>(requestId,
+            MessageType.SetGroupMember, MessageType.SetGroupMemberResponse,
+            session => new SetGroupMember(requestId, session!, groupId, userId, member), true, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public async Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default)
@@ -970,6 +1052,32 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             requestId, requestType, responseType,
             session => buildRequest(requestId, session!),
             requiresSession: true, cancellationToken);
+    public async Task<GrantInfo> CreateGrantAsync(string roleId, SubjectType subjectType, string subjectId, string? path = null, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<CreateGrant, CreateGrantResponse>(requestId,
+            MessageType.CreateGrant, MessageType.CreateGrantResponse,
+            session => new CreateGrant(requestId, session!, roleId, subjectType, subjectId, path), true, cancellationToken).ConfigureAwait(false);
+        return response.Grant;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? path = null, string? subjectId = null, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<ListGrants, ListGrantsResponse>(requestId,
+            MessageType.ListGrants, MessageType.ListGrantsResponse,
+            session => new ListGrants(requestId, session!, path, subjectId), true, cancellationToken).ConfigureAwait(false);
+        return response.Grants;
+    }
+
+    /// <inheritdoc />
+    public async Task RevokeGrantAsync(string grantId, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        await SendAndReceiveAsync<RevokeGrant, RevokeGrantResponse>(requestId,
+            MessageType.RevokeGrant, MessageType.RevokeGrantResponse,
+            session => new RevokeGrant(requestId, session!, grantId), true, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

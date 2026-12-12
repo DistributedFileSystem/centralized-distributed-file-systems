@@ -1,0 +1,417 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:Dfs.Client.Desktop.ViewModels"
+             xmlns:m="using:Dfs.Client.Desktop.Models"
+             mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="720"
+             x:Class="Dfs.Client.Desktop.Views.AuditLogView"
+             x:DataType="vm:AuditLogViewModel">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Background="#FFFFFF" Margin="24">
+        <!-- 1. Header -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,14">
+            <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="Nhật ký kiểm toán hệ thống (Audit Log Viewer)"
+                           FontSize="20"
+                           FontWeight="Bold"
+                           Foreground="#0F172A" />
+                <TextBlock Text="Theo dõi mọi thao tác thay đổi dữ liệu và các yêu cầu bị từ chối truy cập (Forbidden / Unauthorized)"
+                           FontSize="12"
+                           Foreground="#64748B" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <TextBlock Text="⏳ Đang tải..."
+                           IsVisible="{Binding IsBusy}"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="#0284C7"
+                           VerticalAlignment="Center" />
+
+                <Button Content="🔄 Tải lại"
+                        AutomationProperties.Name="Tải lại nhật ký kiểm toán"
+                        Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding CanInteract}"
+                        Padding="14,8"
+                        CornerRadius="6"
+                        Background="#F8FAFC"
+                        BorderBrush="#CBD5E1"
+                        BorderThickness="1"
+                        FontSize="12"
+                        FontWeight="SemiBold"
+                        VerticalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 2. Status Banner -->
+        <Border Grid.Row="1"
+                IsVisible="{Binding HasStatus}"
+                Background="{Binding StatusBackground}"
+                BorderBrush="{Binding StatusBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,8"
+                Margin="0,0,0,12">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0"
+                           Text="{Binding StatusMessage}"
+                           Foreground="{Binding StatusForeground}"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        Content="✕"
+                        AutomationProperties.Name="Đóng thông báo"
+                        Command="{Binding DismissStatusCommand}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Foreground="{Binding StatusForeground}"
+                        FontSize="11"
+                        Padding="6,2" />
+            </Grid>
+        </Border>
+
+        <!-- 3. Filter Bar -->
+        <Border Grid.Row="2"
+                Background="#F8FAFC"
+                BorderBrush="#E2E8F0"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14,12"
+                Margin="0,0,0,12">
+            <StackPanel Spacing="10">
+                <WrapPanel Orientation="Horizontal">
+                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="220">
+                        <TextBlock Text="Người dùng:" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                        <ComboBox ItemsSource="{Binding UserFilterOptions}"
+                                  SelectedItem="{Binding SelectedUserOption, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch"
+                                  Height="34"
+                                  CornerRadius="6"
+                                  FontSize="12">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="m:UiAuditUserOption">
+                                    <TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="210">
+                        <TextBlock Text="Tìm nhanh (Hành động / Mục tiêu):" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                        <TextBox Text="{Binding SearchKeyword, Mode=TwoWay}"
+                                 PlaceholderText="VD: DeleteItem, /projects..."
+                                 Height="34"
+                                 CornerRadius="6"
+                                 FontSize="12" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="165">
+                        <TextBlock Text="Từ ngày:" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                        <CalendarDatePicker SelectedDate="{Binding FromDate, Mode=TwoWay}"
+                                            PlaceholderText="Chọn từ ngày..."
+                                            IsTodayHighlighted="True"
+                                            Height="34"
+                                            HorizontalAlignment="Stretch"
+                                            FontSize="12" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="165">
+                        <TextBlock Text="Đến ngày:" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                        <CalendarDatePicker SelectedDate="{Binding ToDate, Mode=TwoWay}"
+                                            PlaceholderText="Chọn đến ngày..."
+                                            IsTodayHighlighted="True"
+                                            Height="34"
+                                            HorizontalAlignment="Stretch"
+                                            FontSize="12" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="4" Margin="0,0,12,4">
+                        <TextBlock Text="Chọn nhanh:" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                        <StackPanel Orientation="Horizontal" Spacing="4" Height="34">
+                            <Button Content="Hôm nay"
+                                    AutomationProperties.Name="Lọc nhật ký hôm nay"
+                                    Command="{Binding ApplyDatePresetCommand}"
+                                    CommandParameter="today"
+                                    IsEnabled="{Binding CanInteract}"
+                                    Padding="10,5"
+                                    Background="#FFFFFF"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    Foreground="#334155"
+                                    FontSize="11"
+                                    CornerRadius="6" />
+                            <Button Content="7 ngày"
+                                    AutomationProperties.Name="Lọc nhật ký 7 ngày gần nhất"
+                                    Command="{Binding ApplyDatePresetCommand}"
+                                    CommandParameter="7d"
+                                    IsEnabled="{Binding CanInteract}"
+                                    Padding="10,5"
+                                    Background="#FFFFFF"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    Foreground="#334155"
+                                    FontSize="11"
+                                    CornerRadius="6" />
+                            <Button Content="30 ngày"
+                                    AutomationProperties.Name="Lọc nhật ký 30 ngày gần nhất"
+                                    Command="{Binding ApplyDatePresetCommand}"
+                                    CommandParameter="30d"
+                                    IsEnabled="{Binding CanInteract}"
+                                    Padding="10,5"
+                                    Background="#FFFFFF"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    Foreground="#334155"
+                                    FontSize="11"
+                                    CornerRadius="6" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="100">
+                        <TextBlock Text="Giới hạn:" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                        <ComboBox ItemsSource="{Binding LimitOptions}"
+                                  SelectedItem="{Binding SelectedLimit, Mode=TwoWay}"
+                                  Height="34"
+                                  CornerRadius="6"
+                                  FontSize="12" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" Margin="0,0,0,4">
+                        <Button Content="🔍 Áp dụng bộ lọc"
+                                AutomationProperties.Name="Áp dụng bộ lọc nhật ký"
+                                Command="{Binding ApplyFilterCommand}"
+                                IsEnabled="{Binding CanInteract}"
+                                Padding="14,7"
+                                Background="#0284C7"
+                                Foreground="#FFFFFF"
+                                FontWeight="SemiBold"
+                                FontSize="12"
+                                CornerRadius="6" />
+
+                        <Button Content="↺ Xóa bộ lọc"
+                                AutomationProperties.Name="Xóa bộ lọc nhật ký"
+                                Command="{Binding ClearFilterCommand}"
+                                IsEnabled="{Binding CanInteract}"
+                                Padding="12,7"
+                                Background="#FFFFFF"
+                                BorderBrush="#CBD5E1"
+                                BorderThickness="1"
+                                Foreground="#334155"
+                                FontSize="12"
+                                CornerRadius="6" />
+                    </StackPanel>
+                </WrapPanel>
+
+                <!-- Status Toggle Pills & Counters -->
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="Kết quả:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,4,0" />
+                        <Button Content="Tất cả"
+                                Command="{Binding SetStatusFilterCommand}"
+                                CommandParameter="all"
+                                Background="{Binding AllStatusBackground}"
+                                Foreground="#0F172A"
+                                Padding="10,4"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                CornerRadius="4" />
+                        <Button Content="Cho phép (Allowed)"
+                                Command="{Binding SetStatusFilterCommand}"
+                                CommandParameter="allowed"
+                                Background="{Binding AllowedStatusBackground}"
+                                Foreground="#166534"
+                                Padding="10,4"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                CornerRadius="4" />
+                        <Button Content="Bị từ chối (Denied)"
+                                Command="{Binding SetStatusFilterCommand}"
+                                CommandParameter="denied"
+                                Background="{Binding DeniedStatusBackground}"
+                                Foreground="#991B1B"
+                                Padding="10,4"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                CornerRadius="4" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <TextBlock Text="{Binding TotalCountText, StringFormat='Hiển thị: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
+                            <TextBlock Text="{Binding LoadedCountText, StringFormat='/ {0}'}" FontSize="12" Foreground="#64748B" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding AllowedCountText, StringFormat='Allowed: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#166534" />
+                        <TextBlock Text="{Binding DeniedCountText, StringFormat='Denied: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#991B1B" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- 4. Table Header -->
+        <Border Grid.Row="3"
+                Background="#F1F5F9"
+                BorderBrush="#CBD5E1"
+                BorderThickness="1"
+                CornerRadius="6,6,0,0"
+                Padding="14,10">
+            <Grid ColumnDefinitions="80,165,130,150,*,100">
+                <TextBlock Grid.Column="0" Text="Seq" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="1" Text="Thời gian (Local)" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="2" Text="Người dùng" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="3" Text="Hành động" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="4" Text="Mục tiêu (Target)" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="5" Text="Kết quả" FontWeight="Bold" FontSize="12" Foreground="#334155" TextAlignment="Right" />
+            </Grid>
+        </Border>
+
+        <!-- 5. Table Body & Empty State -->
+        <Border Grid.Row="4"
+                BorderBrush="#CBD5E1"
+                BorderThickness="1,0,1,1"
+                CornerRadius="0,0,6,6"
+                Background="#FFFFFF">
+            <Panel>
+                <ScrollViewer>
+                    <ItemsControl ItemsSource="{Binding FilteredEntries}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="m:UiAuditEntryItem">
+                                <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="14,10">
+                                    <Grid ColumnDefinitions="80,165,130,150,*,100" VerticalAlignment="Center">
+                                        <TextBlock Grid.Column="0"
+                                                   Text="{Binding SeqText}"
+                                                   FontFamily="Consolas, Cascadia Mono, monospace"
+                                                   FontWeight="SemiBold"
+                                                   FontSize="12"
+                                                   Foreground="#475569"
+                                                   VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding FormattedTime}"
+                                                   FontSize="12"
+                                                   Foreground="#334155"
+                                                   VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Column="2"
+                                                   Text="{Binding UserDisplay}"
+                                                   ToolTip.Tip="{Binding UserTooltip}"
+                                                   FontFamily="Consolas, Cascadia Mono, monospace"
+                                                   FontSize="12"
+                                                   Foreground="#0F172A"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Column="3"
+                                                   Text="{Binding Action}"
+                                                   ToolTip.Tip="{Binding Action}"
+                                                   FontWeight="SemiBold"
+                                                   FontSize="12"
+                                                   Foreground="#0369A1"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Column="4"
+                                                   Text="{Binding Target}"
+                                                   ToolTip.Tip="{Binding Target}"
+                                                   FontFamily="Consolas, Cascadia Mono, monospace"
+                                                   FontSize="12"
+                                                   Foreground="#334155"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Margin="0,0,12,0"
+                                                   VerticalAlignment="Center" />
+
+                                        <Border Grid.Column="5"
+                                                Background="{Binding ResultBadgeBackground}"
+                                                CornerRadius="4"
+                                                Padding="8,3"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding ResultText}"
+                                                       Foreground="{Binding ResultBadgeForeground}"
+                                                       FontSize="11"
+                                                       FontWeight="Bold" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <!-- Error State -->
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="8"
+                            IsVisible="{Binding IsLoadErrorState}">
+                    <TextBlock Text="⚠️" FontSize="30" HorizontalAlignment="Center" />
+                    <TextBlock Text="Không thể tải nhật ký kiểm toán."
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               Foreground="#991B1B"
+                               HorizontalAlignment="Center" />
+                    <Button Content="🔄 Thử lại"
+                            AutomationProperties.Name="Thử tải lại nhật ký kiểm toán"
+                            Command="{Binding RefreshCommand}"
+                            Padding="12,6"
+                            Background="#FEF2F2"
+                            BorderBrush="#FCA5A5"
+                            BorderThickness="1"
+                            Foreground="#991B1B"
+                            CornerRadius="6"
+                            HorizontalAlignment="Center" />
+                </StackPanel>
+
+                <!-- Filter Empty State -->
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="8"
+                            IsVisible="{Binding IsFilterEmptyState}">
+                    <TextBlock Text="📋" FontSize="30" HorizontalAlignment="Center" />
+                    <TextBlock Text="Không có bản ghi kiểm toán nào khớp bộ lọc."
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               Foreground="#475569"
+                               HorizontalAlignment="Center" />
+                    <Button Content="↺ Xóa bộ lọc"
+                            AutomationProperties.Name="Xóa bộ lọc nhật ký"
+                            Command="{Binding ClearFilterCommand}"
+                            Padding="12,6"
+                            Background="#F1F5F9"
+                            Foreground="#334155"
+                            CornerRadius="6"
+                            HorizontalAlignment="Center" />
+                </StackPanel>
+
+                <!-- No Entries Empty State -->
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="8"
+                            IsVisible="{Binding IsNoEntriesEmptyState}">
+                    <TextBlock Text="📋" FontSize="30" HorizontalAlignment="Center" />
+                    <TextBlock Text="Chưa có bản ghi nhật ký kiểm toán nào."
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               Foreground="#475569"
+                               HorizontalAlignment="Center" />
+                    <Button Content="🔄 Tải lại"
+                            AutomationProperties.Name="Tải lại nhật ký kiểm toán"
+                            Command="{Binding RefreshCommand}"
+                            Padding="12,6"
+                            Background="#F1F5F9"
+                            Foreground="#334155"
+                            CornerRadius="6"
+                            HorizontalAlignment="Center" />
+                </StackPanel>
+            </Panel>
+        </Border>
+
+        <!-- 6. Footer Note -->
+        <TextBlock Grid.Row="5"
+                   Text="ℹ️ Chỉ tài khoản có quyền 'audit.view' (Admin / Auditor) mới xem được nhật ký kiểm toán."
+                   FontSize="11"
+                   Foreground="#64748B"
+                   Margin="0,10,0,0" />
+    </Grid>
+</UserControl>

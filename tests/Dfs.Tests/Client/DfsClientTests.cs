@@ -491,6 +491,25 @@ public class DfsClientTests : IAsyncDisposable
         Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.CreateGrantAsync("r", SubjectType.User, "u"))).Code);
         Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.ListGrantsAsync())).Code);
         Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(() => client.RevokeGrantAsync("g"))).Code);
+    public async Task AdminOperations_RequireLogin()
+    {
+        var client = Register(new DfsClient("127.0.0.1:7000"));
+
+        Func<Task>[] operations =
+        [
+            () => client.CreateUserAsync("u", "p"),
+            () => client.ListUsersAsync(),
+            () => client.SetUserDisabledAsync("u", true),
+            () => client.ResetPasswordAsync("u", "p"),
+            () => client.CreateGroupAsync("g"),
+            () => client.ListGroupsAsync(),
+            () => client.SetGroupMemberAsync("g", "u", true),
+            () => client.CreateGrantAsync("r", SubjectType.User, "u"),
+            () => client.ListGrantsAsync(),
+            () => client.RevokeGrantAsync("g"),
+        ];
+        foreach (var operation in operations)
+            Assert.Equal(ErrorCode.Unauthorized, (await Assert.ThrowsAsync<DfsException>(operation)).Code);
     }
 
     [Fact]

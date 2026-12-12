@@ -16,6 +16,19 @@ using Dfs.Shared.Metadata;
 using Dfs.Shared.Security;
 using CreateRoleCommand = Dfs.Shared.Commands.CreateRole;
 using CreateRoleRequest = Dfs.Shared.Messages.CreateRole;
+using CreateUserCommand = Dfs.Shared.Commands.CreateUser;
+using CreateUserRequest = Dfs.Shared.Messages.CreateUser;
+using CreateGroupCommand = Dfs.Shared.Commands.CreateGroup;
+using CreateGroupRequest = Dfs.Shared.Messages.CreateGroup;
+using SetUserDisabledCommand = Dfs.Shared.Commands.SetUserDisabled;
+using SetUserDisabledRequest = Dfs.Shared.Messages.SetUserDisabled;
+using ResetPasswordCommand = Dfs.Shared.Commands.ResetPassword;
+using ResetPasswordRequest = Dfs.Shared.Messages.ResetPassword;
+using SetGroupMemberCommand = Dfs.Shared.Commands.SetGroupMember;
+using SetGroupMemberRequest = Dfs.Shared.Messages.SetGroupMember;
+using RevokeGrantCommand = Dfs.Shared.Commands.RevokeGrant;
+using RevokeGrantRequest = Dfs.Shared.Messages.RevokeGrant;
+using CreateGrantRequest = Dfs.Shared.Messages.CreateGrant;
 using UpdateRoleCommand = Dfs.Shared.Commands.UpdateRole;
 using UpdateRoleRequest = Dfs.Shared.Messages.UpdateRole;
 
@@ -672,6 +685,94 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         new ListAuditResponse(request.RequestId, new ValueList<AuditEntry>(entries)), cancellationToken).ConfigureAwait(false);
                     return;
                 }
+                case MessageType.CreateUser:
+                {
+                    var request = FrameSerialization.DeserializeJson<CreateUserRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    await RequireAdminPermissionAsync(request.Session, Permission.UserManage, null, cancellationToken).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrEmpty(request.Password))
+                        throw new DfsException(ErrorCode.BadRequest, "Username and password are required.");
+                    var userId = "u-" + Guid.NewGuid().ToString("N");
+                    var (hash, salt) = PasswordHasher.HashPassword(request.Password);
+                    await SubmitAdminCommandAsync(new CreateUserCommand(userId, request.Username, hash, salt,
+                        _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, userId).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.CreateUserResponse,
+                        new CreateUserResponse(request.RequestId, new UserInfo(userId, request.Username, false, [])), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListUsers:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListUsers>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    await RequireAdminPermissionAsync(request.Session, Permission.UserManage, null, cancellationToken).ConfigureAwait(false);
+                    var users = await Store.ListUsersAsync(cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListUsersResponse,
+                        new ListUsersResponse(request.RequestId, new ValueList<UserInfo>(users)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.SetUserDisabled:
+                {
+                    var request = FrameSerialization.DeserializeJson<SetUserDisabledRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    await RequireAdminPermissionAsync(request.Session, Permission.UserManage, null, cancellationToken).ConfigureAwait(false);
+                    await SubmitAdminCommandAsync(new SetUserDisabledCommand(request.UserId, request.Disabled,
+                        _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.SetUserDisabledResponse,
+                        new SetUserDisabledResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ResetPassword:
+                {
+                    var request = FrameSerialization.DeserializeJson<ResetPasswordRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    await RequireAdminPermissionAsync(request.Session, Permission.UserManage, null, cancellationToken).ConfigureAwait(false);
+                    if (string.IsNullOrEmpty(request.NewPassword))
+                        throw new DfsException(ErrorCode.BadRequest, "NewPassword is required.");
+                    var (hash, salt) = PasswordHasher.HashPassword(request.NewPassword);
+                    await SubmitAdminCommandAsync(new ResetPasswordCommand(request.UserId, hash, salt,
+                        _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ResetPasswordResponse,
+                        new ResetPasswordResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.CreateGroup:
+                {
+                    var request = FrameSerialization.DeserializeJson<CreateGroupRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    await RequireAdminPermissionAsync(request.Session, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false);
+                    var groupId = "g-" + Guid.NewGuid().ToString("N");
+                    await SubmitAdminCommandAsync(new CreateGroupCommand(groupId, request.Name,
+                        _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, groupId).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.CreateGroupResponse,
+                        new CreateGroupResponse(request.RequestId, new GroupInfo(groupId, request.Name, [])), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListGroups:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListGroups>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    await RequireAdminPermissionAsync(request.Session, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false);
+                    var groups = await Store.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListGroupsResponse,
+                        new ListGroupsResponse(request.RequestId, new ValueList<GroupInfo>(groups)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.SetGroupMember:
+                {
+                    var request = FrameSerialization.DeserializeJson<SetGroupMemberRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    await RequireAdminPermissionAsync(request.Session, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false);
+                    await SubmitAdminCommandAsync(new SetGroupMemberCommand(request.GroupId, request.UserId, request.Member,
+                        _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.SetGroupMemberResponse,
+                        new SetGroupMemberResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
                 case MessageType.CreateRole:
                 {
                     var request = FrameSerialization.DeserializeJson<CreateRoleRequest>(frame.Payload);
@@ -686,6 +787,49 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     await RecordRequestAuditAsync(frame, true, cancellationToken, roleId).ConfigureAwait(false);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.CreateRoleResponse,
                         new CreateRoleResponse(request.RequestId, role), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.CreateGrant:
+                {
+                    var request = FrameSerialization.DeserializeJson<CreateGrantRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var item = await RequireGrantScopeAsync(request.Session, request.Path, cancellationToken).ConfigureAwait(false);
+                    var grantId = "gr-" + Guid.NewGuid().ToString("N");
+                    await SubmitAdminCommandAsync(new SetGrant(grantId, request.RoleId, request.SubjectType,
+                        request.SubjectId, item?.Id, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    var grant = new GrantInfo(grantId, request.RoleId, request.SubjectType, request.SubjectId, item?.Path, item?.Id);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, item?.Path ?? grantId).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.CreateGrantResponse,
+                        new CreateGrantResponse(request.RequestId, grant), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListGrants:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListGrants>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var item = await RequireGrantScopeAsync(request.Session, request.Path, cancellationToken).ConfigureAwait(false);
+                    var grants = await Store.ListGrantsAsync(item?.Id, request.SubjectId, item is null, cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListGrantsResponse,
+                        new ListGrantsResponse(request.RequestId, new ValueList<GrantInfo>(grants)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.RevokeGrant:
+                {
+                    var request = FrameSerialization.DeserializeJson<RevokeGrantRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var user = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(request.GrantId))
+                        throw new DfsException(ErrorCode.BadRequest, "GrantId is required.");
+                    var grant = (await Store.ListGrantsAsync(null, null, false, cancellationToken).ConfigureAwait(false))
+                        .FirstOrDefault(g => g.Id == request.GrantId)
+                        ?? throw new DfsException(ErrorCode.NotFound, "Grant not found.");
+                    await RequirePermissionForUserAsync(user.Id, grant.ItemId is null ? Permission.RoleManage : Permission.ItemShare,
+                        grant.ItemId, cancellationToken).ConfigureAwait(false);
+                    await SubmitAdminCommandAsync(new RevokeGrantCommand(request.GrantId,
+                        _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.RevokeGrantResponse,
+                        new RevokeGrantResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
                     return;
                 }
                 case MessageType.ListRoles:
@@ -767,6 +911,51 @@ public sealed class MetadataServerHost : IAsyncDisposable
         MessageType.CreateUser or MessageType.SetUserDisabled or MessageType.ResetPassword or
         MessageType.CreateGroup or MessageType.SetGroupMember or
         MessageType.CreateGrant or MessageType.RevokeGrant;
+
+    private static void RequireRequestId(string? requestId)
+    {
+        if (string.IsNullOrWhiteSpace(requestId))
+            throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+    }
+
+    private async Task RequireAdminPermissionAsync(string session, string permission, string? itemId,
+        CancellationToken cancellationToken)
+    {
+        var user = await _sessions.RequireActiveUserAsync(session, cancellationToken).ConfigureAwait(false);
+        await RequirePermissionForUserAsync(user.Id, permission, itemId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RequirePermissionForUserAsync(string userId, string permission, string? itemId,
+        CancellationToken cancellationToken)
+    {
+        var decision = await _authorizer.AuthorizeAsync(userId, permission, itemId, cancellationToken).ConfigureAwait(false);
+        if (!decision.Allowed)
+            throw new DfsException(ErrorCode.Forbidden, decision.Reason);
+    }
+
+    private async Task<ItemInfo?> RequireGrantScopeAsync(string session, string? path,
+        CancellationToken cancellationToken)
+    {
+        var user = await _sessions.RequireActiveUserAsync(session, cancellationToken).ConfigureAwait(false);
+        if (path is null)
+        {
+            await RequirePermissionForUserAsync(user.Id, Permission.RoleManage, null, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        if (!NamespacePath.TryParseAbsolute(path, out var segments) || segments.Length == 0)
+            throw new DfsException(ErrorCode.BadRequest, "Grant path must name a file or folder.");
+        var item = await Store.FindItemByPathAsync(path, cancellationToken).ConfigureAwait(false)
+            ?? throw new DfsException(ErrorCode.NotFound, "Grant item not found.");
+        await RequirePermissionForUserAsync(user.Id, Permission.ItemShare, item.Id, cancellationToken).ConfigureAwait(false);
+        return item;
+    }
+
+    private async Task SubmitAdminCommandAsync(IMetadataCommand command, CancellationToken cancellationToken)
+    {
+        var result = await Store.SubmitAsync(command, cancellationToken).ConfigureAwait(false);
+        if (!result.Success)
+            throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Admin change failed.", result.Details);
+    }
 
     private async Task RequireRoleManagerAsync(string session, CancellationToken cancellationToken)
     {

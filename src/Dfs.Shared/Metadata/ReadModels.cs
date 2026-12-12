@@ -25,6 +25,14 @@ public sealed record SessionRecord(string Token, string UserId, DateTime Expires
 /// <param name="Servers">Addresses of the Data Servers holding the chunk (always a list).</param>
 public sealed record ChunkRecord(int Index, string ChunkId, long Size, string Sha256, ValueList<string> Servers);
 
+/// <summary>Chunk of a committed file version with raw server ids from <c>chunk_locations</c>.</summary>
+/// <param name="Index">Zero-based index of the chunk in the file.</param>
+/// <param name="ChunkId">Id of the chunk.</param>
+/// <param name="Size">Size in bytes.</param>
+/// <param name="Sha256">Lower-case hex SHA-256.</param>
+/// <param name="ServerIds">Ids of the Data Servers recorded in <c>chunk_locations</c>.</param>
+public sealed record ChunkLocationRecord(int Index, string ChunkId, long Size, string Sha256, ValueList<string> ServerIds);
+
 /// <summary>Upload that was started and not yet committed or aborted.</summary>
 /// <param name="UploadId">Id of the upload.</param>
 /// <param name="ItemId">Id of the file.</param>

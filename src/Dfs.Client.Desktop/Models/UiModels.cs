@@ -155,6 +155,7 @@ public sealed class UiTransferItem : INotifyPropertyChanged
     private int _progress;
     private string _status = "Khởi tạo";
     private string _speed = "0.0 MB/s";
+    private string _etaText = "--";
     private bool _isActive = true;
     private bool _isCompleted;
     private bool _isFailed;
@@ -212,6 +213,19 @@ public sealed class UiTransferItem : INotifyPropertyChanged
             {
                 _speed = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Speed)));
+            }
+        }
+    }
+
+    public string EtaText
+    {
+        get => _etaText;
+        set
+        {
+            if (_etaText != value)
+            {
+                _etaText = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EtaText)));
             }
         }
     }
@@ -294,6 +308,7 @@ public sealed class UiTransferItem : INotifyPropertyChanged
         IsCancelled = true;
         Status = "Đã hủy bởi người dùng";
         Speed = "0 MB/s";
+        EtaText = "--";
     }
 }
 
@@ -329,6 +344,11 @@ public sealed class UiNodeItem
         if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
         return $"{bytes / (1024.0 * 1024.0):F2} MB";
     }
+}
+
+public sealed record UiAdminOption(string Id, string DisplayLabel)
+{
+    public override string ToString() => DisplayLabel;
 }
 
 public sealed class UiUserItem : INotifyPropertyChanged
@@ -380,6 +400,7 @@ public sealed class UiUserItem : INotifyPropertyChanged
     {
         Id = raw.Id;
         Username = raw.Username;
+        GroupIds = [.. raw.GroupIds];
         _disabled = raw.Disabled;
         _groupsText = raw.GroupIds.Count > 0 ? string.Join(", ", raw.GroupIds) : "Không có";
     }
@@ -388,9 +409,13 @@ public sealed class UiUserItem : INotifyPropertyChanged
     {
         Id = id;
         Username = username;
+        GroupIds = [];
         _disabled = disabled;
         _groupsText = groups;
     }
+
+    public System.Collections.Generic.List<string> GroupIds { get; }
+    public string DisplayLabel => $"{Username} ({Id})";
 }
 
 public sealed class UiGroupItem : INotifyPropertyChanged
@@ -399,7 +424,9 @@ public sealed class UiGroupItem : INotifyPropertyChanged
     private string _memberCountText = "";
 
     public string Id { get; }
+    public string DisplayLabel => $"{Name} ({Id})";
     public ObservableCollection<string> Members { get; } = [];
+    public ObservableCollection<UiAdminOption> MemberItems { get; } = [];
 
     public string Name
     {
@@ -410,6 +437,7 @@ public sealed class UiGroupItem : INotifyPropertyChanged
             {
                 _name = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayLabel)));
             }
         }
     }
@@ -435,6 +463,7 @@ public sealed class UiGroupItem : INotifyPropertyChanged
         _name = raw.Name;
         foreach (var m in raw.MemberIds) Members.Add(m);
         _memberCountText = $"{Members.Count} thành viên";
+        SyncMemberItems();
     }
 
     public UiGroupItem(string id, string name, int count)
@@ -443,23 +472,42 @@ public sealed class UiGroupItem : INotifyPropertyChanged
         _name = name;
         _memberCountText = $"{count} thành viên";
     }
+
+    public void SyncMemberItems(System.Collections.Generic.IReadOnlyDictionary<string, string>? userNamesById = null)
+    {
+        MemberItems.Clear();
+        foreach (var memberId in Members)
+        {
+            var label = userNamesById != null && userNamesById.TryGetValue(memberId, out var username)
+                ? $"{username} ({memberId})"
+                : memberId;
+            MemberItems.Add(new UiAdminOption(memberId, label));
+        }
+        MemberCountText = $"{Members.Count} thành viên";
+    }
 }
 
 public sealed class UiGrantItem
 {
     public string Id { get; }
     public string RoleId { get; }
+    public string RoleDisplay { get; }
     public string Subject { get; }
+    public string SubjectDisplay { get; }
     public string TargetPath { get; }
     public string InheritText { get; }
     public string SourceText { get; }
     public bool CanRevoke => !SourceText.StartsWith("Kế thừa", StringComparison.OrdinalIgnoreCase);
 
-    public UiGrantItem(GrantInfo raw)
+    public UiGrantItem(GrantInfo raw, string? roleName = null, string? subjectDisplayName = null)
     {
         Id = raw.Id;
         RoleId = raw.RoleId;
+        RoleDisplay = string.IsNullOrWhiteSpace(roleName) ? raw.RoleId : roleName;
         Subject = $"{raw.SubjectType}: {raw.SubjectId}";
+        SubjectDisplay = string.IsNullOrWhiteSpace(subjectDisplayName)
+            ? Subject
+            : $"{raw.SubjectType}: {subjectDisplayName}";
         TargetPath = raw.Path ?? "(Hệ thống toàn cục)";
         InheritText = "Kế thừa";
         SourceText = raw.Path != null ? "Trực tiếp" : "Toàn cục";
@@ -469,7 +517,9 @@ public sealed class UiGrantItem
     {
         Id = id;
         RoleId = roleId;
+        RoleDisplay = roleId;
         Subject = subject;
+        SubjectDisplay = subject;
         TargetPath = path;
         InheritText = inherit ? "Có" : "Không";
         SourceText = source;
@@ -616,6 +666,79 @@ public sealed class UiDataServerItem
         if (elapsed.TotalHours < 24)
             return $"{(int)elapsed.TotalHours}h trước";
         return $"{(int)elapsed.TotalDays}d trước";
+    }
+}
+
+public sealed class UiRoleItem
+{
+    public RoleInfo Raw { get; }
+    public string Id => Raw.Id;
+    public string Name => Raw.Name;
+    public RoleScope Scope => Raw.Scope;
+    public bool BuiltIn => Raw.BuiltIn;
+    public System.Collections.Generic.IReadOnlyList<string> Permissions => Raw.Permissions;
+
+    public string ScopeLabel => Scope == RoleScope.System ? "System" : "Item";
+    public string ScopeBadgeBackground => Scope == RoleScope.System ? "#EDE9FE" : "#E0F2FE";
+    public string ScopeBadgeForeground => Scope == RoleScope.System ? "#5B21B6" : "#0369A1";
+    public string KindLabel => BuiltIn ? "Mặc định" : "Tùy chỉnh";
+    public string DisplayPrefix => BuiltIn ? "🔒 " : "★ ";
+    public bool IsEditable => !BuiltIn;
+    public string PermissionCountText => $"{Permissions.Count} quyền";
+
+    public UiRoleItem(RoleInfo raw)
+    {
+        Raw = raw ?? throw new ArgumentNullException(nameof(raw));
+    }
+}
+
+public sealed class UiPermissionItem : INotifyPropertyChanged
+{
+    private bool _isChecked;
+    private bool _isEnabled = true;
+    private readonly Action? _onChanged;
+
+    public string Key { get; }
+    public string Description { get; }
+    public RoleScope Scope { get; }
+
+    public bool IsChecked
+    {
+        get => _isChecked;
+        set
+        {
+            if (_isChecked != value)
+            {
+                _isChecked = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChecked)));
+                _onChanged?.Invoke();
+            }
+        }
+    }
+
+    public bool IsEnabled
+    {
+        get => _isEnabled;
+        set
+        {
+            if (_isEnabled != value)
+            {
+                _isEnabled = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEnabled)));
+            }
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public UiPermissionItem(string key, string description, RoleScope scope, bool isChecked, bool isEnabled = true, Action? onChanged = null)
+    {
+        Key = key;
+        Description = description;
+        Scope = scope;
+        _isChecked = isChecked;
+        _isEnabled = isEnabled;
+        _onChanged = onChanged;
     }
 }
 

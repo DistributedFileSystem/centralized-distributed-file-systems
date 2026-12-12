@@ -33,6 +33,7 @@ public interface IMetadataStateApplier : IDisposable
     Task<IReadOnlyList<ItemInfo>> ListChildrenAsync(string folderId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<VersionInfo>> ListVersionsAsync(string itemId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ChunkRecord>> GetVersionChunksAsync(string itemId, int version, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ChunkLocationRecord>> GetVersionChunkLocationsAsync(string itemId, int version, CancellationToken cancellationToken = default);
     Task<UploadRecord?> FindUploadAsync(string uploadId, CancellationToken cancellationToken = default);
     Task<UserCredentials?> FindUserByNameAsync(string username, CancellationToken cancellationToken = default);
     Task<UserCredentials?> FindUserByIdAsync(string userId, CancellationToken cancellationToken = default);

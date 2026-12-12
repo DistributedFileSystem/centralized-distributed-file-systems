@@ -197,6 +197,19 @@
                                 FontWeight="SemiBold"
                                 FontSize="12" />
 
+                        <Button Content="🧬 Bản sao"
+                                Command="{Binding OpenReplicationStatusDialogCommand}"
+                                IsEnabled="{Binding CanOpenReplicationStatus}"
+                                ToolTip.Tip="Xem trạng thái nhân bản dữ liệu của tệp tin"
+                                Padding="10,5"
+                                CornerRadius="4"
+                                Background="#F8FAFC"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1"
+                                Foreground="#475569"
+                                FontWeight="SemiBold"
+                                FontSize="12" />
+
                         <Button Content="✏️ Đổi tên"
                                 Command="{Binding OpenRenameDialogCommand}"
                                 IsEnabled="{Binding CanDeleteOrRename}"
@@ -307,6 +320,10 @@
                                             <MenuItem Header="📜 Lịch sử phiên bản..."
                                                       IsVisible="{Binding !IsFolder}"
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenVersionHistoryDialogCommand}"
+                                                      CommandParameter="{Binding}" />
+                                            <MenuItem Header="🧬 Trạng thái bản sao..."
+                                                      IsVisible="{Binding !IsFolder}"
+                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenReplicationStatusDialogCommand}"
                                                       CommandParameter="{Binding}" />
                                             <Separator />
                                             <MenuItem Header="✏️ Đổi tên (F2)"
@@ -565,6 +582,16 @@
             <views:VersionHistoryView DataContext="{Binding VersionHistoryVm}"
                                       HorizontalAlignment="Center"
                                       VerticalAlignment="Center" />
+        </Border>
+
+        <!-- MODAL OVERLAY: Replication Status Dialog -->
+        <Border Background="#80000000"
+                IsVisible="{Binding IsReplicationStatusDialogOpen}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+            <views:ReplicationStatusView DataContext="{Binding ReplicationStatusVm}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
         </Border>
     </Grid>
 </UserControl>

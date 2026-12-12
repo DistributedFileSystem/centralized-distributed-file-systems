@@ -1,0 +1,340 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Dfs.Client.Desktop.ViewModels"
+             xmlns:models="using:Dfs.Client.Desktop.Models"
+             x:Class="Dfs.Client.Desktop.Views.ReplicationStatusView"
+             x:DataType="vm:ReplicationStatusViewModel"
+             Background="Transparent">
+
+    <UserControl.Styles>
+        <Style Selector="Button.filter-btn">
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Background" Value="#F1F5F9" />
+            <Setter Property="BorderBrush" Value="#CBD5E1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#334155" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.filter-btn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#E2E8F0" />
+            <Setter Property="BorderBrush" Value="#94A3B8" />
+            <Setter Property="Foreground" Value="#0F172A" />
+        </Style>
+        <Style Selector="Button.filter-btn.active">
+            <Setter Property="Background" Value="#0F172A" />
+            <Setter Property="BorderBrush" Value="#0F172A" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.filter-btn.active:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#1E293B" />
+            <Setter Property="BorderBrush" Value="#1E293B" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+    </UserControl.Styles>
+
+    <Border Background="#FFFFFF"
+            CornerRadius="8"
+            BorderBrush="#E2E8F0"
+            BorderThickness="1"
+            BoxShadow="0 10 25 0 #25000000"
+            Padding="24"
+            Margin="24"
+            MaxWidth="920"
+            MaxHeight="680"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+            <!-- Header Row -->
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="{Binding Title}"
+                               FontSize="17"
+                               FontWeight="Bold"
+                               Foreground="#0F172A"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding FileHeaderSummary}"
+                               FontSize="12"
+                               Foreground="#475569"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding PlacementPolicyText}"
+                               FontSize="11"
+                               Foreground="#64748B"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+
+                <Button Grid.Column="1"
+                        Content="✕"
+                        Command="{Binding CloseCommand}"
+                        Background="Transparent"
+                        Foreground="#64748B"
+                        FontSize="16"
+                        FontWeight="Bold"
+                        Padding="8,4"
+                        Cursor="Hand"
+                        VerticalAlignment="Top" />
+            </Grid>
+
+            <!-- Overall Health & Summary Banner -->
+            <Border Grid.Row="1"
+                    IsVisible="{Binding HasData}"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12,10"
+                    Margin="0,0,0,10">
+                <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                    <Border Grid.Column="0"
+                            Background="{Binding OverallHealthBackground}"
+                            BorderBrush="{Binding OverallHealthBorder}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="10,4"
+                            Margin="0,0,12,0">
+                        <TextBlock Text="{Binding OverallHealthLabel}"
+                                   FontWeight="Bold"
+                                   FontSize="12"
+                                   Foreground="{Binding OverallHealthForeground}" />
+                    </Border>
+
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding OverallSummaryText}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#334155"
+                               TextWrapping="Wrap"
+                               Margin="0,0,12,0"
+                               VerticalAlignment="Center" />
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Border Background="#DCFCE7" CornerRadius="4" Padding="6,2">
+                            <TextBlock Text="{Binding HealthyChunks, StringFormat='Healthy: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#166534" />
+                        </Border>
+                        <Border Background="#FEF3C7" CornerRadius="4" Padding="6,2">
+                            <TextBlock Text="{Binding UnderReplicatedChunks, StringFormat='Under: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#92400E" />
+                        </Border>
+                        <Border Background="#FEE2E2" CornerRadius="4" Padding="6,2">
+                            <TextBlock Text="{Binding UnavailableChunks, StringFormat='Unavailable: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#991B1B" />
+                        </Border>
+                        <Border Background="#E0F2FE" CornerRadius="4" Padding="6,2">
+                            <TextBlock Text="{Binding OverReplicatedChunks, StringFormat='Over: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#0369A1" />
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Filter & Refresh Row -->
+            <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Bộ lọc:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,8,4" />
+                    <Button Content="{Binding AllFilterText}"
+                            Command="{Binding FilterAllCommand}"
+                            Classes="filter-btn"
+                            Classes.active="{Binding IsAllFilter}"
+                            Margin="0,0,8,4" />
+                    <Button Content="{Binding HealthyFilterText}"
+                            Command="{Binding FilterHealthyCommand}"
+                            Classes="filter-btn"
+                            Classes.active="{Binding IsHealthyFilter}"
+                            Margin="0,0,8,4" />
+                    <Button Content="{Binding MissingReplicasFilterText}"
+                            Command="{Binding FilterMissingReplicasCommand}"
+                            Classes="filter-btn"
+                            Classes.active="{Binding IsMissingReplicasFilter}"
+                            Margin="0,0,8,4" />
+                </WrapPanel>
+
+                <Button Grid.Column="1"
+                        Content="🔄 Làm mới"
+                        Command="{Binding RefreshCommand}"
+                        Padding="12,5"
+                        FontSize="12"
+                        FontWeight="SemiBold"
+                        CornerRadius="4"
+                        Background="#0284C7"
+                        Foreground="#FFFFFF"
+                        Cursor="Hand"
+                        VerticalAlignment="Top" />
+            </Grid>
+
+            <!-- Loading / Error Banners -->
+            <StackPanel Grid.Row="3" Spacing="6" Margin="0,0,0,8">
+                <Border IsVisible="{Binding IsLoading}"
+                        Background="#EFF6FF"
+                        BorderBrush="#BFDBFE"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="12,8">
+                    <TextBlock Text="Đang tải trạng thái nhân bản từ Metadata Server..."
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#1D4ED8" />
+                </Border>
+
+                <Border IsVisible="{Binding HasError}"
+                        Background="#FEF2F2"
+                        BorderBrush="#FCA5A5"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="12,8">
+                    <TextBlock Text="{Binding ErrorMessage}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#991B1B"
+                               TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
+
+            <!-- Chunk Table & Replica Details -->
+            <Border Grid.Row="4"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Margin="0,0,0,12">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <Grid RowDefinitions="Auto,*" MinWidth="680">
+                    <Border Grid.Row="0" Background="#F1F5F9" Padding="12,8" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
+                        <Grid ColumnDefinitions="65,120,80,95,80,125,*">
+                            <TextBlock Grid.Column="0" Text="Chunk #" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                            <TextBlock Grid.Column="1" Text="Chunk ID" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                            <TextBlock Grid.Column="2" Text="Kích thước" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                            <TextBlock Grid.Column="3" Text="Alive / Target" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                            <TextBlock Grid.Column="4" Text="Hosts" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                            <TextBlock Grid.Column="5" Text="Placement &amp; Health" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                            <TextBlock Grid.Column="6" Text="Chi tiết bản sao (Node / Address / Host / Domain)" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                        </Grid>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock IsVisible="{Binding IsEmptyChunks}"
+                                       Text="Không có chunk nào khớp bộ lọc hiện tại (hoặc tệp rỗng 0 byte)."
+                                       FontSize="12"
+                                       FontStyle="Italic"
+                                       Foreground="#64748B"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,24" />
+
+                            <ItemsControl ItemsSource="{Binding FilteredChunks}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:UiReplicationChunkItem">
+                                        <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,8">
+                                            <Grid ColumnDefinitions="65,120,80,95,80,125,*">
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding Index}"
+                                                           FontWeight="SemiBold"
+                                                           FontSize="12"
+                                                           Foreground="#0F172A"
+                                                           VerticalAlignment="Top" />
+
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding ChunkId}"
+                                                           FontFamily="Consolas,Cascadia Code,Monospace"
+                                                           FontSize="11"
+                                                           Foreground="#0369A1"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           VerticalAlignment="Top" />
+
+                                                <TextBlock Grid.Column="2"
+                                                           Text="{Binding FormattedSize}"
+                                                           FontSize="12"
+                                                           Foreground="#334155"
+                                                           VerticalAlignment="Top" />
+
+                                                <StackPanel Grid.Column="3" Spacing="2" VerticalAlignment="Top">
+                                                    <TextBlock Text="{Binding ReplicaCountText}" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" />
+                                                    <TextBlock Text="{Binding TotalReplicasText}" FontSize="10" Foreground="#64748B" />
+                                                </StackPanel>
+
+                                                <TextBlock Grid.Column="4"
+                                                           Text="{Binding DistinctHostsText}"
+                                                           FontSize="12"
+                                                           Foreground="#334155"
+                                                           VerticalAlignment="Top" />
+
+                                                <StackPanel Grid.Column="5" Spacing="4" VerticalAlignment="Top" Margin="0,0,8,0">
+                                                    <Border Background="{Binding HealthBadgeBackground}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left">
+                                                        <TextBlock Text="{Binding HealthLabel}" FontSize="10" FontWeight="Bold" Foreground="{Binding HealthBadgeForeground}" />
+                                                    </Border>
+                                                    <Border Background="{Binding PlacementBackground}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left">
+                                                        <TextBlock Text="{Binding PlacementText}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding PlacementForeground}" />
+                                                    </Border>
+                                                </StackPanel>
+
+                                                <ItemsControl Grid.Column="6" ItemsSource="{Binding Replicas}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="models:UiReplicationReplicaItem">
+                                                            <Border Background="#F8FAFC" CornerRadius="4" Padding="6,4" Margin="0,0,0,4">
+                                                                <Grid ColumnDefinitions="Auto,*,Auto">
+                                                                    <Border Grid.Column="0"
+                                                                            Background="{Binding BadgeBackground}"
+                                                                            CornerRadius="3"
+                                                                            Padding="5,1"
+                                                                            Margin="0,0,6,0"
+                                                                            VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding StatusLabel}"
+                                                                                   FontSize="10"
+                                                                                   FontWeight="Bold"
+                                                                                   Foreground="{Binding BadgeForeground}" />
+                                                                    </Border>
+                                                                    <StackPanel Grid.Column="1" Spacing="1">
+                                                                        <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="#0F172A">
+                                                                            <Run Text="{Binding NodeId}" />
+                                                                            <Run Text=" · " />
+                                                                            <Run Text="{Binding AddressText}" />
+                                                                        </TextBlock>
+                                                                        <TextBlock FontSize="10" Foreground="#64748B">
+                                                                            <Run Text="Host: " />
+                                                                            <Run Text="{Binding HostText}" />
+                                                                            <Run Text=" | Domain: " />
+                                                                            <Run Text="{Binding PlacementDomainText}" />
+                                                                        </TextBlock>
+                                                                    </StackPanel>
+                                                                </Grid>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+                </ScrollViewer>
+            </Border>
+
+            <!-- Bottom Context Note & Close Button -->
+            <Grid Grid.Row="5" ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0"
+                           Text="{Binding ContextNoteText}"
+                           FontSize="11"
+                           FontStyle="Italic"
+                           Foreground="#64748B"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"
+                           Margin="0,0,16,0" />
+
+                <Button Grid.Column="1"
+                        Content="Đóng"
+                        Command="{Binding CloseCommand}"
+                        Padding="20,8"
+                        Background="#F1F5F9"
+                        Foreground="#334155"
+                        FontWeight="SemiBold"
+                        FontSize="12"
+                        CornerRadius="6"
+                        BorderBrush="#CBD5E1"
+                        BorderThickness="1"
+                        Cursor="Hand"
+                        VerticalAlignment="Center" />
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>

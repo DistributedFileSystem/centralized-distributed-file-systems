@@ -197,6 +197,19 @@
                                 FontWeight="SemiBold"
                                 FontSize="12" />
 
+                        <Button Content="🧬 Bản sao"
+                                Command="{Binding OpenReplicationStatusDialogCommand}"
+                                IsEnabled="{Binding CanOpenReplicationStatus}"
+                                ToolTip.Tip="Xem trạng thái nhân bản dữ liệu của tệp tin"
+                                Padding="10,5"
+                                CornerRadius="4"
+                                Background="#F8FAFC"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1"
+                                Foreground="#475569"
+                                FontWeight="SemiBold"
+                                FontSize="12" />
+
                         <Button Content="✏️ Đổi tên"
                                 Command="{Binding OpenRenameDialogCommand}"
                                 IsEnabled="{Binding CanDeleteOrRename}"

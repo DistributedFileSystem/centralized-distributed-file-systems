@@ -396,7 +396,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             var target = param as UiFileItem ?? SelectedItem;
             if (target == null || target.IsFolder) return;
 
-            ReplicationStatusVm?.Dispose();
+            var previousVm = ReplicationStatusVm;
             ReplicationStatusVm = new ReplicationStatusViewModel(
                 _client,
                 target.Raw.Id,
@@ -405,6 +405,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 onClose: CloseReplicationStatusDialog,
                 version: 0);
 
+            previousVm?.Dispose();
             IsReplicationStatusDialogOpen = true;
             _ = ReplicationStatusVm.LoadAsync();
         });
@@ -845,7 +846,14 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     private void CloseReplicationStatusDialog()
     {
-        ReplicationStatusVm?.Dispose();
+        var vm = ReplicationStatusVm;
+        if (vm is null && !IsReplicationStatusDialogOpen)
+        {
+            return;
+        }
+
+        ReplicationStatusVm = null;
         IsReplicationStatusDialogOpen = false;
+        vm?.Dispose();
     }
 }

@@ -322,6 +322,249 @@ public sealed class ReplicationStatusViewModelTests
 
         browser.CloseReplicationStatusDialogCommand.Execute(null);
         Assert.False(browser.IsReplicationStatusDialogOpen);
+        Assert.Null(browser.ReplicationStatusVm);
+
+        // Idempotent close should not throw or fail
+        browser.CloseReplicationStatusDialogCommand.Execute(null);
+        Assert.False(browser.IsReplicationStatusDialogOpen);
+        Assert.Null(browser.ReplicationStatusVm);
+    }
+
+    [Fact]
+    public async Task LoadAsync_SynchronousClientResult_ResetsLoadingAndActiveTask()
+    {
+        var callCount = 0;
+        var stub = new InterceptingClient(new FakeDfsClient(), (_, _, _) =>
+        {
+            var count = Interlocked.Increment(ref callCount);
+            return Task.FromResult(BuildResponse(
+                count == 1 ? ReplicationHealth.Healthy : ReplicationHealth.OverReplicated,
+                healthy: 1, under: 0, unavailable: 0, over: count == 1 ? 0 : 1));
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+
+        await vm.LoadAsync();
+        Assert.Equal(1, callCount);
+        Assert.False(vm.IsLoading);
+        Assert.True(vm.RefreshCommand.CanExecute(null));
+        Assert.True(vm.HasData);
+        Assert.Equal("HEALTHY", vm.OverallHealthLabel);
+        Assert.DoesNotContain("FR-24", vm.ContextNoteText, StringComparison.OrdinalIgnoreCase);
+
+        // Subsequent LoadAsync must trigger a new request (proving _activeLoadTask was reset)
+        await vm.LoadAsync();
+        Assert.Equal(2, callCount);
+        Assert.False(vm.IsLoading);
+        Assert.Equal("OVER-REPLICATED", vm.OverallHealthLabel);
+    }
+
+    [Fact]
+    public async Task LoadAsync_ConsecutiveLoads_SequentialAndConcurrent_WorkAndResetState()
+    {
+        var callCount = 0;
+        var firstTcs = new TaskCompletionSource<ReplicationStatusResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondTcs = new TaskCompletionSource<ReplicationStatusResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var stub = new InterceptingClient(new FakeDfsClient(), (_, _, _) =>
+        {
+            var n = Interlocked.Increment(ref callCount);
+            return n == 1 ? firstTcs.Task : secondTcs.Task;
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+
+        var load1 = vm.LoadAsync();
+        var load1Duplicate = vm.LoadAsync();
+        Assert.Same(load1, load1Duplicate);
+        Assert.True(vm.IsLoading);
+        Assert.Equal(1, callCount);
+
+        firstTcs.SetResult(BuildResponse(ReplicationHealth.Healthy, 1, 0, 0, 0));
+        await Task.WhenAll(load1, load1Duplicate);
+
+        Assert.False(vm.IsLoading);
+        Assert.Equal("HEALTHY", vm.OverallHealthLabel);
+
+        // Second sequential load starts a fresh request
+        var load2 = vm.LoadAsync();
+        Assert.NotSame(load1, load2);
+        Assert.True(vm.IsLoading);
+        Assert.Equal(2, callCount);
+
+        secondTcs.SetResult(BuildResponse(ReplicationHealth.UnderReplicated, 0, 1, 0, 0));
+        await load2;
+
+        Assert.False(vm.IsLoading);
+        Assert.Equal("UNDER-REPLICATED", vm.OverallHealthLabel);
+    }
+
+    [Fact]
+    public async Task CancelPendingLoad_WhileLoading_ResetsLoadingAndAllowsNewLoad()
+    {
+        var callCount = 0;
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondTcs = new TaskCompletionSource<ReplicationStatusResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var stub = new InterceptingClient(new FakeDfsClient(), async (_, _, ct) =>
+        {
+            var n = Interlocked.Increment(ref callCount);
+            if (n == 1)
+            {
+                firstStarted.SetResult();
+                await Task.Delay(TimeSpan.FromSeconds(10), ct);
+                return BuildResponse();
+            }
+
+            return await secondTcs.Task;
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+
+        var load1 = vm.LoadAsync();
+        await firstStarted.Task;
+        Assert.True(vm.IsLoading);
+
+        vm.CancelPendingLoad();
+        await load1;
+
+        Assert.False(vm.IsLoading);
+        Assert.False(vm.HasError);
+        Assert.True(vm.RefreshCommand.CanExecute(null));
+
+        var load2 = vm.LoadAsync();
+        Assert.Equal(2, callCount);
+        Assert.True(vm.IsLoading);
+        secondTcs.SetResult(BuildResponse(ReplicationHealth.Healthy, 1, 0, 0, 0));
+        await load2;
+
+        Assert.False(vm.IsLoading);
+        Assert.True(vm.HasData);
+    }
+
+    [Fact]
+    public async Task Dispose_WhileLoading_CancelsAndResetsLoadingAndIgnoresFutureLoads()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callCount = 0;
+
+        var stub = new InterceptingClient(new FakeDfsClient(), async (_, _, ct) =>
+        {
+            Interlocked.Increment(ref callCount);
+            started.SetResult();
+            await Task.Delay(TimeSpan.FromSeconds(10), ct);
+            return BuildResponse();
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+
+        var loadTask = vm.LoadAsync();
+        await started.Task;
+        Assert.True(vm.IsLoading);
+
+        vm.Dispose();
+        await loadTask;
+
+        Assert.False(vm.IsLoading);
+        Assert.False(vm.HasError);
+
+        await vm.LoadAsync();
+        Assert.Equal(1, callCount);
+        Assert.False(vm.IsLoading);
+    }
+
+    [Fact]
+    public async Task StaleRequestCompletingAfterNewRequest_DoesNotOverwriteStateOrResetLoading()
+    {
+        var callCount = 0;
+        var req1Tcs = new TaskCompletionSource<ReplicationStatusResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var req2Tcs = new TaskCompletionSource<ReplicationStatusResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var stub = new InterceptingClient(new FakeDfsClient(), (_, _, _) =>
+        {
+            var n = Interlocked.Increment(ref callCount);
+            // Intentionally ignore CancellationToken on req1 to simulate an old request completing late
+            return n == 1 ? req1Tcs.Task : req2Tcs.Task;
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+
+        var req1 = vm.LoadAsync();
+        Assert.True(vm.IsLoading);
+
+        // Cancel req1 and immediately start req2 before req1 finishes
+        vm.CancelPendingLoad();
+        var req2 = vm.LoadAsync();
+        Assert.Equal(2, callCount);
+        Assert.True(vm.IsLoading);
+
+        // Case A: req2 completes first with Healthy, then stale req1 fails/returns Unavailable
+        req2Tcs.SetResult(BuildResponse(ReplicationHealth.Healthy, 1, 0, 0, 0));
+        await req2;
+        Assert.False(vm.IsLoading);
+        Assert.Equal("HEALTHY", vm.OverallHealthLabel);
+
+        req1Tcs.SetResult(BuildResponse(ReplicationHealth.Unavailable, 0, 0, 1, 0));
+        await req1;
+
+        // Stale req1 must NOT overwrite req2's result or error state
+        Assert.False(vm.IsLoading);
+        Assert.False(vm.HasError);
+        Assert.True(vm.HasData);
+        Assert.Equal("HEALTHY", vm.OverallHealthLabel);
+    }
+
+    [Fact]
+    public async Task StaleRequestCompletingWhileNewRequestInFlight_DoesNotClearLoadingState()
+    {
+        var callCount = 0;
+        var req1Tcs = new TaskCompletionSource<ReplicationStatusResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var req2Tcs = new TaskCompletionSource<ReplicationStatusResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var req3Tcs = new TaskCompletionSource<ReplicationStatusResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var stub = new InterceptingClient(new FakeDfsClient(), (_, _, _) =>
+        {
+            var n = Interlocked.Increment(ref callCount);
+            return n switch
+            {
+                1 => req1Tcs.Task,
+                2 => req2Tcs.Task,
+                _ => req3Tcs.Task
+            };
+        });
+
+        var vm = new ReplicationStatusViewModel(stub, "i-1", "/a.bin", "a.bin", () => { });
+
+        var req1 = vm.LoadAsync();
+        vm.CancelPendingLoad();
+        var req2 = vm.LoadAsync();
+        Assert.True(vm.IsLoading);
+
+        // Stale req1 fails while req2 is still in flight
+        req1Tcs.SetException(new DfsException(ErrorCode.Unavailable, "stale failure"));
+        await req1;
+
+        // req2 is still active: IsLoading must remain true, no error, and concurrent LoadAsync must still return req2
+        Assert.True(vm.IsLoading);
+        Assert.False(vm.HasError);
+        var dedup = vm.LoadAsync();
+        Assert.Same(req2, dedup);
+        Assert.Equal(2, callCount);
+
+        // Complete req2
+        req2Tcs.SetResult(BuildResponse(ReplicationHealth.Healthy, 1, 0, 0, 0));
+        await req2;
+
+        Assert.False(vm.IsLoading);
+        Assert.Equal("HEALTHY", vm.OverallHealthLabel);
+
+        // New load after req2 completes must start req3 (proving _activeLoadTask was reset)
+        var req3 = vm.LoadAsync();
+        Assert.Equal(3, callCount);
+        req3Tcs.SetResult(BuildResponse(ReplicationHealth.OverReplicated, 0, 0, 0, 1));
+        await req3;
+        Assert.False(vm.IsLoading);
+        Assert.Equal("OVER-REPLICATED", vm.OverallHealthLabel);
     }
 
     private sealed class InterceptingClient(

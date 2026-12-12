@@ -6,14 +6,47 @@
              x:DataType="vm:ReplicationStatusViewModel"
              Background="Transparent">
 
+    <UserControl.Styles>
+        <Style Selector="Button.filter-btn">
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Background" Value="#F1F5F9" />
+            <Setter Property="BorderBrush" Value="#CBD5E1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#334155" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.filter-btn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#E2E8F0" />
+            <Setter Property="BorderBrush" Value="#94A3B8" />
+            <Setter Property="Foreground" Value="#0F172A" />
+        </Style>
+        <Style Selector="Button.filter-btn.active">
+            <Setter Property="Background" Value="#0F172A" />
+            <Setter Property="BorderBrush" Value="#0F172A" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.filter-btn.active:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#1E293B" />
+            <Setter Property="BorderBrush" Value="#1E293B" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+    </UserControl.Styles>
+
     <Border Background="#FFFFFF"
             CornerRadius="8"
             BorderBrush="#E2E8F0"
             BorderThickness="1"
             BoxShadow="0 10 25 0 #25000000"
             Padding="24"
-            Width="920"
-            MaxHeight="680">
+            Margin="24"
+            MaxWidth="920"
+            MaxHeight="680"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center">
         <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
             <!-- Header Row -->
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
@@ -25,10 +58,12 @@
                                TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding FileHeaderSummary}"
                                FontSize="12"
-                               Foreground="#475569" />
+                               Foreground="#475569"
+                               TextWrapping="Wrap" />
                     <TextBlock Text="{Binding PlacementPolicyText}"
                                FontSize="11"
-                               Foreground="#64748B" />
+                               Foreground="#64748B"
+                               TextWrapping="Wrap" />
                 </StackPanel>
 
                 <Button Grid.Column="1"
@@ -71,6 +106,8 @@
                                FontSize="12"
                                FontWeight="SemiBold"
                                Foreground="#334155"
+                               TextWrapping="Wrap"
+                               Margin="0,0,12,0"
                                VerticalAlignment="Center" />
 
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -92,39 +129,24 @@
 
             <!-- Filter & Refresh Row -->
             <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Text="Bộ lọc:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center" />
+                <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Bộ lọc:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,8,4" />
                     <Button Content="{Binding AllFilterText}"
                             Command="{Binding FilterAllCommand}"
-                            Padding="10,5"
-                            FontSize="12"
-                            CornerRadius="4"
-                            Background="#F1F5F9"
-                            BorderBrush="#CBD5E1"
-                            BorderThickness="1"
-                            Foreground="#0F172A"
-                            Cursor="Hand" />
+                            Classes="filter-btn"
+                            Classes.active="{Binding IsAllFilter}"
+                            Margin="0,0,8,4" />
                     <Button Content="{Binding HealthyFilterText}"
                             Command="{Binding FilterHealthyCommand}"
-                            Padding="10,5"
-                            FontSize="12"
-                            CornerRadius="4"
-                            Background="#F1F5F9"
-                            BorderBrush="#CBD5E1"
-                            BorderThickness="1"
-                            Foreground="#166534"
-                            Cursor="Hand" />
+                            Classes="filter-btn"
+                            Classes.active="{Binding IsHealthyFilter}"
+                            Margin="0,0,8,4" />
                     <Button Content="{Binding MissingReplicasFilterText}"
                             Command="{Binding FilterMissingReplicasCommand}"
-                            Padding="10,5"
-                            FontSize="12"
-                            CornerRadius="4"
-                            Background="#F1F5F9"
-                            BorderBrush="#CBD5E1"
-                            BorderThickness="1"
-                            Foreground="#92400E"
-                            Cursor="Hand" />
-                </StackPanel>
+                            Classes="filter-btn"
+                            Classes.active="{Binding IsMissingReplicasFilter}"
+                            Margin="0,0,8,4" />
+                </WrapPanel>
 
                 <Button Grid.Column="1"
                         Content="🔄 Làm mới"
@@ -135,7 +157,8 @@
                         CornerRadius="4"
                         Background="#0284C7"
                         Foreground="#FFFFFF"
-                        Cursor="Hand" />
+                        Cursor="Hand"
+                        VerticalAlignment="Top" />
             </Grid>
 
             <!-- Loading / Error Banners -->
@@ -172,7 +195,8 @@
                     BorderThickness="1"
                     CornerRadius="6"
                     Margin="0,0,0,12">
-                <Grid RowDefinitions="Auto,*">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <Grid RowDefinitions="Auto,*" MinWidth="680">
                     <Border Grid.Row="0" Background="#F1F5F9" Padding="12,8" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
                         <Grid ColumnDefinitions="65,120,80,95,80,125,*">
                             <TextBlock Grid.Column="0" Text="Chunk #" FontWeight="Bold" FontSize="11" Foreground="#475569" />
@@ -283,6 +307,7 @@
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
+                </ScrollViewer>
             </Border>
 
             <!-- Bottom Context Note & Close Button -->

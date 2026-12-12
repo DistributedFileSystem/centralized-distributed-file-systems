@@ -125,6 +125,7 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
             {
                 OnPropertyChanged(nameof(TargetReplicationText));
                 OnPropertyChanged(nameof(FileHeaderSummary));
+                OnPropertyChanged(nameof(OverallSummaryText));
             }
         }
     }
@@ -258,8 +259,16 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
         _ => "#CBD5E1"
     };
 
-    public string OverallSummaryText =>
-        $"Healthy: {_healthyChunks} | Under-replicated: {_underReplicatedChunks} | Unavailable: {_unavailableChunks} | Over-replicated: {_overReplicatedChunks}";
+    public string OverallSummaryText => OverallStatus switch
+    {
+        ReplicationHealth.Healthy => TotalChunksCount == 0
+            ? "Tệp rỗng (0 chunk)."
+            : $"Tất cả {TotalChunksCount} chunk đều đạt mục tiêu {_replicationFactor} bản sao.",
+        ReplicationHealth.UnderReplicated => "Có chunk đang thiếu bản sao khỏe mạnh so với mục tiêu.",
+        ReplicationHealth.Unavailable => "Cảnh báo: có chunk không còn bản sao khả dụng.",
+        ReplicationHealth.OverReplicated => "Có chunk đang vượt quá số bản sao mục tiêu.",
+        _ => $"{TotalChunksCount} chunk."
+    };
 
     public ReplicationFilterMode FilterMode
     {
@@ -285,7 +294,7 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
     public string MissingReplicasFilterText => $"Thiếu bản sao ({_underReplicatedChunks + _unavailableChunks})";
 
     public string ContextNoteText =>
-        "Read Fallback (FR-24): Khi đọc chunk, client tự động chuyển sang bản sao khỏe tiếp theo nếu Data Server đầu tiên mất kết nối hoặc sai SHA-256. " +
+        "Read Fallback: Khi đọc chunk, client tự động chuyển sang bản sao khỏe tiếp theo nếu Data Server đầu tiên mất kết nối hoặc sai SHA-256. " +
         "Các chunk thiếu bản sao sẽ được Repair Manager tự động sao chép bù sang node khỏe mạnh khi khả dụng.";
 
     public AsyncRelayCommand RefreshCommand { get; }
@@ -318,8 +327,8 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
 
     public Task LoadAsync()
     {
-        Task? inFlight;
         CancellationTokenSource cts;
+        TaskCompletionSource tcs;
 
         lock (_loadLock)
         {
@@ -328,43 +337,53 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
                 return Task.CompletedTask;
             }
 
-            if (_activeLoadTask is not null && !_activeLoadTask.IsCompleted)
+            if (_activeLoadTask is not null &&
+                !_activeLoadTask.IsCompleted &&
+                _activeCts is { IsCancellationRequested: false })
             {
                 return _activeLoadTask;
             }
 
-            _activeCts?.Dispose();
             _activeCts = new CancellationTokenSource();
             cts = _activeCts;
-            inFlight = ExecuteLoadAsync(cts);
-            _activeLoadTask = inFlight;
+
+            tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _activeLoadTask = tcs.Task;
         }
 
-        return inFlight;
+        _ = ExecuteLoadAsync(cts, tcs);
+        return tcs.Task;
     }
 
-    private async Task ExecuteLoadAsync(CancellationTokenSource cts)
+    private async Task ExecuteLoadAsync(CancellationTokenSource cts, TaskCompletionSource tcs)
     {
-        IsLoading = true;
-        ErrorMessage = "";
+        var isCurrent = false;
 
         try
         {
+            if (cts.IsCancellationRequested || IsDisposed())
+            {
+                return;
+            }
+
+            IsLoading = true;
+            ErrorMessage = "";
+
             var response = await _client.GetReplicationStatusAsync(_fileId, _requestedVersion, cts.Token);
-            if (cts.IsCancellationRequested || _isDisposed)
+            if (cts.IsCancellationRequested || IsDisposed())
             {
                 return;
             }
 
             ApplySnapshot(response);
         }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested || _isDisposed)
+        catch (OperationCanceledException) when (cts.IsCancellationRequested || IsDisposed())
         {
             // Dialog closed or cancelled: do not surface cancellation as an error.
         }
         catch (DfsException ex)
         {
-            if (!cts.IsCancellationRequested && !_isDisposed)
+            if (!cts.IsCancellationRequested && !IsDisposed())
             {
                 ClearSnapshot();
                 ErrorMessage = MapDfsError(ex.Code);
@@ -372,7 +391,7 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
         }
         catch (Exception)
         {
-            if (!cts.IsCancellationRequested && !_isDisposed)
+            if (!cts.IsCancellationRequested && !IsDisposed())
             {
                 ClearSnapshot();
                 ErrorMessage = "Không thể kết nối tới Metadata Server hoặc đã xảy ra lỗi khi tải trạng thái nhân bản.";
@@ -386,11 +405,25 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
                 {
                     _activeCts = null;
                     _activeLoadTask = null;
+                    isCurrent = true;
                 }
             }
 
             cts.Dispose();
-            IsLoading = false;
+            if (isCurrent)
+            {
+                IsLoading = false;
+            }
+
+            tcs.TrySetResult();
+        }
+    }
+
+    private bool IsDisposed()
+    {
+        lock (_loadLock)
+        {
+            return _isDisposed;
         }
     }
 
@@ -417,6 +450,7 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(ChunkCountText));
         OnPropertyChanged(nameof(AllFilterText));
         OnPropertyChanged(nameof(FileHeaderSummary));
+        OnPropertyChanged(nameof(OverallSummaryText));
         ApplyFilter();
     }
 
@@ -438,6 +472,7 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(ChunkCountText));
         OnPropertyChanged(nameof(AllFilterText));
         OnPropertyChanged(nameof(FileHeaderSummary));
+        OnPropertyChanged(nameof(OverallSummaryText));
     }
 
     private void ApplyFilter()

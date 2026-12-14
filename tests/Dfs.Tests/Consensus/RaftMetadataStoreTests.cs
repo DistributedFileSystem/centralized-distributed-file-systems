@@ -65,6 +65,7 @@ public sealed class RaftMetadataStoreTests : IAsyncDisposable
             new UpdateHeartbeat("ds-1", 4L * 1024 * 1024 * 1024, 12, T0.AddSeconds(5)),
             new Dfs.Shared.Commands.ResetPassword("u-1", "new-hash", "new-salt", T0.AddSeconds(6)),
             new RemoveExcessReplica("ds-1", "c-0", 3, T0.AddSeconds(6)),
+            new AddChunkLocation("ds-1", "c-0", T0.AddSeconds(7)),
             new RenameItem("f-1", "projects-renamed", T0.AddSeconds(10)),
             new DeleteItem("f-1", T0.AddSeconds(15)),
             new CommandBeginUpload(

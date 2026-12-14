@@ -16,4 +16,14 @@ public sealed record RegisterDataServer(string NodeId, string Address, long Capa
 public sealed record UpdateHeartbeat(string NodeId, long FreeBytes, int ChunkCount, DateTime At) : IMetadataCommand;
 
 /// <summary>Remove a replica only when enough other live locations remain.</summary>
+/// <param name="NodeId">Id of the Data Server losing the excess replica.</param>
+/// <param name="ChunkId">Id of the chunk.</param>
+/// <param name="ReplicationFactor">Configured target replication factor.</param>
+/// <param name="At">UTC time decided before logging.</param>
 public sealed record RemoveExcessReplica(string NodeId, string ChunkId, int ReplicationFactor, DateTime At) : IMetadataCommand;
+
+/// <summary>Record a newly copied chunk replica location after verified repair.</summary>
+/// <param name="NodeId">Id of the destination Data Server holding the copied replica.</param>
+/// <param name="ChunkId">Id of the repaired chunk.</param>
+/// <param name="At">UTC time decided before logging.</param>
+public sealed record AddChunkLocation(string NodeId, string ChunkId, DateTime At) : IMetadataCommand;

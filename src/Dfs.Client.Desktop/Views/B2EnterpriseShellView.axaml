@@ -6,7 +6,21 @@
              x:DataType="vm:B2EnterpriseShellViewModel"
              Background="#F8F9FB">
 
-    <Grid ColumnDefinitions="248,*">
+        <UserControl.KeyBindings>
+        <KeyBinding Gesture="Ctrl+D1" Command="{Binding NavigateFilesCommand}" />
+        <KeyBinding Gesture="Ctrl+D2" Command="{Binding NavigateSharedCommand}" />
+        <KeyBinding Gesture="Ctrl+D3" Command="{Binding NavigateTransfersCommand}" />
+        <KeyBinding Gesture="Ctrl+D4" Command="{Binding NavigateOrgsCommand}" />
+        <KeyBinding Gesture="Ctrl+D5" Command="{Binding NavigateUsersCommand}" />
+        <KeyBinding Gesture="Ctrl+D6" Command="{Binding NavigateGroupsCommand}" />
+        <KeyBinding Gesture="Ctrl+D7" Command="{Binding NavigateGrantsCommand}" />
+        <KeyBinding Gesture="Ctrl+D8" Command="{Binding NavigateRolesCommand}" />
+        <KeyBinding Gesture="Ctrl+D9" Command="{Binding NavigateClusterCommand}" />
+        <KeyBinding Gesture="Ctrl+D0" Command="{Binding NavigateAuditCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+U" Command="{Binding SwitchToClassicUiCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+Q" Command="{Binding LogoutCommand}" />
+    </UserControl.KeyBindings>
+<Grid ColumnDefinitions="248,*">
         <!-- LEFT NAVIGATION RAIL (Backblaze B2 Obsidian Console Rail) -->
         <Border Grid.Column="0" Background="#111622" BorderBrush="#1E293B" BorderThickness="0,0,1,0">
             <Grid RowDefinitions="Auto,*,Auto">
@@ -33,7 +47,7 @@
                                 Command="{Binding NavigateFilesCommand}"
                                 Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand"
                                 Background="{Binding FilesNavBg}">
-                            <Grid ColumnDefinitions="3,Auto,*">
+                            <Grid ColumnDefinitions="11,Auto,*">
                                 <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsFilesActive}" Margin="0,0,8,0" />
                                 <PathIcon Grid.Column="1" Data="{StaticResource IconFolder}" Width="15" Height="15" Foreground="#E2E8F0" Margin="0,0,10,0" />
                                 <TextBlock Grid.Column="2" Text="Buckets &amp; Files" Foreground="#F8FAFC" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -43,7 +57,7 @@
                         <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                 Command="{Binding NavigateSharedCommand}"
                                 Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="{Binding SharedNavBg}">
-                            <Grid ColumnDefinitions="3,Auto,*">
+                            <Grid ColumnDefinitions="11,Auto,*">
                                 <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsSharedActive}" Margin="0,0,8,0" />
                                 <PathIcon Grid.Column="1" Data="{StaticResource IconUsers}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
                                 <TextBlock Grid.Column="2" Text="Shared With Me" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
@@ -53,7 +67,7 @@
                         <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                 Command="{Binding NavigateTransfersCommand}"
                                 Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="{Binding TransfersNavBg}">
-                            <Grid ColumnDefinitions="3,Auto,*">
+                            <Grid ColumnDefinitions="11,Auto,*">
                                 <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsTransfersActive}" Margin="0,0,8,0" />
                                 <PathIcon Grid.Column="1" Data="{StaticResource IconTransfer}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
                                 <TextBlock Grid.Column="2" Text="Transfers" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
@@ -67,7 +81,7 @@
                             <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{Binding NavigateOrgsCommand}"
                                     Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="{Binding OrgsNavBg}">
-                                <Grid ColumnDefinitions="3,Auto,*">
+                                <Grid ColumnDefinitions="11,Auto,*">
                                     <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsOrgsActive}" Margin="0,0,8,0" />
                                     <PathIcon Grid.Column="1" Data="{StaticResource IconOrg}" Width="15" Height="15" Foreground="#FCA5A5" Margin="0,0,10,0" />
                                     <TextBlock Grid.Column="2" Text="Organizations (Org)" Foreground="#F8FAFC" FontSize="13" VerticalAlignment="Center" />
@@ -77,7 +91,7 @@
                             <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{Binding NavigateUsersCommand}"
                                     Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="{Binding UsersNavBg}">
-                                <Grid ColumnDefinitions="3,Auto,*">
+                                <Grid ColumnDefinitions="11,Auto,*">
                                     <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsUsersActive}" Margin="0,0,8,0" />
                                     <PathIcon Grid.Column="1" Data="{StaticResource IconUser}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
                                     <TextBlock Grid.Column="2" Text="Users" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
@@ -87,7 +101,7 @@
                             <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{Binding NavigateGroupsCommand}"
                                     Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="{Binding GroupsNavBg}">
-                                <Grid ColumnDefinitions="3,Auto,*">
+                                <Grid ColumnDefinitions="11,Auto,*">
                                     <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsGroupsActive}" Margin="0,0,8,0" />
                                     <PathIcon Grid.Column="1" Data="{StaticResource IconUsers}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
                                     <TextBlock Grid.Column="2" Text="Groups" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
@@ -97,7 +111,7 @@
                             <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{Binding NavigateGrantsCommand}"
                                     Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="{Binding GrantsNavBg}">
-                                <Grid ColumnDefinitions="3,Auto,*">
+                                <Grid ColumnDefinitions="11,Auto,*">
                                     <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsGrantsActive}" Margin="0,0,8,0" />
                                     <PathIcon Grid.Column="1" Data="{StaticResource IconShield}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
                                     <TextBlock Grid.Column="2" Text="Policies &amp; Grants" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
@@ -107,7 +121,7 @@
                             <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{Binding NavigateRolesCommand}"
                                     Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="{Binding RolesNavBg}">
-                                <Grid ColumnDefinitions="3,Auto,*">
+                                <Grid ColumnDefinitions="11,Auto,*">
                                     <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsRolesActive}" Margin="0,0,8,0" />
                                     <PathIcon Grid.Column="1" Data="{StaticResource IconLayers}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
                                     <TextBlock Grid.Column="2" Text="Roles &amp; Scopes" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
@@ -122,7 +136,7 @@
                             <Button IsVisible="{Binding CanViewCluster}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{Binding NavigateClusterCommand}"
                                     Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="{Binding ClusterNavBg}">
-                                <Grid ColumnDefinitions="3,Auto,*">
+                                <Grid ColumnDefinitions="11,Auto,*">
                                     <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsClusterActive}" Margin="0,0,8,0" />
                                     <PathIcon Grid.Column="1" Data="{StaticResource IconServer}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
                                     <TextBlock Grid.Column="2" Text="Cluster Health" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
@@ -132,7 +146,7 @@
                             <Button IsVisible="{Binding CanViewAudit}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                     Command="{Binding NavigateAuditCommand}"
                                     Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="{Binding AuditNavBg}">
-                                <Grid ColumnDefinitions="3,Auto,*">
+                                <Grid ColumnDefinitions="11,Auto,*">
                                     <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsAuditActive}" Margin="0,0,8,0" />
                                     <PathIcon Grid.Column="1" Data="{StaticResource IconAudit}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
                                     <TextBlock Grid.Column="2" Text="Audit Logs" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />

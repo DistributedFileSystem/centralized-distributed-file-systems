@@ -100,6 +100,7 @@ internal sealed class SqliteMetadataState : IDisposable
         RegisterDataServer c => ValidateRegisterDataServer(c),
         UpdateHeartbeat c => ValidateUpdateHeartbeat(c),
         RemoveExcessReplica c => ValidateRemoveExcessReplica(c),
+        AddChunkLocation c => ValidateAddChunkLocation(c),
         CommandBeginUpload c => ValidateBeginUpload(c),
         CommandCommitUpload c => ValidateCommitUpload(c),
         CommandAbortUpload c => ValidateAbortUpload(c),
@@ -216,6 +217,10 @@ internal sealed class SqliteMetadataState : IDisposable
                 break;
             case RemoveExcessReplica c:
                 Exec("DELETE FROM chunk_locations WHERE chunk_id = $chunk AND server_id = $server",
+                    ("$chunk", c.ChunkId), ("$server", c.NodeId));
+                break;
+            case AddChunkLocation c:
+                Exec("INSERT OR IGNORE INTO chunk_locations (chunk_id, server_id) VALUES ($chunk, $server)",
                     ("$chunk", c.ChunkId), ("$server", c.NodeId));
                 break;
             case CommandBeginUpload c:
@@ -583,6 +588,65 @@ internal sealed class SqliteMetadataState : IDisposable
             if (CanRemoveReplica(nodeId, chunkId, replicationFactor)) excess.Add(chunkId);
         }
         return excess;
+    }
+
+    public IReadOnlyList<RepairCandidateChunk> GetUnderReplicatedChunks(int replicationFactor)
+    {
+        if (replicationFactor <= 1)
+        {
+            return Array.Empty<RepairCandidateChunk>();
+        }
+
+        using var cmd = Command("""
+            SELECT c.id, c.size, c.sha256, cl.server_id, ds.status
+            FROM chunks c
+            LEFT JOIN chunk_locations cl ON c.id = cl.chunk_id
+            LEFT JOIN data_servers ds ON cl.server_id = ds.id
+            ORDER BY c.id, cl.server_id
+            """);
+
+        using var reader = cmd.ExecuteReader();
+        var map = new Dictionary<string, (long Size, string Sha256, List<string> AliveIds, List<string> AllIds)>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            var chunkId = reader.GetString(0);
+            var size = reader.GetInt64(1);
+            var sha256 = reader.GetString(2);
+            var serverId = reader.IsDBNull(3) ? null : reader.GetString(3);
+            var status = reader.IsDBNull(4) ? null : reader.GetString(4);
+
+            if (!map.TryGetValue(chunkId, out var entry))
+            {
+                entry = (size, sha256, new List<string>(), new List<string>());
+                map[chunkId] = entry;
+            }
+
+            if (!string.IsNullOrEmpty(serverId))
+            {
+                if (!entry.AllIds.Contains(serverId, StringComparer.Ordinal))
+                {
+                    entry.AllIds.Add(serverId);
+                }
+
+                if (string.Equals(status, nameof(DataServerStatus.Alive), StringComparison.OrdinalIgnoreCase) &&
+                    !entry.AliveIds.Contains(serverId, StringComparer.Ordinal))
+                {
+                    entry.AliveIds.Add(serverId);
+                }
+            }
+        }
+
+        return map
+            .Where(kv => kv.Value.AliveIds.Count >= 1 && kv.Value.AliveIds.Count < replicationFactor)
+            .OrderBy(kv => kv.Value.AliveIds.Count)
+            .ThenBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => new RepairCandidateChunk(
+                kv.Key,
+                kv.Value.Size,
+                kv.Value.Sha256,
+                kv.Value.AliveIds,
+                kv.Value.AllIds))
+            .ToList();
     }
 
     public bool CanDeleteUnassignedReplica(string nodeId, string chunkId, int replicationFactor) =>
@@ -960,6 +1024,17 @@ internal sealed class SqliteMetadataState : IDisposable
         return null;
     }
 
+    private CommandResult? ValidateAddChunkLocation(AddChunkLocation c)
+    {
+        if (string.IsNullOrWhiteSpace(c.NodeId) || string.IsNullOrWhiteSpace(c.ChunkId))
+            return CommandResult.Fail(ErrorCode.BadRequest, "Invalid chunk location.");
+        if (Scalar("SELECT 1 FROM chunks WHERE id = $chunk", ("$chunk", c.ChunkId)) is null)
+            return CommandResult.Fail(ErrorCode.NotFound, "Chunk not found.");
+        if (Scalar("SELECT 1 FROM data_servers WHERE id = $server", ("$server", c.NodeId)) is null)
+            return CommandResult.Fail(ErrorCode.NotFound, "Data server not registered.");
+        return null;
+    }
+
     private CommandResult? ValidateRole(CreateRole c)
     {
         if (string.IsNullOrWhiteSpace(c.RoleId) || string.IsNullOrWhiteSpace(c.Name) || c.Permissions is null)
@@ -1250,3 +1325,10 @@ internal sealed class SqliteMetadataState : IDisposable
         cmd.ExecuteNonQuery();
     }
 }
+
+public sealed record RepairCandidateChunk(
+    string ChunkId,
+    long Size,
+    string Sha256,
+    IReadOnlyList<string> AliveServerIds,
+    IReadOnlyList<string> AllServerIds);

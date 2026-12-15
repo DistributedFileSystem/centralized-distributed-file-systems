@@ -138,6 +138,12 @@ public sealed class SqliteRaftStateAdapter : IMetadataStateApplier
         lock (_gate) return _state.CanDeleteUnassignedReplica(nodeId, chunkId, replicationFactor);
     }
 
+    /// <summary>Lists committed chunks with at least one alive replica and fewer than <paramref name="replicationFactor"/> alive replicas, ordered by fewest alive replicas first.</summary>
+    public IReadOnlyList<RepairCandidateChunk> GetUnderReplicatedChunks(int replicationFactor)
+    {
+        lock (_gate) return _state.GetUnderReplicatedChunks(replicationFactor);
+    }
+
     /// <summary>Returns true if the chunk is still live in the metadata store.</summary>
     public bool IsChunkLive(string chunkId)
     {

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Dfs.DataServer.Config;
 using Dfs.DataServer.Storage;
@@ -352,6 +353,16 @@ public sealed class DataServerHost : IAsyncDisposable
                     return;
                 }
 
+                case MessageType.CopyChunk:
+                {
+                    var request = FrameSerialization.DeserializeJson<CopyChunk>(frame.Payload);
+                    currentRequestId = request.RequestId;
+                    var response = await HandleCopyChunkAsync(request, remote, sw, cancellationToken).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.CopyChunkResponse, response, cancellationToken).ConfigureAwait(false);
+                    Log($"OK   CopyChunk reqId={request.RequestId} chunk={request.ChunkId} size={response.Size} ({sw.ElapsedMilliseconds}ms)");
+                    return;
+                }
+
                 default:
                     throw new DfsException(ErrorCode.BadRequest, $"Unsupported data server message {frame.Type} (0x{(byte)frame.Type:X2}).");
             }
@@ -426,6 +437,90 @@ public sealed class DataServerHost : IAsyncDisposable
         {
             throw new DfsException(ErrorCode.Unavailable, $"Replication target '{target}' is unavailable: {ex.Message}");
         }
+    }
+
+    private async Task<CopyChunkResponse> HandleCopyChunkAsync(
+        CopyChunk request,
+        string remote,
+        Stopwatch sw,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.RequestId))
+            throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+        if (string.IsNullOrWhiteSpace(request.ChunkId))
+            throw new DfsException(ErrorCode.BadRequest, "ChunkId must not be empty.");
+        if (!IsLowerHex64(request.ExpectedSha256))
+            throw new DfsException(ErrorCode.BadRequest, "ExpectedSha256 must be a valid 64-character hex string.");
+        if (string.IsNullOrWhiteSpace(request.Token))
+            throw new DfsException(ErrorCode.BadRequest, "Token must not be empty.");
+
+        var (host, port) = ParseReplicationTarget(request.SourceAddress);
+        _tokenVerifier.Verify(request.Token, request.ChunkId, "r");
+
+        Log($"REQ  CopyChunk reqId={request.RequestId} from={remote} chunk={request.ChunkId} source={request.SourceAddress}");
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(20));
+
+        ChunkFrame<ReadChunkResponse>? chunkFrame;
+        try
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
+            await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,
+                Config.TlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);
+
+            var hello = new Hello(Guid.NewGuid().ToString("D"), ProtocolConstants.CurrentProtocolVersion, NodeType.Data);
+            var helloResponse = await HandshakeHandler.ClientHandshakeAsync(stream, hello, timeoutCts.Token).ConfigureAwait(false);
+            if (helloResponse.NodeType != NodeType.Data)
+                throw new DfsException(ErrorCode.BadRequest, $"Copy source '{request.SourceAddress}' is not a Data Server.");
+
+            var readRequest = new ReadChunk(request.RequestId, request.ChunkId, request.Token);
+            await FrameCodec.WriteMessageAsync(stream, MessageType.ReadChunk, readRequest, timeoutCts.Token).ConfigureAwait(false);
+            chunkFrame = await FrameCodec.ReadChunkFrameAsync<ReadChunkResponse>(stream, MessageType.ReadChunkResponse, timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch (DfsException ex) when (ex.Code == ErrorCode.Internal &&
+                                      ex.Message.Contains("handshake", StringComparison.OrdinalIgnoreCase) &&
+                                      !cancellationToken.IsCancellationRequested)
+        {
+            throw new DfsException(ErrorCode.Unavailable, $"Copy source '{request.SourceAddress}' is unavailable: {ex.Message}");
+        }
+        catch (Exception ex) when ((ex is SocketException or IOException or AuthenticationException or OperationCanceledException) && !cancellationToken.IsCancellationRequested)
+        {
+            throw new DfsException(ErrorCode.Unavailable, $"Copy source '{request.SourceAddress}' is unavailable: {ex.Message}");
+        }
+
+        if (chunkFrame is null)
+            throw new DfsException(ErrorCode.Unavailable, $"Copy source '{request.SourceAddress}' closed the connection without a response.");
+        if (chunkFrame.Header.RequestId != request.RequestId ||
+            chunkFrame.Header.ChunkId != request.ChunkId ||
+            chunkFrame.Header.Size != chunkFrame.ChunkBytes.Length)
+        {
+            throw new DfsException(ErrorCode.Internal, $"Copy source '{request.SourceAddress}' returned invalid chunk metadata for '{request.ChunkId}'.");
+        }
+
+        var actualSha = Convert.ToHexStringLower(SHA256.HashData(chunkFrame.ChunkBytes.Span));
+        if (!string.Equals(actualSha, request.ExpectedSha256, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(chunkFrame.Header.Sha256, request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DfsException(ErrorCode.Internal, $"Checksum mismatch while copying chunk '{request.ChunkId}' from '{request.SourceAddress}'.");
+        }
+
+        var stored = await _storage.WriteChunkAsync(request.ChunkId, chunkFrame.ChunkBytes, cancellationToken).ConfigureAwait(false);
+        _ = sw;
+        return new CopyChunkResponse(request.RequestId, request.ChunkId, stored.Size, stored.Sha256);
+    }
+
+    private static bool IsLowerHex64(string? sha256)
+    {
+        if (string.IsNullOrWhiteSpace(sha256) || sha256.Length != 64)
+            return false;
+        foreach (var ch in sha256)
+        {
+            if (!Uri.IsHexDigit(ch))
+                return false;
+        }
+        return true;
     }
 
     private static (string Host, int Port) ParseReplicationTarget(string? target)

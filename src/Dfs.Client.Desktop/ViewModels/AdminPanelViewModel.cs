@@ -56,6 +56,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ObservableCollection<UiUserItem> Users { get; } = [];
     public ObservableCollection<UiGroupItem> Groups { get; } = [];
     public ObservableCollection<OrganizationInfo> Organizations { get; } = [];
+    public Action? OrganizationsChanged { get; set; }
     private string _newOrgName = string.Empty;
     private string _newOrgSlug = string.Empty;
     public string NewOrgName { get => _newOrgName; set => SetProperty(ref _newOrgName, value); }
@@ -1339,6 +1340,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             NewOrgName = string.Empty;
             NewOrgSlug = string.Empty;
             SetStatus($"Đã tạo tổ chức '{created.Name}' ({created.RootPath}).", isError: false);
+            OrganizationsChanged?.Invoke();
         }
         catch (Exception ex)
         {
@@ -1353,6 +1355,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             await _client.DeleteOrganizationAsync(org.Id);
             Organizations.Remove(org);
             SetStatus($"Đã xóa tổ chức '{org.Name}'.", isError: false);
+            OrganizationsChanged?.Invoke();
         }
         catch (Exception ex)
         {

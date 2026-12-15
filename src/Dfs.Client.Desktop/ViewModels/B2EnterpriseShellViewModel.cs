@@ -15,7 +15,6 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     private readonly Action _onSwitchToClassicUi;
     private bool _disposed;
     private bool _adminLoaded;
-    private bool _clusterLoaded;
     private bool _auditLoaded;
 
     private string _activeSection = "files";
@@ -67,6 +66,16 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(IsClusterActive));
                 OnPropertyChanged(nameof(IsAuditActive));
                 OnPropertyChanged(nameof(ShowFileBrowser));
+                OnPropertyChanged(nameof(FilesNavBg));
+                OnPropertyChanged(nameof(SharedNavBg));
+                OnPropertyChanged(nameof(TransfersNavBg));
+                OnPropertyChanged(nameof(OrgsNavBg));
+                OnPropertyChanged(nameof(UsersNavBg));
+                OnPropertyChanged(nameof(GroupsNavBg));
+                OnPropertyChanged(nameof(GrantsNavBg));
+                OnPropertyChanged(nameof(RolesNavBg));
+                OnPropertyChanged(nameof(ClusterNavBg));
+                OnPropertyChanged(nameof(AuditNavBg));
             }
         }
     }
@@ -83,6 +92,16 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     public bool IsAdminSectionActive => _activeSection is "orgs" or "users" or "groups" or "grants" or "roles";
     public bool IsClusterActive => _activeSection == "cluster";
     public bool IsAuditActive => _activeSection == "audit";
+    public string FilesNavBg => IsFilesActive ? "#1E293B" : "Transparent";
+    public string SharedNavBg => IsSharedActive ? "#1E293B" : "Transparent";
+    public string TransfersNavBg => IsTransfersActive ? "#1E293B" : "Transparent";
+    public string OrgsNavBg => IsOrgsActive ? "#1E293B" : "Transparent";
+    public string UsersNavBg => IsUsersActive ? "#1E293B" : "Transparent";
+    public string GroupsNavBg => IsGroupsActive ? "#1E293B" : "Transparent";
+    public string GrantsNavBg => IsGrantsActive ? "#1E293B" : "Transparent";
+    public string RolesNavBg => IsRolesActive ? "#1E293B" : "Transparent";
+    public string ClusterNavBg => IsClusterActive ? "#1E293B" : "Transparent";
+    public string AuditNavBg => IsAuditActive ? "#1E293B" : "Transparent";
 
     public string SectionTitle
     {
@@ -180,6 +199,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         if (hasAdminPanelAccess)
         {
             AdminPanelVm = new AdminPanelViewModel(_client, canManageRoles);
+            AdminPanelVm.OrganizationsChanged = () => _ = RefreshDashboardMetricsAsync();
         }
 
         if (canViewCluster)
@@ -281,10 +301,11 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
             try
             {
                 var status = await _client.ClusterStatusDetailsAsync();
-                var aliveMeta = status.MetadataNodes.Count(m => m.Health == MetadataNodeHealth.Alive);
+                var metaNodes = status.MetadataNodes ?? [];
+                var aliveMeta = metaNodes.Count(m => m.Health == MetadataNodeHealth.Alive);
                 var aliveData = status.DataServers.Count(d => d.Status == DataServerStatus.Alive);
-                ClusterSummary = $"{aliveMeta}/{status.MetadataNodes.Count} Raft · {aliveData}/{status.DataServers.Count} Data";
-                ClusterHealthColor = (aliveMeta == status.MetadataNodes.Count && aliveData >= 3) ? "#059669" : "#D97706";
+                ClusterSummary = $"{aliveMeta}/{metaNodes.Count} Raft · {aliveData}/{status.DataServers.Count} Data";
+                ClusterHealthColor = (aliveMeta == metaNodes.Count && aliveData >= 3) ? "#059669" : "#D97706";
             }
             catch
             {
@@ -303,7 +324,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         ActiveSection = "files";
         SectionTitle = "Buckets & Files";
         SectionSubtitle = $"Exploring {targetPath} — Personal Workspaces & Organization storage buckets";
-        await FileBrowserVm.LoadDirectoryAsync(targetPath);
+        await FileBrowserVm.OpenBucketRootAsync(targetPath);
     }
 
     private async Task OpenSharedSectionAsync()
@@ -338,12 +359,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         ActiveSection = "cluster";
         SectionTitle = "Cluster Health & Raft Consensus";
         SectionSubtitle = "Real-time Metadata Raft quorum and Data Server 3x chunk replication status";
-        if (!_clusterLoaded)
-        {
-            _clusterLoaded = true;
-            ClusterStatusVm.RefreshCommand.Execute(null);
-        }
-        await Task.CompletedTask;
+        await ClusterStatusVm.ActivateAsync();
     }
 
     private async Task OpenAuditSectionAsync()

@@ -454,6 +454,7 @@
                                          IsChecked="{Binding IsNewRoleItemScope, Mode=TwoWay}"
                                          Content="Item (Thư mục &amp; Tệp tin)"
                                          FontSize="12" />
+                                    <RadioButton GroupName="RoleScopeGroup" Content="Organization (Tổ chức)" IsChecked="{Binding IsOrganizationScope}" />
                             <RadioButton GroupName="NewRoleScope"
                                          IsChecked="{Binding IsNewRoleSystemScope, Mode=TwoWay}"
                                          Content="System (Quản trị hệ thống)"

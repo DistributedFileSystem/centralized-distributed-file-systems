@@ -213,6 +213,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
                 _newRoleScope = RoleScope.System;
                 OnPropertyChanged(nameof(IsNewRoleSystemScope));
                 OnPropertyChanged(nameof(IsNewRoleItemScope));
+                OnPropertyChanged(nameof(IsOrganizationScope));
                 RebuildNewRolePermissions();
             }
         }
@@ -226,6 +227,23 @@ public sealed class RoleEditorViewModel : ViewModelBase
             if (value && _newRoleScope != RoleScope.Item)
             {
                 _newRoleScope = RoleScope.Item;
+                OnPropertyChanged(nameof(IsNewRoleSystemScope));
+                OnPropertyChanged(nameof(IsNewRoleItemScope));
+                OnPropertyChanged(nameof(IsOrganizationScope));
+                RebuildNewRolePermissions();
+            }
+        }
+    }
+
+    public bool IsOrganizationScope
+    {
+        get => _newRoleScope == RoleScope.Organization;
+        set
+        {
+            if (value && _newRoleScope != RoleScope.Organization)
+            {
+                _newRoleScope = RoleScope.Organization;
+                OnPropertyChanged(nameof(IsOrganizationScope));
                 OnPropertyChanged(nameof(IsNewRoleSystemScope));
                 OnPropertyChanged(nameof(IsNewRoleItemScope));
                 RebuildNewRolePermissions();

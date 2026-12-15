@@ -766,6 +766,19 @@ public sealed class FileBrowserViewModel : ViewModelBase
         }
     }
 
+    public async Task OpenBucketRootAsync(string rootPath)
+    {
+        var normalized = string.IsNullOrWhiteSpace(rootPath) ? "/" : rootPath.TrimEnd('/');
+        if (string.IsNullOrEmpty(normalized)) normalized = "/";
+        _activeSharedRootPath = null;
+        IsSharedMode = false;
+        _workspaceRootPath = normalized;
+        OnPropertyChanged(nameof(WorkspaceRootPath));
+        OnPropertyChanged(nameof(CanNavigateUp));
+        RebuildRootTree(_workspaceRootPath);
+        await LoadDirectoryAsync(_workspaceRootPath);
+    }
+
     public async Task EnterWorkspaceModeAsync()
     {
         _activeSharedRootPath = null;

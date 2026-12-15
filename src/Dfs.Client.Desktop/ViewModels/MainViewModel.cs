@@ -13,7 +13,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly Func<string, IDfsClient>? _clientFactory;
     private IDfsClient _client;
-    private string _currentEndpoint = DfsClientOptions.FromEnvironment().MetadataEndpoints.FirstOrDefault() ?? DfsClientOptions.DefaultEndpoint;
+    private string _currentEndpoint = string.Join(",", DfsClientOptions.FromEnvironment().MetadataEndpoints);
     private object _currentPage;
     private string _windowTitle = "DFS Vault - Đăng nhập";
     private LoginResponse? _activeLogin;
@@ -77,6 +77,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         SwitchToBackblazeUiCommand = new RelayCommand(() => SetUiStyle(true));
         SwitchToClassicUiCommand = new RelayCommand(() => SetUiStyle(false));
+        LoginVm.SwitchToEnterpriseUiCommand = SwitchToBackblazeUiCommand;
+        LoginVm.SwitchToClassicUiCommand = SwitchToClassicUiCommand;
     }
 
     public void SetUiStyle(bool useBackblazeUi)

@@ -75,6 +75,8 @@ public sealed class LoginViewModel : ViewModelBase
     public ICommand LoginCommand { get; }
     public ICommand TogglePasswordRevealCommand { get; }
     public ICommand DismissErrorCommand { get; }
+    public ICommand? SwitchToEnterpriseUiCommand { get; set; }
+    public ICommand? SwitchToClassicUiCommand { get; set; }
 
     public LoginViewModel(IDfsClient client, Action<LoginResponse> onLoginSuccess)
         : this(client, (response, _) => onLoginSuccess(response))

@@ -197,9 +197,14 @@ internal sealed class SqliteMetadataState : IDisposable
                 ApplyCreateOrganization(c);
                 break;
             case DeleteOrganization c:
+                var delRootId = Scalar("SELECT root_item_id FROM organizations WHERE id = $id", ("$id", c.OrganizationId)) as string;
                 Exec("DELETE FROM grants WHERE item_id = (SELECT root_item_id FROM organizations WHERE id = $id)", ("$id", c.OrganizationId));
                 Exec("DELETE FROM organization_members WHERE org_id = $id", ("$id", c.OrganizationId));
                 Exec("DELETE FROM organizations WHERE id = $id", ("$id", c.OrganizationId));
+                if (delRootId is not null && Scalar("SELECT 1 FROM items WHERE parent_id = $p LIMIT 1", ("$p", delRootId)) is null)
+                {
+                    Exec("DELETE FROM items WHERE id = $id", ("$id", delRootId));
+                }
                 break;
             case SetOrganizationMember c:
                 if (c.Member)
@@ -623,10 +628,15 @@ internal sealed class SqliteMetadataState : IDisposable
             Exec("INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, 'orgs', 'Folder', $owner, 0, 0, $at)",
                 ("$id", orgsRootId), ("$p", RootId), ("$owner", c.OwnerUserId), ("$at", at));
         }
-        Exec("INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, $slug, 'Folder', $owner, 0, 0, $at)",
-            ("$id", c.RootItemId), ("$p", orgsRootId), ("$slug", c.Slug), ("$owner", c.OwnerUserId), ("$at", at));
-        Exec("INSERT INTO organizations (id, name, slug, root_item_id, created_at) VALUES ($id, $name, $slug, $root, $at)",
-            ("$id", c.OrganizationId), ("$name", c.Name), ("$slug", c.Slug), ("$root", c.RootItemId), ("$at", at));
+        var existingRootId = Scalar("SELECT id FROM items WHERE parent_id = $p AND name = $slug", ("$p", orgsRootId), ("$slug", c.Slug)) as string;
+        var rootItemId = existingRootId ?? c.RootItemId;
+        if (existingRootId is null)
+        {
+            Exec("INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, $slug, 'Folder', $owner, 0, 0, $at)",
+                ("$id", rootItemId), ("$p", orgsRootId), ("$slug", c.Slug), ("$owner", c.OwnerUserId), ("$at", at));
+        }
+        Exec("INSERT OR REPLACE INTO organizations (id, name, slug, root_item_id, created_at) VALUES ($id, $name, $slug, $root, $at)",
+            ("$id", c.OrganizationId), ("$name", c.Name), ("$slug", c.Slug), ("$root", rootItemId), ("$at", at));
     }
 
     private CommandResult? ValidateOrganization(CreateOrganization c)

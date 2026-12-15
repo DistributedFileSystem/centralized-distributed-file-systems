@@ -77,3 +77,34 @@ public sealed record DeleteItem(string RequestId, string Session, string Path);
 /// <summary>Response to <see cref="DeleteItem"/> (0xA6).</summary>
 /// <param name="RequestId">Correlation id of the request.</param>
 public sealed record DeleteItemResponse(string RequestId);
+
+/// <summary>Get workspace home path and quota usage for the current user (0x27).</summary>
+/// <param name="RequestId">Correlation id (GUID string).</param>
+/// <param name="Session">Session token.</param>
+public sealed record GetWorkspaceInfo(string RequestId, string Session);
+
+/// <summary>Response to <see cref="GetWorkspaceInfo"/> (0xA7).</summary>
+/// <param name="RequestId">Correlation id of the request.</param>
+/// <param name="Workspace">Workspace summary.</param>
+public sealed record GetWorkspaceInfoResponse(string RequestId, WorkspaceInfo Workspace);
+
+/// <summary>List folders/files shared with the current user outside their workspace (0x28).</summary>
+/// <param name="RequestId">Correlation id (GUID string).</param>
+/// <param name="Session">Session token.</param>
+public sealed record ListSharedWithMe(string RequestId, string Session);
+
+/// <summary>Response to <see cref="ListSharedWithMe"/> (0xA8).</summary>
+/// <param name="RequestId">Correlation id of the request.</param>
+/// <param name="Items">Shared items accessible to the user.</param>
+public sealed record ListSharedWithMeResponse(string RequestId, ValueList<SharedFolderInfo> Items);
+
+/// <summary>List available users and groups that an item owner can invite when sharing (0x29).</summary>
+/// <param name="RequestId">Correlation id (GUID string).</param>
+/// <param name="Session">Session token.</param>
+public sealed record ListShareTargets(string RequestId, string Session);
+
+/// <summary>Response to <see cref="ListShareTargets"/> (0xA9).</summary>
+/// <param name="RequestId">Correlation id of the request.</param>
+/// <param name="Users">Active users.</param>
+/// <param name="Groups">Available groups.</param>
+public sealed record ListShareTargetsResponse(string RequestId, ValueList<UserRef> Users, ValueList<GroupRef> Groups);

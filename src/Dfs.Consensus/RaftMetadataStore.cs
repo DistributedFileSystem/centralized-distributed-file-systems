@@ -554,6 +554,27 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
         return await _state.ListAuditAsync(from, to, userId, limit, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task<WorkspaceRecord?> FindWorkspaceByUserIdAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindWorkspaceByUserIdAsync(userId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<WorkspaceRecord?> FindWorkspaceByItemIdAsync(string itemId, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindWorkspaceByItemIdAsync(itemId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.GetWorkspacePendingBytesAsync(userId, cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task EnsureLinearizableLeaderReadAsync(CancellationToken cancellationToken)
     {
         EnsureLeader();

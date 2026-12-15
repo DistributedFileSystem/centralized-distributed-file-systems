@@ -707,5 +707,8 @@ public sealed class ReplicationStatusTests : IAsyncDisposable
         public Task<SessionRecord?> FindSessionAsync(string token, CancellationToken ct = default) => inner.FindSessionAsync(token, ct);
         public Task<IReadOnlyList<DataServerInfo>> ListDataServersAsync(CancellationToken ct = default) => inner.ListDataServersAsync(ct);
         public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from, DateTime? to, string? userId, int limit, CancellationToken ct = default) => inner.ListAuditAsync(from, to, userId, limit, ct);
+        public Task<WorkspaceRecord?> FindWorkspaceByUserIdAsync(string userId, CancellationToken ct = default) => inner.FindWorkspaceByUserIdAsync(userId, ct);
+        public Task<WorkspaceRecord?> FindWorkspaceByItemIdAsync(string itemId, CancellationToken ct = default) => inner.FindWorkspaceByItemIdAsync(itemId, ct);
+        public Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken ct = default) => inner.GetWorkspacePendingBytesAsync(userId, ct);
     }
 }

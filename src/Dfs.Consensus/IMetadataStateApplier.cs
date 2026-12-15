@@ -44,4 +44,7 @@ public interface IMetadataStateApplier : IDisposable
     Task<SessionRecord?> FindSessionAsync(string token, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DataServerInfo>> ListDataServersAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from, DateTime? to, string? userId, int limit, CancellationToken cancellationToken = default);
+    Task<WorkspaceRecord?> FindWorkspaceByUserIdAsync(string userId, CancellationToken cancellationToken = default);
+    Task<WorkspaceRecord?> FindWorkspaceByItemIdAsync(string itemId, CancellationToken cancellationToken = default);
+    Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken cancellationToken = default);
 }

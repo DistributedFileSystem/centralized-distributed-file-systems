@@ -32,6 +32,16 @@ internal sealed class SqliteMetadataState : IDisposable
     /// <summary>Id of the root folder; top-level items have this parent.</summary>
     public const string RootId = "root";
 
+    /// <summary>Id of the system-managed <c>/home</c> folder containing user workspaces.</summary>
+    public const string HomeRootId = "home-root";
+
+    /// <summary>Name of the <c>/home</c> folder.</summary>
+    public const string HomeFolderName = "home";
+
+    /// <summary>Default 5 GiB storage quota per user workspace.</summary>
+    public const long DefaultWorkspaceQuotaBytes = 5L * 1024 * 1024 * 1024;
+
+    private const string BootstrapUserId = "u-bootstrap-admin";
     private const string TimeFormat = "yyyy-MM-ddTHH:mm:ss.FFFFFFFZ";
     private const string ItemColumns = "id, parent_id, name, kind, owner_id, current_version, size, modified_at";
 
@@ -135,10 +145,30 @@ internal sealed class SqliteMetadataState : IDisposable
                     ("$n", c.NewName), ("$t", Format(c.At)), ("$id", c.ItemId));
                 break;
             case MoveItem c:
+            {
+                var srcWs = FindWorkspaceOwnerUserIdForItemOrParent(c.ItemId);
+                var dstWs = FindWorkspaceOwnerUserIdForItemOrParent(c.NewParentId);
+                var movedBytes = !string.Equals(srcWs, dstWs, StringComparison.Ordinal)
+                    ? ComputeSubtreeVersionBytes(c.ItemId)
+                    : 0L;
                 Exec(
                     "UPDATE items SET parent_id = $p, modified_at = $t WHERE id = $id",
                     ("$p", c.NewParentId), ("$t", Format(c.At)), ("$id", c.ItemId));
+                if (movedBytes > 0 && !string.Equals(srcWs, dstWs, StringComparison.Ordinal))
+                {
+                    if (!string.IsNullOrEmpty(srcWs))
+                    {
+                        Exec("UPDATE workspaces SET used_bytes = MAX(0, used_bytes - $m) WHERE user_id = $u",
+                            ("$m", movedBytes), ("$u", srcWs));
+                    }
+                    if (!string.IsNullOrEmpty(dstWs))
+                    {
+                        Exec("UPDATE workspaces SET used_bytes = used_bytes + $m WHERE user_id = $u",
+                            ("$m", movedBytes), ("$u", dstWs));
+                    }
+                }
                 break;
+            }
             case DeleteItem c:
                 DeleteSubtree(c.ItemId);
                 break;
@@ -146,6 +176,7 @@ internal sealed class SqliteMetadataState : IDisposable
                 Exec(
                     "INSERT INTO users (id, username, password_hash, salt, disabled, created_at) VALUES ($id, $u, $h, $s, 0, $t)",
                     ("$id", c.UserId), ("$u", c.Username), ("$h", c.PasswordHash), ("$s", c.Salt), ("$t", Format(c.At)));
+                ProvisionWorkspaceForUser(c);
                 break;
             case SetUserDisabled c:
                 Exec("UPDATE users SET disabled = $disabled WHERE id = $id", ("$disabled", c.Disabled ? 1 : 0), ("$id", c.UserId));
@@ -233,18 +264,24 @@ internal sealed class SqliteMetadataState : IDisposable
                 break;
             case CommandBeginUpload c:
                 var chunksJson = JsonSerializer.Serialize(c.Chunks.ToList(), FrameSerialization.JsonOptions);
+                var uploadWsUserId = FindWorkspaceOwnerUserIdForItemOrParent(c.ParentId) ?? string.Empty;
                 Exec(
                     """
-                    INSERT INTO uploads (id, item_id, parent_id, name, base_version, size, chunk_size, created_by, created_at, chunks_json)
-                    VALUES ($id, $item, $parent, $name, $base, $size, $chunkSize, $by, $at, $json)
+                    INSERT INTO uploads (id, item_id, parent_id, name, base_version, size, chunk_size, created_by, created_at, chunks_json, workspace_user_id)
+                    VALUES ($id, $item, $parent, $name, $base, $size, $chunkSize, $by, $at, $json, $ws)
                     """,
                     ("$id", c.UploadId), ("$item", c.ItemId), ("$parent", c.ParentId), ("$name", c.Name),
                     ("$base", c.BaseVersion), ("$size", c.Size), ("$chunkSize", c.ChunkSize),
-                    ("$by", c.CreatedBy), ("$at", Format(c.At)), ("$json", chunksJson));
+                    ("$by", c.CreatedBy), ("$at", Format(c.At)), ("$json", chunksJson), ("$ws", uploadWsUserId));
                 break;
             case CommandCommitUpload c:
                 var upload = FindUpload(c.UploadId);
                 if (upload is null) throw new InvalidOperationException($"Upload '{c.UploadId}' not found during apply.");
+                var commitWsUserId = (Scalar("SELECT workspace_user_id FROM uploads WHERE id = $id", ("$id", c.UploadId)) as string);
+                if (string.IsNullOrEmpty(commitWsUserId))
+                {
+                    commitWsUserId = FindWorkspaceOwnerUserIdForItemOrParent(upload.ParentId);
+                }
                 var newVersion = upload.BaseVersion + 1;
                 var itemExists = Scalar("SELECT 1 FROM items WHERE id = $id", ("$id", upload.ItemId)) is not null;
                 if (itemExists)
@@ -295,11 +332,22 @@ internal sealed class SqliteMetadataState : IDisposable
                     }
                 }
 
+                long prunedBytes = 0;
                 if (c.KeepVersions > 0)
                 {
+                    prunedBytes = Convert.ToInt64(Scalar(
+                        "SELECT COALESCE(SUM(size), 0) FROM file_versions WHERE item_id = $id AND version <= ($v - $keep)",
+                        ("$id", upload.ItemId), ("$v", newVersion), ("$keep", c.KeepVersions)) ?? 0L);
                     Exec("DELETE FROM file_versions WHERE item_id = $id AND version <= ($v - $keep)", ("$id", upload.ItemId), ("$v", newVersion), ("$keep", c.KeepVersions));
                     Exec("DELETE FROM version_chunks WHERE item_id = $id AND version <= ($v - $keep)", ("$id", upload.ItemId), ("$v", newVersion), ("$keep", c.KeepVersions));
                     DeleteOrphanedChunks();
+                }
+
+                if (!string.IsNullOrEmpty(commitWsUserId))
+                {
+                    var delta = upload.Size - prunedBytes;
+                    Exec("UPDATE workspaces SET used_bytes = MAX(0, used_bytes + $delta) WHERE user_id = $ws",
+                        ("$delta", delta), ("$ws", commitWsUserId));
                 }
 
                 Exec("DELETE FROM uploads WHERE id = $id", ("$id", c.UploadId));
@@ -805,6 +853,99 @@ internal sealed class SqliteMetadataState : IDisposable
         return new DataServerInfo(id, addr, status, capacity, free, chunks, lastHeartbeat);
     }
 
+    public WorkspaceRecord? FindWorkspaceByUserId(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId)) return null;
+        using var cmd = Command(
+            "SELECT user_id, root_item_id, home_path, quota_limit_bytes, used_bytes FROM workspaces WHERE user_id = $u",
+            ("$u", userId));
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return null;
+        return new WorkspaceRecord(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt64(3), r.GetInt64(4));
+    }
+
+    public WorkspaceRecord? FindWorkspaceByItemId(string itemId)
+    {
+        var ownerUserId = FindWorkspaceOwnerUserIdForItemOrParent(itemId);
+        return string.IsNullOrEmpty(ownerUserId) ? null : FindWorkspaceByUserId(ownerUserId);
+    }
+
+    public long GetWorkspacePendingBytes(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId)) return 0L;
+        return Convert.ToInt64(Scalar(
+            "SELECT COALESCE(SUM(size), 0) FROM uploads WHERE workspace_user_id = $u",
+            ("$u", userId)) ?? 0L);
+    }
+
+    private string? FindWorkspaceOwnerUserIdForItemOrParent(string? itemId)
+    {
+        if (string.IsNullOrWhiteSpace(itemId) || itemId == RootId) return null;
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var current = itemId;
+        while (!string.IsNullOrEmpty(current) && current != RootId && visited.Add(current))
+        {
+            var wsUserId = Scalar("SELECT user_id FROM workspaces WHERE root_item_id = $id", ("$id", current)) as string;
+            if (!string.IsNullOrEmpty(wsUserId))
+            {
+                return wsUserId;
+            }
+            current = Scalar("SELECT parent_id FROM items WHERE id = $id", ("$id", current)) as string;
+        }
+        return null;
+    }
+
+    private long ComputeSubtreeVersionBytes(string itemId)
+    {
+        return Convert.ToInt64(Scalar(
+            """
+            WITH RECURSIVE subtree(id) AS (
+                SELECT id FROM items WHERE id = $id
+                UNION ALL
+                SELECT i.id FROM items i JOIN subtree s ON i.parent_id = s.id
+            )
+            SELECT COALESCE(SUM(fv.size), 0)
+            FROM file_versions fv
+            WHERE fv.item_id IN (SELECT id FROM subtree);
+            """,
+            ("$id", itemId)) ?? 0L);
+    }
+
+    private void ProvisionWorkspaceForUser(CreateUser c)
+    {
+        if (string.Equals(c.UserId, BootstrapUserId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var homeId = Scalar("SELECT id FROM items WHERE parent_id = $r AND name = $n",
+            ("$r", RootId), ("$n", HomeFolderName)) as string;
+        if (homeId is null)
+        {
+            homeId = HomeRootId;
+            var homeOwner = (Scalar("SELECT id FROM users WHERE id = $adm", ("$adm", BootstrapUserId)) as string) ?? c.UserId;
+            Exec(
+                "INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, $n, 'Folder', $o, 0, 0, $t)",
+                ("$id", homeId), ("$p", RootId), ("$n", HomeFolderName), ("$o", homeOwner), ("$t", Format(c.At)));
+        }
+
+        var wsItemId = "ws-" + c.UserId;
+        var homePath = "/" + HomeFolderName + "/" + c.Username;
+        Exec(
+            "INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, $n, 'Folder', $o, 0, 0, $t)",
+            ("$id", wsItemId), ("$p", homeId), ("$n", c.Username), ("$o", c.UserId), ("$t", Format(c.At)));
+        Exec(
+            "INSERT INTO grants (id, role_id, subject_type, subject_id, item_id) " +
+            "SELECT $grant, $role, 'User', $owner, $item " +
+            "WHERE EXISTS (SELECT 1 FROM roles WHERE id = $role) " +
+            "AND EXISTS (SELECT 1 FROM users WHERE id = $owner)",
+            ("$grant", "g-owner-ws-" + c.UserId), ("$role", BuiltInRoles.OwnerId),
+            ("$owner", c.UserId), ("$item", wsItemId));
+        Exec(
+            "INSERT INTO workspaces (user_id, root_item_id, home_path, quota_limit_bytes, used_bytes) VALUES ($u, $item, $path, $quota, 0)",
+            ("$u", c.UserId), ("$item", wsItemId), ("$path", homePath), ("$quota", DefaultWorkspaceQuotaBytes));
+    }
+
     public void Dispose() => _db.Dispose();
 
     private CommandResult? ValidateFolder(CreateFolder c)
@@ -862,6 +1003,8 @@ internal sealed class SqliteMetadataState : IDisposable
     {
         if (string.IsNullOrWhiteSpace(c.ItemId) || c.ItemId == RootId)
             return CommandResult.Fail(ErrorCode.BadRequest, "Cannot rename root.");
+        if (c.ItemId == HomeRootId || Scalar("SELECT 1 FROM workspaces WHERE root_item_id = $id", ("$id", c.ItemId)) is not null)
+            return CommandResult.Fail(ErrorCode.Forbidden, "Cannot rename system or workspace root folder.");
         if (!NamespacePath.IsValidSegment(c.NewName))
             return CommandResult.Fail(ErrorCode.BadRequest, "Invalid item name.");
         var parentId = Scalar("SELECT parent_id FROM items WHERE id = $v", ("$v", c.ItemId)) as string;
@@ -876,6 +1019,8 @@ internal sealed class SqliteMetadataState : IDisposable
     {
         if (string.IsNullOrWhiteSpace(c.ItemId) || c.ItemId == RootId)
             return CommandResult.Fail(ErrorCode.BadRequest, "Cannot move root.");
+        if (c.ItemId == HomeRootId || Scalar("SELECT 1 FROM workspaces WHERE root_item_id = $id", ("$id", c.ItemId)) is not null)
+            return CommandResult.Fail(ErrorCode.Forbidden, "Cannot move system or workspace root folder.");
         if (string.IsNullOrWhiteSpace(c.NewParentId))
             return CommandResult.Fail(ErrorCode.BadRequest, "Invalid destination folder.");
 
@@ -897,6 +1042,20 @@ internal sealed class SqliteMetadataState : IDisposable
 
         if (HasSiblingWithName(c.NewParentId, name, c.ItemId))
             return CommandResult.Fail(ErrorCode.AlreadyExists, $"'{name}' already exists in destination.");
+
+        var srcWs = FindWorkspaceOwnerUserIdForItemOrParent(c.ItemId);
+        var dstWs = FindWorkspaceOwnerUserIdForItemOrParent(c.NewParentId);
+        if (!string.IsNullOrEmpty(dstWs) && !string.Equals(srcWs, dstWs, StringComparison.Ordinal))
+        {
+            var movedBytes = ComputeSubtreeVersionBytes(c.ItemId);
+            var ws = FindWorkspaceByUserId(dstWs);
+            if (ws is not null)
+            {
+                var pending = GetWorkspacePendingBytes(dstWs);
+                if (ws.QuotaLimitBytes - ws.UsedBytes - pending < movedBytes)
+                    return CommandResult.Fail(ErrorCode.QuotaExceeded, $"Destination workspace quota ({ws.QuotaLimitBytes} bytes) exceeded.");
+            }
+        }
         return null;
     }
 
@@ -904,6 +1063,8 @@ internal sealed class SqliteMetadataState : IDisposable
     {
         if (string.IsNullOrWhiteSpace(c.ItemId) || c.ItemId == RootId)
             return CommandResult.Fail(ErrorCode.BadRequest, "Cannot delete root.");
+        if (c.ItemId == HomeRootId || Scalar("SELECT 1 FROM workspaces WHERE root_item_id = $id", ("$id", c.ItemId)) is not null)
+            return CommandResult.Fail(ErrorCode.Forbidden, "Cannot delete system or workspace root folder.");
         if (Scalar("SELECT 1 FROM items WHERE id = $v", ("$v", c.ItemId)) is null)
             return CommandResult.Fail(ErrorCode.NotFound, $"Item '{c.ItemId}' not found.");
         return null;
@@ -944,10 +1105,19 @@ internal sealed class SqliteMetadataState : IDisposable
 
     private void DeleteSubtree(string itemId)
     {
+        var wsUserId = FindWorkspaceOwnerUserIdForItemOrParent(itemId);
+        var deletedBytes = !string.IsNullOrEmpty(wsUserId) ? ComputeSubtreeVersionBytes(itemId) : 0L;
+
         DeleteFromSubtreeTable("DELETE FROM grants WHERE item_id IN (SELECT id FROM subtree);", itemId);
         DeleteFromSubtreeTable("DELETE FROM uploads WHERE item_id IN (SELECT id FROM subtree);", itemId);
         DeleteFromSubtreeTable("DELETE FROM items WHERE id IN (SELECT id FROM subtree);", itemId);
         DeleteOrphanedChunks();
+
+        if (!string.IsNullOrEmpty(wsUserId) && deletedBytes > 0)
+        {
+            Exec("UPDATE workspaces SET used_bytes = MAX(0, used_bytes - $d) WHERE user_id = $u",
+                ("$d", deletedBytes), ("$u", wsUserId));
+        }
     }
 
     private void DeleteOrphanedChunks() =>
@@ -989,8 +1159,28 @@ internal sealed class SqliteMetadataState : IDisposable
         if (string.IsNullOrWhiteSpace(c.UserId) || string.IsNullOrWhiteSpace(c.Username) ||
             string.IsNullOrWhiteSpace(c.PasswordHash) || string.IsNullOrWhiteSpace(c.Salt))
             return CommandResult.Fail(ErrorCode.BadRequest, "User id, username, password hash and salt are required.");
-        return Scalar("SELECT 1 FROM users WHERE username = $name OR id = $id", ("$name", c.Username), ("$id", c.UserId)) is not null
-            ? CommandResult.Fail(ErrorCode.AlreadyExists, $"User '{c.Username}' already exists.") : null;
+        if (!NamespacePath.IsValidSegment(c.Username))
+            return CommandResult.Fail(ErrorCode.BadRequest, $"Username '{c.Username}' is not a valid workspace folder name.");
+        if (Scalar("SELECT 1 FROM users WHERE username = $name OR id = $id", ("$name", c.Username), ("$id", c.UserId)) is not null)
+            return CommandResult.Fail(ErrorCode.AlreadyExists, $"User '{c.Username}' already exists.");
+        if (!string.Equals(c.UserId, BootstrapUserId, StringComparison.Ordinal))
+        {
+            var existingHomeKind = Scalar("SELECT kind FROM items WHERE parent_id = $r AND name = $n",
+                ("$r", RootId), ("$n", HomeFolderName)) as string;
+            if (existingHomeKind is not null && existingHomeKind != nameof(ItemKind.Folder))
+                return CommandResult.Fail(ErrorCode.Conflict, "'/home' already exists as a non-folder item.");
+
+            var homeId = Scalar("SELECT id FROM items WHERE parent_id = $r AND name = $n",
+                ("$r", RootId), ("$n", HomeFolderName)) as string;
+            if (homeId is not null &&
+                Scalar("SELECT 1 FROM items WHERE parent_id = $p AND name = $n", ("$p", homeId), ("$n", c.Username)) is not null)
+                return CommandResult.Fail(ErrorCode.AlreadyExists, $"Workspace '/home/{c.Username}' already exists.");
+
+            var wsItemId = "ws-" + c.UserId;
+            if (Scalar("SELECT 1 FROM items WHERE id = $id", ("$id", wsItemId)) is not null)
+                return CommandResult.Fail(ErrorCode.AlreadyExists, $"Workspace item '{wsItemId}' already exists.");
+        }
+        return null;
     }
 
     private CommandResult? ValidateSetUserDisabled(SetUserDisabled c)
@@ -1161,6 +1351,22 @@ internal sealed class SqliteMetadataState : IDisposable
             var sibling = Scalar("SELECT 1 FROM items WHERE parent_id = $p AND name = $n", ("$p", c.ParentId), ("$n", c.Name));
             if (sibling is not null)
                 return CommandResult.Fail(ErrorCode.AlreadyExists, $"Item '{c.Name}' already exists in parent.");
+        }
+
+        var wsUserId = FindWorkspaceOwnerUserIdForItemOrParent(c.ParentId);
+        if (!string.IsNullOrEmpty(wsUserId))
+        {
+            var ws = FindWorkspaceByUserId(wsUserId);
+            if (ws is not null)
+            {
+                var pending = GetWorkspacePendingBytes(wsUserId);
+                if (ws.QuotaLimitBytes - ws.UsedBytes - pending < c.Size)
+                {
+                    return CommandResult.Fail(
+                        ErrorCode.QuotaExceeded,
+                        $"Workspace storage quota exceeded ({ws.UsedBytes + pending + c.Size} > {ws.QuotaLimitBytes} bytes).");
+                }
+            }
         }
 
         return null;

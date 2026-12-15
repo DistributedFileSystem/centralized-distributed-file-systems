@@ -65,6 +65,8 @@ public sealed class UiBreadcrumbItem
 
 public sealed class UiFileItem
 {
+    private readonly string? _ownerDisplayOverride;
+
     public ItemInfo Raw { get; }
     public string Name => Raw.Name;
     public string Path => Raw.Path;
@@ -92,13 +94,13 @@ public sealed class UiFileItem
 
     public string SizeString => IsFolder ? "-" : FormatBytes(Raw.Size);
     public string VersionString => IsFolder ? "-" : $"v{Raw.CurrentVersion}";
-    public string OwnerString { get; }
+    public string OwnerString => _ownerDisplayOverride ?? Raw.OwnerId;
     public string ModifiedString => Raw.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
-    public UiFileItem(ItemInfo raw, string? ownerDisplay = null)
+    public UiFileItem(ItemInfo raw, string? ownerDisplayOverride = null)
     {
         Raw = raw;
-        OwnerString = string.IsNullOrWhiteSpace(ownerDisplay) ? raw.OwnerId : ownerDisplay;
+        _ownerDisplayOverride = string.IsNullOrWhiteSpace(ownerDisplayOverride) ? null : ownerDisplayOverride;
     }
 
     private static string FormatBytes(long bytes)
@@ -108,6 +110,18 @@ public sealed class UiFileItem
         return $"{bytes / (1024.0 * 1024.0):F2} MB";
     }
 }
+
+public sealed record UiShareTargetOption(SubjectType SubjectType, string Id, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
+public sealed record UiShareRoleOption(string RoleId, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
+public sealed record UiShareGrantItem(string GrantId, string SubjectDisplay, string RoleDisplay, bool CanRevoke);
 
 public sealed class UiChunkItem : INotifyPropertyChanged
 {

@@ -121,8 +121,8 @@ public sealed class NamespaceHandler
         }
         else
         {
-            var item = await FindRequiredItemAsync(request.Path, cancellationToken).ConfigureAwait(false);
-            await AuthorizeAsync(userId, Permission.ItemList, item.Id, cancellationToken).ConfigureAwait(false);
+            var item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+                _store, _authorizer, userId, segments, Permission.ItemList, Permission.ItemList, cancellationToken).ConfigureAwait(false);
             if (item.Kind != ItemKind.Folder)
             {
                 throw new DfsException(ErrorCode.BadRequest, $"Path '{request.Path}' is not a folder.");
@@ -163,8 +163,8 @@ public sealed class NamespaceHandler
             return new StatResponse(request.RequestId, RootItem);
         }
 
-        var item = await FindRequiredItemAsync(request.Path, cancellationToken).ConfigureAwait(false);
-        await AuthorizeAsync(userId, Permission.ItemList, item.Id, cancellationToken).ConfigureAwait(false);
+        var item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+            _store, _authorizer, userId, segments, Permission.ItemList, Permission.ItemList, cancellationToken).ConfigureAwait(false);
         return new StatResponse(request.RequestId, item);
     }
 
@@ -178,8 +178,8 @@ public sealed class NamespaceHandler
         }
 
         var normalizedPath = "/" + string.Join('/', segments);
-        var item = await FindRequiredItemAsync(normalizedPath, cancellationToken).ConfigureAwait(false);
-        await AuthorizeAsync(userId, Permission.FileRead, item.Id, cancellationToken).ConfigureAwait(false);
+        var item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+            _store, _authorizer, userId, segments, Permission.FileRead, Permission.ItemList, cancellationToken).ConfigureAwait(false);
         if (item.Kind != ItemKind.File)
         {
             throw new DfsException(ErrorCode.BadRequest, $"Path '{normalizedPath}' is not a file.");
@@ -198,9 +198,8 @@ public sealed class NamespaceHandler
             throw new DfsException(ErrorCode.BadRequest, $"Invalid folder path '{request.Path}'.");
         }
 
-        var parent = parentPath == "/" ? null : await FindRequiredItemAsync(parentPath, cancellationToken).ConfigureAwait(false);
-        await AuthorizeAsync(userId, Permission.ItemCreate, parent?.Id ?? SqliteMetadataState.RootId, cancellationToken).ConfigureAwait(false);
-        EnsureFolder(parent, parentPath);
+        var parent = await AuthorizationPathResolver.ResolveParentForCreateAuthorizedAsync(
+            _store, _authorizer, userId, parentPath, Permission.ItemCreate, cancellationToken).ConfigureAwait(false);
         var parentId = parent?.Id ?? SqliteMetadataState.RootId;
 
         var itemId = "i-" + Guid.NewGuid().ToString("N");
@@ -215,7 +214,8 @@ public sealed class NamespaceHandler
     public async Task<RenameResponse> RenameAsync(Rename request, CancellationToken cancellationToken = default)
     {
         var userId = await ResolveUserAsync(request.RequestId, request.Session, cancellationToken).ConfigureAwait(false);
-        if (!NamespacePath.TrySplitParent(request.Path, out _, out _))
+        if (!NamespacePath.TrySplitParent(request.Path, out var parentPath, out _) ||
+            !NamespacePath.TryParseAbsolute(request.Path, out var segments))
         {
             throw new DfsException(ErrorCode.BadRequest, $"Invalid item path '{request.Path}'.");
         }
@@ -225,8 +225,9 @@ public sealed class NamespaceHandler
             throw new DfsException(ErrorCode.BadRequest, $"Invalid new name '{request.NewName}'.");
         }
 
-        var item = await FindRequiredItemAsync(request.Path, cancellationToken).ConfigureAwait(false);
-        await AuthorizeAsync(userId, Permission.ItemRename, item.Id, cancellationToken).ConfigureAwait(false);
+        var item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+            _store, _authorizer, userId, segments, Permission.ItemRename, Permission.ItemRename, cancellationToken).ConfigureAwait(false);
+        await AuthorizeParentMutationAsync(userId, parentPath, item, Permission.ItemRename, cancellationToken).ConfigureAwait(false);
 
         var cmd = new RenameItem(item.Id, request.NewName, DateTime.UtcNow);
         await SubmitOrThrowAsync(cmd, "Failed to rename item.", cancellationToken).ConfigureAwait(false);
@@ -239,22 +240,47 @@ public sealed class NamespaceHandler
     public async Task<MoveResponse> MoveAsync(Move request, CancellationToken cancellationToken = default)
     {
         var userId = await ResolveUserAsync(request.RequestId, request.Session, cancellationToken).ConfigureAwait(false);
-        if (!NamespacePath.TrySplitParent(request.Path, out _, out _))
+        if (!NamespacePath.TrySplitParent(request.Path, out var parentPath, out _) ||
+            !NamespacePath.TryParseAbsolute(request.Path, out var sourceSegments))
         {
             throw new DfsException(ErrorCode.BadRequest, $"Invalid source path '{request.Path}'.");
         }
 
-        if (!NamespacePath.TryParseAbsolute(request.NewParentPath, out _))
+        if (!NamespacePath.TryParseAbsolute(request.NewParentPath, out var destSegments))
         {
             throw new DfsException(ErrorCode.BadRequest, $"Invalid destination path '{request.NewParentPath}'.");
         }
 
-        var item = await FindRequiredItemAsync(request.Path, cancellationToken).ConfigureAwait(false);
-        await AuthorizeAsync(userId, Permission.ItemRename, item.Id, cancellationToken).ConfigureAwait(false);
-        var destination = request.NewParentPath == "/" ? null :
-            await FindRequiredItemAsync(request.NewParentPath, cancellationToken).ConfigureAwait(false);
-        await AuthorizeAsync(userId, Permission.ItemCreate, destination?.Id ?? SqliteMetadataState.RootId, cancellationToken).ConfigureAwait(false);
-        EnsureFolder(destination, request.NewParentPath);
+        var item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+            _store, _authorizer, userId, sourceSegments, Permission.ItemRename, Permission.ItemRename, cancellationToken).ConfigureAwait(false);
+        await AuthorizeParentMutationAsync(userId, parentPath, item, Permission.ItemRename, cancellationToken).ConfigureAwait(false);
+
+        ItemInfo? destination;
+        if (destSegments.Length == 0)
+        {
+            await AuthorizeAsync(userId, Permission.ItemCreate, SqliteMetadataState.RootId, cancellationToken).ConfigureAwait(false);
+            destination = null;
+        }
+        else
+        {
+            destination = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+                _store, _authorizer, userId, destSegments, Permission.ItemCreate, Permission.ItemCreate, cancellationToken).ConfigureAwait(false);
+            EnsureFolder(destination, request.NewParentPath);
+        }
+
+        var isAdmin = await AuthorizationPathResolver.IsSystemAdminAsync(_store, userId, cancellationToken).ConfigureAwait(false);
+        if (!isAdmin)
+        {
+            var srcWs = await _store.FindWorkspaceByItemIdAsync(item.Id, cancellationToken).ConfigureAwait(false);
+            var dstWs = destination is null
+                ? null
+                : await _store.FindWorkspaceByItemIdAsync(destination.Id, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(srcWs?.UserId, dstWs?.UserId, StringComparison.Ordinal))
+            {
+                throw new DfsException(ErrorCode.Forbidden, "Cannot move items across workspaces.");
+            }
+        }
+
         var newParentId = destination?.Id ?? SqliteMetadataState.RootId;
 
         var cmd = new MoveItem(item.Id, newParentId, DateTime.UtcNow);
@@ -268,13 +294,15 @@ public sealed class NamespaceHandler
     public async Task<DeleteItemResponse> DeleteItemAsync(DeleteItemRequest request, CancellationToken cancellationToken = default)
     {
         var userId = await ResolveUserAsync(request.RequestId, request.Session, cancellationToken).ConfigureAwait(false);
-        if (!NamespacePath.TrySplitParent(request.Path, out _, out _))
+        if (!NamespacePath.TrySplitParent(request.Path, out var parentPath, out _) ||
+            !NamespacePath.TryParseAbsolute(request.Path, out var segments))
         {
             throw new DfsException(ErrorCode.BadRequest, $"Invalid item path '{request.Path}'.");
         }
 
-        var item = await FindRequiredItemAsync(request.Path, cancellationToken).ConfigureAwait(false);
-        await AuthorizeAsync(userId, Permission.ItemDelete, item.Id, cancellationToken).ConfigureAwait(false);
+        var item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+            _store, _authorizer, userId, segments, Permission.ItemDelete, Permission.ItemDelete, cancellationToken).ConfigureAwait(false);
+        await AuthorizeParentMutationAsync(userId, parentPath, item, Permission.ItemDelete, cancellationToken).ConfigureAwait(false);
 
         var chunksToCollect = _garbageCollector is not null
             ? await CollectSubtreeChunksAsync(item, cancellationToken).ConfigureAwait(false)
@@ -350,6 +378,34 @@ public sealed class NamespaceHandler
         }
 
         return record.UserId;
+    }
+
+    private async Task AuthorizeParentMutationAsync(
+        string userId,
+        string parentPath,
+        ItemInfo item,
+        string permission,
+        CancellationToken cancellationToken)
+    {
+        if (item.Id == SqliteMetadataState.HomeRootId)
+        {
+            throw new DfsException(ErrorCode.Forbidden, "Cannot modify /home system folder.");
+        }
+
+        var ws = await _store.FindWorkspaceByItemIdAsync(item.Id, cancellationToken).ConfigureAwait(false);
+        if (ws is not null && ws.RootItemId == item.Id)
+        {
+            throw new DfsException(ErrorCode.Forbidden, "Cannot delete, rename, or move a workspace root folder.");
+        }
+
+        var parentId = parentPath == "/"
+            ? SqliteMetadataState.RootId
+            : (await _store.FindItemByPathAsync(parentPath, cancellationToken).ConfigureAwait(false))?.Id
+                ?? SqliteMetadataState.RootId;
+
+        // Require mutation permission on the parent folder so shared-folder guests cannot
+        // delete/rename/move the shared folder root itself, while still mutating items inside it.
+        await AuthorizeAsync(userId, permission, parentId, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<ItemInfo> FindRequiredItemAsync(string path, CancellationToken cancellationToken) =>

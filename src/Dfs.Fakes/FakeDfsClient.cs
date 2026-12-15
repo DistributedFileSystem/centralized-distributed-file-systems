@@ -160,4 +160,29 @@ public sealed class FakeDfsClient : IDfsClient
     public Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? path = null, string? subjectId = null, CancellationToken cancellationToken = default) => Task.FromException<IReadOnlyList<GrantInfo>>(Unsupported());
     public Task RevokeGrantAsync(string grantId, CancellationToken cancellationToken = default) => Task.FromException(Unsupported());
     public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from = null, DateTime? to = null, string? userId = null, int limit = 100, CancellationToken cancellationToken = default) => Task.FromException<IReadOnlyList<AuditEntry>>(Unsupported());
+
+    public Task<WorkspaceInfo> GetWorkspaceInfoAsync(CancellationToken cancellationToken = default)
+    {
+        RequireLogin(cancellationToken);
+        return Task.FromResult(new WorkspaceInfo(
+            FakeSamples.UserId,
+            "/projects",
+            "root",
+            5L * 1024 * 1024 * 1024,
+            FakeSamples.Content.Length,
+            0,
+            IsAdmin: true));
+    }
+
+    public Task<IReadOnlyList<SharedFolderInfo>> ListSharedWithMeAsync(CancellationToken cancellationToken = default)
+    {
+        RequireLogin(cancellationToken);
+        return Task.FromResult<IReadOnlyList<SharedFolderInfo>>([]);
+    }
+
+    public Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken cancellationToken = default)
+    {
+        RequireLogin(cancellationToken);
+        return Task.FromResult(new ListShareTargetsResponse(Guid.NewGuid().ToString("D"), new ValueList<UserRef>([]), new ValueList<GroupRef>([])));
+    }
 }

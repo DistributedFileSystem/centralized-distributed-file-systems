@@ -1033,6 +1033,41 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         return response.Entries;
     }
 
+    /// <inheritdoc />
+    public async Task<WorkspaceInfo> GetWorkspaceInfoAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<GetWorkspaceInfo, GetWorkspaceInfoResponse>(
+            requestId, MessageType.GetWorkspaceInfo, MessageType.GetWorkspaceInfoResponse,
+            session => new GetWorkspaceInfo(requestId, session!),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+        return response.Workspace;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SharedFolderInfo>> ListSharedWithMeAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<ListSharedWithMe, ListSharedWithMeResponse>(
+            requestId, MessageType.ListSharedWithMe, MessageType.ListSharedWithMeResponse,
+            session => new ListSharedWithMe(requestId, session!),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+        return response.Items;
+    }
+
+    /// <inheritdoc />
+    public async Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var requestId = Guid.NewGuid().ToString("D");
+        return await SendAndReceiveAsync<ListShareTargets, ListShareTargetsResponse>(
+            requestId, MessageType.ListShareTargets, MessageType.ListShareTargetsResponse,
+            session => new ListShareTargets(requestId, session!),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task EnsureConnectedInternalAsync(CancellationToken cancellationToken)
     {
         if (IsConnected)

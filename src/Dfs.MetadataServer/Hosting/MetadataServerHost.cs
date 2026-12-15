@@ -867,17 +867,135 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     if (string.IsNullOrWhiteSpace(request.GrantId))
                         throw new DfsException(ErrorCode.BadRequest, "GrantId is required.");
                     var grant = (await Store.ListGrantsAsync(null, null, false, cancellationToken).ConfigureAwait(false))
-                        .FirstOrDefault(g => g.Id == request.GrantId)
-                        ?? throw new DfsException(ErrorCode.NotFound, "Grant not found.");
+                        .FirstOrDefault(g => g.Id == request.GrantId);
+                    var isAdmin = await AuthorizationPathResolver.IsSystemAdminAsync(Store, user.Id, cancellationToken).ConfigureAwait(false);
+                    if (grant is null)
+                    {
+                        if (!isAdmin)
+                            throw new DfsException(ErrorCode.Forbidden, "Access denied.");
+                        throw new DfsException(ErrorCode.NotFound, "Grant not found.");
+                    }
                     await RequirePermissionForUserAsync(user.Id, grant.ItemId is null ? Permission.RoleManage : Permission.ItemShare,
                         grant.ItemId, cancellationToken).ConfigureAwait(false);
                     if (grant.ItemId is null)
                         await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    if (!isAdmin)
+                    {
+                        if (grant.Id.StartsWith("g-owner-ws-", StringComparison.Ordinal) ||
+                            grant.ItemId == SqliteMetadataState.HomeRootId)
+                            throw new DfsException(ErrorCode.Forbidden, "Cannot revoke workspace root owner grant.");
+                        if (grant.ItemId is not null)
+                        {
+                            var ws = await Store.FindWorkspaceByItemIdAsync(grant.ItemId, cancellationToken).ConfigureAwait(false);
+                            if (ws is not null &&
+                                grant.SubjectType == SubjectType.User &&
+                                string.Equals(grant.SubjectId, ws.UserId, StringComparison.Ordinal))
+                                throw new DfsException(ErrorCode.Forbidden, "Cannot revoke workspace owner permissions.");
+                        }
+                    }
                     await SubmitAdminCommandAsync(new RevokeGrantCommand(request.GrantId,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
                     await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.RevokeGrantResponse,
                         new RevokeGrantResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.GetWorkspaceInfo:
+                {
+                    var request = FrameSerialization.DeserializeJson<GetWorkspaceInfo>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var user = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var isAdmin = await AuthorizationPathResolver.IsSystemAdminAsync(Store, user.Id, cancellationToken).ConfigureAwait(false);
+                    var ws = await Store.FindWorkspaceByUserIdAsync(user.Id, cancellationToken).ConfigureAwait(false);
+                    WorkspaceInfo info;
+                    if (ws is not null)
+                    {
+                        var pending = await Store.GetWorkspacePendingBytesAsync(user.Id, cancellationToken).ConfigureAwait(false);
+                        info = new WorkspaceInfo(user.Id, ws.HomePath, ws.RootItemId, ws.QuotaLimitBytes, ws.UsedBytes, pending, isAdmin);
+                    }
+                    else
+                    {
+                        info = new WorkspaceInfo(user.Id, "/", SqliteMetadataState.RootId, 0, 0, 0, isAdmin);
+                    }
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.GetWorkspaceInfoResponse,
+                        new GetWorkspaceInfoResponse(request.RequestId, info), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListSharedWithMe:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListSharedWithMe>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var user = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var groups = await Store.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
+                    var groupIds = groups.Where(g => g.MemberIds.Contains(user.Id)).Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
+                    var roles = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.Id, StringComparer.Ordinal);
+                    var users = (await Store.ListUsersAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(u => u.Id, u => u.Username, StringComparer.Ordinal);
+                    var grants = await Store.ListGrantsAsync(null, null, false, cancellationToken).ConfigureAwait(false);
+                    var ownWs = await Store.FindWorkspaceByUserIdAsync(user.Id, cancellationToken).ConfigureAwait(false);
+
+                    var sharedByItemId = new Dictionary<string, SharedFolderInfo>(StringComparer.Ordinal);
+                    foreach (var g in grants)
+                    {
+                        if (g.ItemId is null) continue;
+                        var matchesUser = g.SubjectType == SubjectType.User && g.SubjectId == user.Id;
+                        var matchesGroup = g.SubjectType == SubjectType.Group && groupIds.Contains(g.SubjectId);
+                        if (!matchesUser && !matchesGroup) continue;
+
+                        if (!roles.TryGetValue(g.RoleId, out var role) || role.Scope != RoleScope.Item) continue;
+                        if (!role.Permissions.Contains(Permission.ItemList) && !role.Permissions.Contains(Permission.FileRead)) continue;
+
+                        var item = await Store.FindItemByIdAsync(g.ItemId, cancellationToken).ConfigureAwait(false);
+                        if (item is null || item.Id == SqliteMetadataState.HomeRootId) continue;
+
+                        if (ownWs is not null && (item.Id == ownWs.RootItemId ||
+                            string.Equals(item.Path, ownWs.HomePath, StringComparison.Ordinal) ||
+                            item.Path.StartsWith(ownWs.HomePath + "/", StringComparison.Ordinal)))
+                        {
+                            continue;
+                        }
+
+                        var auth = await _authorizer.AuthorizeAsync(user.Id, Permission.ItemList, item.Id, cancellationToken).ConfigureAwait(false);
+                        if (!auth.Allowed)
+                        {
+                            var readAuth = await _authorizer.AuthorizeAsync(user.Id, Permission.FileRead, item.Id, cancellationToken).ConfigureAwait(false);
+                            if (!readAuth.Allowed) continue;
+                        }
+
+                        var ownerWs = await Store.FindWorkspaceByItemIdAsync(item.Id, cancellationToken).ConfigureAwait(false);
+                        var ownerId = ownerWs?.UserId ?? item.OwnerId;
+                        var ownerName = users.GetValueOrDefault(ownerId) ?? ownerId;
+                        var candidate = new SharedFolderInfo(item, role.Id, role.Name, ownerName);
+                        if (!sharedByItemId.TryGetValue(item.Id, out var existing) ||
+                            roles.TryGetValue(existing.RoleId, out var existingRole) && role.Permissions.Count > existingRole.Permissions.Count)
+                        {
+                            sharedByItemId[item.Id] = candidate;
+                        }
+                    }
+
+                    var ordered = sharedByItemId.Values.OrderBy(s => s.Item.Path, StringComparer.Ordinal).ToList();
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListSharedWithMeResponse,
+                        new ListSharedWithMeResponse(request.RequestId, new ValueList<SharedFolderInfo>(ordered)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListShareTargets:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListShareTargets>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var user = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var allUsers = await Store.ListUsersAsync(cancellationToken).ConfigureAwait(false);
+                    var allGroups = await Store.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
+                    var userRefs = allUsers
+                        .Where(u => !u.Disabled && !string.Equals(u.Id, user.Id, StringComparison.Ordinal))
+                        .OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase)
+                        .Select(u => new UserRef(u.Id, u.Username))
+                        .ToList();
+                    var groupRefs = allGroups
+                        .OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
+                        .Select(g => new GroupRef(g.Id, g.Name))
+                        .ToList();
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListShareTargetsResponse,
+                        new ListShareTargetsResponse(request.RequestId, new ValueList<UserRef>(userRefs), new ValueList<GroupRef>(groupRefs)),
+                        cancellationToken).ConfigureAwait(false);
                     return;
                 }
                 case MessageType.ListRoles:
@@ -984,9 +1102,10 @@ public sealed class MetadataServerHost : IAsyncDisposable
         }
         if (!NamespacePath.TryParseAbsolute(path, out var segments) || segments.Length == 0)
             throw new DfsException(ErrorCode.BadRequest, "Grant path must name a file or folder.");
-        var item = await Store.FindItemByPathAsync(path, cancellationToken).ConfigureAwait(false)
-            ?? throw new DfsException(ErrorCode.NotFound, "Grant item not found.");
-        await RequirePermissionForUserAsync(user.Id, Permission.ItemShare, item.Id, cancellationToken).ConfigureAwait(false);
+        var item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+            Store, _authorizer, user.Id, segments, Permission.ItemShare, Permission.ItemShare, cancellationToken).ConfigureAwait(false);
+        if (item.Id == SqliteMetadataState.HomeRootId)
+            throw new DfsException(ErrorCode.Forbidden, "Cannot create or list grants on /home.");
         return item;
     }
 

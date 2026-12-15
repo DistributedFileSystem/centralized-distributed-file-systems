@@ -43,6 +43,18 @@ public enum MessageType : byte
     DeleteItem = 0x26,
     /// <summary>Response to <c>DeleteItem</c>.</summary>
     DeleteItemResponse = 0xA6,
+    /// <summary>Stage 2 request <c>GetWorkspaceInfo</c>.</summary>
+    GetWorkspaceInfo = 0x27,
+    /// <summary>Stage 2 response to <c>GetWorkspaceInfo</c>.</summary>
+    GetWorkspaceInfoResponse = 0xA7,
+    /// <summary>Stage 2 request <c>ListSharedWithMe</c>.</summary>
+    ListSharedWithMe = 0x28,
+    /// <summary>Stage 2 response to <c>ListSharedWithMe</c>.</summary>
+    ListSharedWithMeResponse = 0xA8,
+    /// <summary>Stage 2 request <c>ListShareTargets</c>.</summary>
+    ListShareTargets = 0x29,
+    /// <summary>Stage 2 response to <c>ListShareTargets</c>.</summary>
+    ListShareTargetsResponse = 0xA9,
     /// <summary>Request <c>CreateUpload</c>.</summary>
     CreateUpload = 0x30,
     /// <summary>Response to <c>CreateUpload</c>.</summary>

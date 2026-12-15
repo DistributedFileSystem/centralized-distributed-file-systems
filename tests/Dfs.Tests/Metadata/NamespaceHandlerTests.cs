@@ -672,6 +672,15 @@ public sealed class NamespaceHandlerTests : IDisposable
 
         public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from, DateTime? to, string? userId, int limit, CancellationToken cancellationToken = default) =>
             inner.ListAuditAsync(from, to, userId, limit, cancellationToken);
+
+        public Task<WorkspaceRecord?> FindWorkspaceByUserIdAsync(string userId, CancellationToken cancellationToken = default) =>
+            inner.FindWorkspaceByUserIdAsync(userId, cancellationToken);
+
+        public Task<WorkspaceRecord?> FindWorkspaceByItemIdAsync(string itemId, CancellationToken cancellationToken = default) =>
+            inner.FindWorkspaceByItemIdAsync(itemId, cancellationToken);
+
+        public Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken cancellationToken = default) =>
+            inner.GetWorkspacePendingBytesAsync(userId, cancellationToken);
     }
 }
 

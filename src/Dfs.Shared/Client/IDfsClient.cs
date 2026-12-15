@@ -185,4 +185,19 @@ public interface IDfsClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The <see cref="ReplicationStatusResponse"/> containing file and chunk replica status.</returns>
     Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets the current user's isolated workspace root and storage quota usage.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The workspace root and quota metrics.</returns>
+    Task<WorkspaceInfo> GetWorkspaceInfoAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Lists items shared with the current user outside their home workspace.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Accessible shared items with effective roles and owner usernames.</returns>
+    Task<IReadOnlyList<SharedFolderInfo>> ListSharedWithMeAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Lists active users and groups available as targets when sharing a folder.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Lightweight user and group references.</returns>
+    Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken cancellationToken = default);
 }

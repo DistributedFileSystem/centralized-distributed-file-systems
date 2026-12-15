@@ -65,9 +65,24 @@ catch (Exception ex)
     return 1;
 }
 
+string homePath = "/";
+try
+{
+    var ws = await client.GetWorkspaceInfoAsync();
+    homePath = ws.HomePath;
+    if (ws.QuotaLimitBytes > 0)
+    {
+        Console.WriteLine($"[CLI] Workspace: {ws.HomePath} (used {ws.UsedBytes} / {ws.QuotaLimitBytes} bytes, pending {ws.PendingBytes} bytes)");
+    }
+}
+catch
+{
+    homePath = "/";
+}
+
 if (cmdArgs.Count > 0)
 {
-    var ok = await ExecuteCommandAsync(client, cmdArgs.ToArray());
+    var ok = await ExecuteCommandAsync(client, cmdArgs.ToArray(), homePath);
     try { await client.LogoutAsync(); } catch { }
     return ok ? 0 : 1;
 }
@@ -86,14 +101,14 @@ while (true)
         break;
     }
 
-    await ExecuteCommandAsync(client, parts);
+    await ExecuteCommandAsync(client, parts, homePath);
 }
 
 try { await client.LogoutAsync(); } catch { }
 Console.WriteLine("[CLI] Logged out.");
 return 0;
 
-static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
+static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts, string homePath)
 {
     var cmd = parts[0].ToLowerInvariant();
     try
@@ -130,7 +145,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
 
             case "ls":
             {
-                var path = NormalizePath(parts.Length > 1 ? parts[1] : "/");
+                var path = NormalizePath(parts.Length > 1 ? parts[1] : "~", homePath);
                 var items = await client.ListDirAsync(path);
                 Console.WriteLine($"Listing {path} ({items.Count} item(s)):");
                 foreach (var item in items)
@@ -143,7 +158,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "stat":
             {
                 RequireArgs(parts, 2, "stat <path>");
-                var item = await client.StatAsync(NormalizePath(parts[1]));
+                var item = await client.StatAsync(NormalizePath(parts[1], homePath));
                 Console.WriteLine($"Id={item.Id} Path={item.Path} Kind={item.Kind} Size={item.Size} Version={item.CurrentVersion} Owner={item.OwnerId} Modified={item.ModifiedAt:u}");
                 return true;
             }
@@ -151,7 +166,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "mkdir":
             {
                 RequireArgs(parts, 2, "mkdir <path>");
-                var item = await client.CreateFolderAsync(NormalizePath(parts[1]));
+                var item = await client.CreateFolderAsync(NormalizePath(parts[1], homePath));
                 Console.WriteLine($"Created folder: {item.Path} (id={item.Id})");
                 return true;
             }
@@ -160,7 +175,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             {
                 RequireArgs(parts, 3, "upload <localPath> <remotePath> [baseVersion]");
                 var localPath = parts[1];
-                var remotePath = NormalizePath(parts[2]);
+                var remotePath = NormalizePath(parts[2], homePath);
                 if (!File.Exists(localPath))
                 {
                     Console.Error.WriteLine($"[ERROR] Local file not found: '{localPath}'");
@@ -181,7 +196,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "download":
             {
                 RequireArgs(parts, 3, "download <remotePath> <localPath> [version]");
-                var remotePath = NormalizePath(parts[1]);
+                var remotePath = NormalizePath(parts[1], homePath);
                 var localPath = parts[2];
                 int version = 0;
                 if (parts.Length > 3 && !int.TryParse(parts[3], out version))
@@ -207,7 +222,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "versions":
             {
                 RequireArgs(parts, 2, "versions <path>");
-                var versions = await client.ListVersionsAsync(NormalizePath(parts[1]));
+                var versions = await client.ListVersionsAsync(NormalizePath(parts[1], homePath));
                 foreach (var v in versions)
                 {
                     Console.WriteLine($"  v{v.Version,-3} size={v.Size,10} B  chunks={v.ChunkCount}  by={v.CreatedBy}  at={v.CreatedAt:u}");
@@ -218,7 +233,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "rename":
             {
                 RequireArgs(parts, 3, "rename <path> <newName>");
-                var item = await client.RenameAsync(NormalizePath(parts[1]), parts[2]);
+                var item = await client.RenameAsync(NormalizePath(parts[1], homePath), parts[2]);
                 Console.WriteLine($"Renamed -> {item.Path}");
                 return true;
             }
@@ -226,7 +241,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "mv":
             {
                 RequireArgs(parts, 3, "mv <path> <newParentPath>");
-                var item = await client.MoveAsync(NormalizePath(parts[1]), NormalizePath(parts[2]));
+                var item = await client.MoveAsync(NormalizePath(parts[1], homePath), NormalizePath(parts[2], homePath));
                 Console.WriteLine($"Moved -> {item.Path}");
                 return true;
             }
@@ -234,9 +249,86 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
             case "rm":
             {
                 RequireArgs(parts, 2, "rm <path>");
-                var path = NormalizePath(parts[1]);
+                var path = NormalizePath(parts[1], homePath);
                 await client.DeleteItemAsync(path);
                 Console.WriteLine($"Deleted: {path}");
+                return true;
+            }
+
+            case "quota":
+            {
+                var ws = await client.GetWorkspaceInfoAsync();
+                if (ws.QuotaLimitBytes <= 0)
+                {
+                    Console.WriteLine($"Workspace: {ws.HomePath} (unlimited admin root)");
+                }
+                else
+                {
+                    var pct = (ws.UsedBytes + ws.PendingBytes) * 100.0 / ws.QuotaLimitBytes;
+                    Console.WriteLine($"Workspace: {ws.HomePath} used={ws.UsedBytes} B, pending={ws.PendingBytes} B, limit={ws.QuotaLimitBytes} B ({pct:F2}%)");
+                }
+                return true;
+            }
+
+            case "shared":
+            {
+                var shared = await client.ListSharedWithMeAsync();
+                Console.WriteLine($"Shared with me ({shared.Count}):");
+                foreach (var s in shared)
+                {
+                    Console.WriteLine($"  [{s.Item.Kind,-6}] {s.Item.Path}  role={s.RoleName} ({s.RoleId})  owner={s.OwnerUsername}");
+                }
+                return true;
+            }
+
+            case "share":
+            {
+                RequireArgs(parts, 5, "share <path> <user|group> <usernameOrGroupName> <Viewer|Editor|Owner>");
+                var targetPath = NormalizePath(parts[1], homePath);
+                if (!Enum.TryParse<SubjectType>(parts[2], ignoreCase: true, out var subjectType))
+                {
+                    Console.Error.WriteLine($"[ERROR] Invalid subject type '{parts[2]}'. Use 'user' or 'group'.");
+                    return false;
+                }
+                var roleId = parts[4].ToLowerInvariant() switch
+                {
+                    "viewer" => Dfs.Shared.Security.BuiltInRoles.ViewerId,
+                    "editor" => Dfs.Shared.Security.BuiltInRoles.EditorId,
+                    "owner" => Dfs.Shared.Security.BuiltInRoles.OwnerId,
+                    _ => parts[4]
+                };
+                var targets = await client.ListShareTargetsAsync();
+                string? subjectId = subjectType == SubjectType.User
+                    ? targets.Users.FirstOrDefault(u => string.Equals(u.Username, parts[3], StringComparison.OrdinalIgnoreCase) || string.Equals(u.Id, parts[3], StringComparison.Ordinal))?.Id
+                    : targets.Groups.FirstOrDefault(g => string.Equals(g.Name, parts[3], StringComparison.OrdinalIgnoreCase) || string.Equals(g.Id, parts[3], StringComparison.Ordinal))?.Id;
+                if (subjectId is null)
+                {
+                    Console.Error.WriteLine($"[ERROR] Share target '{parts[3]}' not found.");
+                    return false;
+                }
+                var grant = await client.CreateGrantAsync(roleId, subjectType, subjectId, targetPath);
+                Console.WriteLine($"Shared {targetPath} with {parts[3]} (grantId={grant.Id}, role={grant.RoleId})");
+                return true;
+            }
+
+            case "unshare":
+            {
+                RequireArgs(parts, 2, "unshare <grantId>");
+                await client.RevokeGrantAsync(parts[1]);
+                Console.WriteLine($"Revoked grant: {parts[1]}");
+                return true;
+            }
+
+            case "grants":
+            {
+                RequireArgs(parts, 2, "grants <path>");
+                var targetPath = NormalizePath(parts[1], homePath);
+                var grants = await client.ListGrantsAsync(path: targetPath);
+                Console.WriteLine($"Grants on {targetPath} ({grants.Count}):");
+                foreach (var g in grants)
+                {
+                    Console.WriteLine($"  {g.Id,-24} subject={g.SubjectType}:{g.SubjectId} role={g.RoleId}");
+                }
                 return true;
             }
 
@@ -313,9 +405,14 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts)
     }
 }
 
-static string NormalizePath(string path)
+static string NormalizePath(string path, string homePath)
 {
-    if (string.IsNullOrWhiteSpace(path)) return "/";
+    if (string.IsNullOrWhiteSpace(path) || path == "~") return string.IsNullOrWhiteSpace(homePath) ? "/" : homePath;
+    if (path.StartsWith("~/", StringComparison.Ordinal))
+    {
+        var baseHome = string.IsNullOrWhiteSpace(homePath) || homePath == "/" ? "" : homePath.TrimEnd('/');
+        return baseHome + path[1..];
+    }
     return path.StartsWith('/') ? path : "/" + path;
 }
 
@@ -368,7 +465,12 @@ static void PrintHelp()
 
     Commands:
       cluster                              Show Metadata & Data Server cluster status
-      ls [path]                            List directory (default: /)
+      ls [path]                            List directory (default: ~ / workspace root; supports ~/sub)
+      quota                                Show workspace quota usage
+      shared                               List folders/files shared with you
+      share <path> <user|group> <name> <role>  Share item (role: Viewer|Editor|Owner)
+      unshare <grantId>                    Revoke share grant
+      grants <path>                        List grants on an item
       stat <path>                          Show file/folder metadata
       mkdir <path>                         Create folder
       upload <local> <remote> [baseVer]    Upload local file (baseVer: 0 for new, N for vN+1)

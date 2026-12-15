@@ -290,6 +290,7 @@
                             </Button>
 
                             <Button Command="{Binding OpenCreateFolderDialogCommand}"
+                                    IsEnabled="{Binding CanCreateFolderHere}"
                                     Padding="10,6"
                                     CornerRadius="6"
                                     Background="#F8FAFC"
@@ -356,6 +357,20 @@
                                         Background="Transparent"
                                         BorderThickness="0">
                                     <PathIcon Data="{StaticResource IconHistory}" Width="14" Height="14" Foreground="#475569" />
+                                </Button>
+
+                                <Button Command="{Binding OpenShareDialogCommand}"
+                                        IsVisible="{Binding CanShare}"
+                                        ToolTip.Tip="Chia sẻ thư mục hoặc tệp tin với người dùng / nhóm khác"
+                                        Padding="9,4"
+                                        CornerRadius="4"
+                                        Background="#F0FDF4"
+                                        BorderBrush="#BBF7D0"
+                                        BorderThickness="1"
+                                        Foreground="#15803D"
+                                        FontWeight="SemiBold"
+                                        FontSize="12">
+                                    <TextBlock Text="🤝 Chia sẻ" Foreground="#15803D" VerticalAlignment="Center" />
                                 </Button>
 
                                 <Button Command="{Binding OpenReplicationStatusDialogCommand}"
@@ -500,6 +515,9 @@
                                             <Separator />
                                             <MenuItem Header="Thuộc tính chi tiết..."
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenPropertiesDialogCommand}"
+                                                      CommandParameter="{Binding}" />
+                                            <MenuItem Header="🤝 Chia sẻ..."
+                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenShareDialogCommand}"
                                                       CommandParameter="{Binding}" />
                                             <Separator />
                                             <MenuItem Header="Xóa vĩnh viễn"
@@ -894,6 +912,97 @@
             <views:ReplicationStatusView DataContext="{Binding ReplicationStatusVm}"
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center" />
+        </Border>
+
+        <!-- MODAL OVERLAY: Share Folder / Item Dialog -->
+        <Border Background="#80000000"
+                IsVisible="{Binding IsShareDialogOpen}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+            <Border Background="#FFFFFF"
+                    CornerRadius="8"
+                    Width="500"
+                    Padding="24"
+                    BoxShadow="0 8 24 0 #40000000"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="🤝 Chia sẻ thư mục / tệp tin" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
+                    <TextBlock Text="{Binding ShareTargetPath}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#0284C7" />
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <StackPanel Grid.Column="0" Spacing="4">
+                            <TextBlock Text="Người dùng / Nhóm:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" />
+                            <ComboBox ItemsSource="{Binding ShareTargetOptions}"
+                                      SelectedItem="{Binding SelectedShareTarget}"
+                                      HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4">
+                            <TextBlock Text="Vai trò:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" />
+                            <ComboBox ItemsSource="{Binding ShareRoleOptions}"
+                                      SelectedItem="{Binding SelectedShareRole}"
+                                      HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Button Content="Cấp quyền chia sẻ"
+                            Command="{Binding ConfirmShareCommand}"
+                            HorizontalAlignment="Left"
+                            Padding="14,6"
+                            Background="#15803D"
+                            Foreground="#FFFFFF"
+                            FontWeight="SemiBold"
+                            CornerRadius="4" />
+
+                    <TextBlock Text="{Binding ShareStatusMessage}"
+                               IsVisible="{Binding HasShareStatus}"
+                               Foreground="{Binding ShareStatusForeground}"
+                               FontSize="12"
+                               TextWrapping="Wrap" />
+
+                    <TextBlock Text="Danh sách đang được chia sẻ:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="0,4,0,0" />
+                    <Border BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" MaxHeight="180" Padding="8">
+                        <ScrollViewer>
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="Chưa chia sẻ cho ai ngoài chủ sở hữu."
+                                           IsVisible="{Binding !HasShareGrants}"
+                                           FontSize="12"
+                                           Foreground="#94A3B8"
+                                           FontStyle="Italic" />
+                                <ItemsControl ItemsSource="{Binding ShareGrants}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="m:UiShareGrantItem">
+                                            <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+                                                <TextBlock Grid.Column="0" Text="{Binding SubjectDisplay}" FontSize="12" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{Binding RoleDisplay}" FontSize="11" Foreground="#64748B" Margin="8,0" VerticalAlignment="Center" />
+                                                <Button Grid.Column="2"
+                                                        Content="Thu hồi"
+                                                        IsVisible="{Binding CanRevoke}"
+                                                        Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).RevokeShareGrantCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        Padding="8,3"
+                                                        FontSize="11"
+                                                        Background="#FFF5F5"
+                                                        Foreground="#E11D48"
+                                                        BorderBrush="#FECDD3"
+                                                        BorderThickness="1"
+                                                        CornerRadius="4" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+
+                    <Button Content="Đóng"
+                            Command="{Binding CloseShareDialogCommand}"
+                            HorizontalAlignment="Right"
+                            Padding="16,6"
+                            Background="#F1F5F9"
+                            CornerRadius="4" />
+                </StackPanel>
+            </Border>
         </Border>
     </Grid>
 </UserControl>

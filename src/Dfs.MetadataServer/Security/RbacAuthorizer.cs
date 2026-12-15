@@ -68,24 +68,38 @@ public sealed class RbacAuthorizer(IMetadataStore store) : IAuthorizer
         if (isSystem) return AuthorizationResult.Deny("No matching system grant.");
         if (isRoot) return AuthorizationResult.Deny("Only an Admin may access the root.");
 
-        var ancestorIds = new HashSet<string>(StringComparer.Ordinal);
-        var currentPath = item!.Path;
+        if (item!.Id == SqliteMetadataState.HomeRootId || string.Equals(item.Path, "/home", StringComparison.Ordinal))
+            return AuthorizationResult.Deny("Only an Admin may access /home.");
+
+        var orderedAncestorIds = new List<string>();
+        var currentPath = item.Path;
         while (true)
         {
             var ancestor = await store.FindItemByPathAsync(currentPath, cancellationToken);
             if (ancestor is null) break;
-            ancestorIds.Add(ancestor.Id);
+            orderedAncestorIds.Add(ancestor.Id);
             var separator = currentPath.LastIndexOf('/');
             if (separator <= 0) break;
             currentPath = currentPath[..separator];
         }
 
-        foreach (var grant in grants.Where(g => g.ItemId is not null &&
-                     ancestorIds.Contains(g.ItemId) && BelongsToUser(g)))
+        // Nearest-Ancestor Lookup: walk from the target item up to its ancestors and stop at
+        // the closest level that has at least one matching user or group item grant.
+        foreach (var ancestorId in orderedAncestorIds)
         {
-            if (roles.TryGetValue(grant.RoleId, out var role) &&
-                role.Scope == RoleScope.Item && role.Permissions.Contains(permission))
-                return AuthorizationResult.Allow($"Inherited item grant for role {role.Name}.");
+            var matchingGrants = grants
+                .Where(g => g.ItemId == ancestorId && BelongsToUser(g))
+                .ToList();
+            if (matchingGrants.Count == 0) continue;
+
+            foreach (var grant in matchingGrants)
+            {
+                if (roles.TryGetValue(grant.RoleId, out var role) &&
+                    role.Scope == RoleScope.Item && role.Permissions.Contains(permission))
+                    return AuthorizationResult.Allow($"Inherited item grant for role {role.Name}.");
+            }
+
+            return AuthorizationResult.Deny("Nearest item grant does not include the required permission.");
         }
 
         return AuthorizationResult.Deny("No matching item grant.");

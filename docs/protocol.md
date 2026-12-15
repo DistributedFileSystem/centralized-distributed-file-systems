@@ -43,6 +43,9 @@
 | `0x24` | `Rename` | Client → Metadata | 1 |
 | `0x25` | `Move` | Client → Metadata | 1 |
 | `0x26` | `DeleteItem` | Client → Metadata | 1 |
+| `0x27` | `GetWorkspaceInfo` | Client → Metadata | 2 |
+| `0x28` | `ListSharedWithMe` | Client → Metadata | 2 |
+| `0x29` | `ListShareTargets` | Client → Metadata | 2 |
 | `0x30` | `CreateUpload` | Client → Metadata | 1 |
 | `0x31` | `CommitUpload` | Client → Metadata | 1 |
 | `0x32` | `AbortUpload` | Client → Metadata | 1 |
@@ -342,3 +345,4 @@ payload = { "u": userId, "c": chunkId, "op": "r" | "w", "exp": unixSeconds }
 | `VersionMismatch` | Sai protocol version |
 | `Internal` | Lỗi server không lường trước; client có thể retry |
 | `NotLeader` | (Stage 2) Node không phải leader; `details.leader` là địa chỉ leader |
+| `QuotaExceeded` | (Stage 2) Vượt quá giới hạn dung lượng lưu trữ của workspace |

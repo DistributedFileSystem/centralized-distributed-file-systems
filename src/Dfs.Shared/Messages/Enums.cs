@@ -31,6 +31,8 @@ public enum RoleScope
 {
     /// <summary>Contains system permissions only.</summary>
     System,
+    /// <summary>Contains organization-level and item permissions scoped to an organization.</summary>
+    Organization,
     /// <summary>Contains folder and file permissions only.</summary>
     Item,
 }

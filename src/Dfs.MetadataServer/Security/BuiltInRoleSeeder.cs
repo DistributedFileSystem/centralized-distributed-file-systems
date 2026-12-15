@@ -35,7 +35,7 @@ public sealed class BuiltInRoleSeeder(IMetadataStore store, TimeProvider? timePr
     [
         new(BuiltInRoles.AdminId, BuiltInRoles.Admin, RoleScope.System,
             new ValueList<string>([Permission.UserManage, Permission.GroupManage, Permission.RoleManage,
-                Permission.ClusterView, Permission.ClusterManage, Permission.AuditView]), at),
+                Permission.ClusterView, Permission.ClusterManage, Permission.AuditView, Permission.OrgManage]), at),
         new(BuiltInRoles.AuditorId, BuiltInRoles.Auditor, RoleScope.System,
             new ValueList<string>([Permission.ClusterView, Permission.AuditView]), at),
         new(BuiltInRoles.OwnerId, BuiltInRoles.Owner, RoleScope.Item,
@@ -45,6 +45,12 @@ public sealed class BuiltInRoleSeeder(IMetadataStore store, TimeProvider? timePr
         new(BuiltInRoles.EditorId, BuiltInRoles.Editor, RoleScope.Item,
             new ValueList<string>([Permission.ItemList, Permission.FileRead, Permission.FileWrite,
                 Permission.ItemCreate, Permission.ItemRename, Permission.ItemDelete]), at),
+        new(BuiltInRoles.OrgAdminId, BuiltInRoles.OrgAdmin, RoleScope.Organization,
+            new ValueList<string>([Permission.OrgMemberManage, Permission.OrgWorkspaceManage, Permission.OrgAuditView,
+                Permission.ItemList, Permission.FileRead, Permission.FileWrite, Permission.ItemCreate,
+                Permission.ItemRename, Permission.ItemDelete, Permission.ItemShare, Permission.VersionManage]), at),
+        new(BuiltInRoles.OrgMemberId, BuiltInRoles.OrgMember, RoleScope.Organization,
+            new ValueList<string>([Permission.ItemList, Permission.FileRead]), at),
         new(BuiltInRoles.ViewerId, BuiltInRoles.Viewer, RoleScope.Item,
             new ValueList<string>([Permission.ItemList, Permission.FileRead]), at),
     ];

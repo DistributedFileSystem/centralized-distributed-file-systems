@@ -11,7 +11,12 @@ public sealed class RbacAuthorizer(IMetadataStore store) : IAuthorizer
     private static readonly HashSet<string> SystemPermissions =
     [
         Permission.UserManage, Permission.GroupManage, Permission.RoleManage,
-        Permission.ClusterView, Permission.ClusterManage, Permission.AuditView,
+        Permission.ClusterView, Permission.ClusterManage, Permission.AuditView, Permission.OrgManage,
+    ];
+
+    private static readonly HashSet<string> OrgPermissions =
+    [
+        Permission.OrgMemberManage, Permission.OrgWorkspaceManage, Permission.OrgAuditView,
     ];
 
     private static readonly HashSet<string> ItemPermissions =
@@ -28,7 +33,8 @@ public sealed class RbacAuthorizer(IMetadataStore store) : IAuthorizer
         if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(permission))
             return AuthorizationResult.Deny("Missing user or permission.");
         var isSystem = SystemPermissions.Contains(permission);
-        if ((!isSystem && !ItemPermissions.Contains(permission)) || (isSystem && itemId is not null))
+        var isOrg = OrgPermissions.Contains(permission);
+        if ((!isSystem && !isOrg && !ItemPermissions.Contains(permission)) || (isSystem && itemId is not null) || (isOrg && itemId is null))
             return AuthorizationResult.Deny("Permission scope is invalid.");
 
         var user = await store.FindUserByIdAsync(userId, cancellationToken);
@@ -68,6 +74,8 @@ public sealed class RbacAuthorizer(IMetadataStore store) : IAuthorizer
         if (isSystem) return AuthorizationResult.Deny("No matching system grant.");
         if (isRoot) return AuthorizationResult.Deny("Only an Admin may access the root.");
 
+        if (item!.Id == SqliteMetadataState.OrgsRootId || string.Equals(item.Path, "/orgs", StringComparison.Ordinal))
+            return AuthorizationResult.Deny("Only an Admin may access /orgs.");
         if (item!.Id == SqliteMetadataState.HomeRootId || string.Equals(item.Path, "/home", StringComparison.Ordinal))
             return AuthorizationResult.Deny("Only an Admin may access /home.");
 
@@ -95,7 +103,7 @@ public sealed class RbacAuthorizer(IMetadataStore store) : IAuthorizer
             foreach (var grant in matchingGrants)
             {
                 if (roles.TryGetValue(grant.RoleId, out var role) &&
-                    role.Scope == RoleScope.Item && role.Permissions.Contains(permission))
+                    (role.Scope == RoleScope.Item || role.Scope == RoleScope.Organization) && role.Permissions.Contains(permission))
                     return AuthorizationResult.Allow($"Inherited item grant for role {role.Name}.");
             }
 

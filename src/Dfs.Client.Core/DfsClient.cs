@@ -917,6 +917,44 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<CreateOrganization, CreateOrganizationResponse>(requestId,
+            MessageType.CreateOrganization, MessageType.CreateOrganizationResponse,
+            session => new CreateOrganization(requestId, session!, name, slug), true, cancellationToken).ConfigureAwait(false);
+        return response.Organization;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<ListOrganizations, ListOrganizationsResponse>(requestId,
+            MessageType.ListOrganizations, MessageType.ListOrganizationsResponse,
+            session => new ListOrganizations(requestId, session!), true, cancellationToken).ConfigureAwait(false);
+        return response.Organizations;
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteOrganizationAsync(string organizationId, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        await SendAndReceiveAsync<DeleteOrganization, DeleteOrganizationResponse>(requestId,
+            MessageType.DeleteOrganization, MessageType.DeleteOrganizationResponse,
+            session => new DeleteOrganization(requestId, session!, organizationId), true, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        await SendAndReceiveAsync<SetOrganizationMember, SetOrganizationMemberResponse>(requestId,
+            MessageType.SetOrganizationMember, MessageType.SetOrganizationMemberResponse,
+            session => new SetOrganizationMember(requestId, session!, organizationId, userId, member), true, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default)
     {
         var requestId = Guid.NewGuid().ToString("D");

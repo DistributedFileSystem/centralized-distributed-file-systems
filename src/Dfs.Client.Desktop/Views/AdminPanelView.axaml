@@ -81,6 +81,46 @@
         <!-- 3. Main Admin Subsystem Content (Controlled by Sidebar) -->
         <Panel Grid.Row="2">
             
+            <!-- SECTION 5: ORGANIZATIONS MANAGEMENT (QUẢN LÝ TỔ CHỨC) -->
+            <Grid IsVisible="{Binding IsOrganizationsTabSelected}" RowDefinitions="Auto,Auto,*">
+                <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,0,12">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <TextBox Text="{Binding NewOrgName, Mode=TwoWay}" PlaceholderText="Tên tổ chức (vd: Acme Corp)" Width="220" Height="34" CornerRadius="6" FontSize="12" />
+                        <TextBox Text="{Binding NewOrgSlug, Mode=TwoWay}" PlaceholderText="Slug (vd: acme)" Width="150" Height="34" CornerRadius="6" FontSize="12" />
+                        <Button Content="Tạo tổ chức" Command="{Binding CreateOrganizationCommand}" Padding="14,7" Background="#0284C7" Foreground="#FFFFFF" FontWeight="Bold" CornerRadius="6" FontSize="12" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="1" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6,6,0,0" Padding="16,10">
+                    <Grid ColumnDefinitions="2*,1.5*,2*,1*,1.2*">
+                        <TextBlock Grid.Column="0" Text="Tên Tổ chức" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                        <TextBlock Grid.Column="1" Text="Slug" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                        <TextBlock Grid.Column="2" Text="Thư mục gốc (RootPath)" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                        <TextBlock Grid.Column="3" Text="Thành viên" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                        <TextBlock Grid.Column="4" Text="Thao tác" FontWeight="Bold" FontSize="12" Foreground="#334155" TextAlignment="Right" />
+                    </Grid>
+                </Border>
+                <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1,0,1,1" CornerRadius="0,0,6,6">
+                    <ScrollViewer>
+                        <ItemsControl ItemsSource="{Binding Organizations}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="16,10">
+                                        <Grid ColumnDefinitions="2*,1.5*,2*,1*,1.2*" VerticalAlignment="Center">
+                                            <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Slug}" Foreground="#475569" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Text="{Binding RootPath}" FontFamily="Monospace" Foreground="#0284C7" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="3" Text="{Binding MemberIds.Count}" Foreground="#334155" VerticalAlignment="Center" />
+                                            <Button Grid.Column="4" Content="Xóa" HorizontalAlignment="Right" Padding="10,4" Background="#FEE2E2" Foreground="#DC2626" CornerRadius="4" FontSize="11"
+                                                    Command="{Binding $parent[UserControl].DataContext.DeleteOrganizationCommand}" CommandParameter="{Binding}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+
             <!-- SECTION 1: USERS MANAGEMENT (BẢNG DANH SÁCH TÀI KHOẢN TOÀN DIỆN)  -->
             <Grid IsVisible="{Binding IsUsersTabSelected}" RowDefinitions="Auto,Auto,*,Auto">
                     <!-- Actions Toolbar & Search -->

@@ -206,6 +206,15 @@ public sealed class SqliteRaftStateAdapter : IMetadataStateApplier
     public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) =>
         Read(() => _state.ListGroups(), cancellationToken);
 
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) =>
+        Read(() => _state.ListOrganizations(), cancellationToken);
+
+    public Task<OrganizationInfo?> FindOrganizationByIdAsync(string organizationId, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindOrganizationById(organizationId), cancellationToken);
+
+    public Task<OrganizationInfo?> FindOrganizationBySlugAsync(string slug, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindOrganizationBySlug(slug), cancellationToken);
+
     /// <inheritdoc />
     public Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default) =>
         Read(() => _state.ListRoles(), cancellationToken);

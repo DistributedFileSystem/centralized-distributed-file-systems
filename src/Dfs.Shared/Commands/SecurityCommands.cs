@@ -86,3 +86,22 @@ public sealed record DeleteSession(string SessionToken, DateTime At) : IMetadata
 /// <param name="Allowed">True when the action was allowed.</param>
 /// <param name="At">UTC time decided before logging.</param>
 public sealed record RecordAudit(string UserId, string Action, string Target, bool Allowed, DateTime At) : IMetadataCommand;
+
+/// <summary>Create an organization and its <c>/orgs/&lt;slug&gt;</c> root folder.</summary>
+/// <param name="OrganizationId">Unique organization id.</param>
+/// <param name="Name">Display name.</param>
+/// <param name="Slug">Unique slug.</param>
+/// <param name="RootItemId">Deterministic item id for <c>/orgs/&lt;slug&gt;</c>.</param>
+/// <param name="OwnerUserId">User id recorded as owner of the org root folder.</param>
+/// <param name="CreatedAt">UTC creation timestamp.</param>
+public sealed record CreateOrganization(string OrganizationId, string Name, string Slug, string RootItemId, string OwnerUserId, DateTime At) : IMetadataCommand;
+
+/// <summary>Delete an organization and its membership records.</summary>
+/// <param name="OrganizationId">Id of the organization.</param>
+public sealed record DeleteOrganization(string OrganizationId, DateTime At) : IMetadataCommand;
+
+/// <summary>Add or remove a member in an organization.</summary>
+/// <param name="OrganizationId">Id of the organization.</param>
+/// <param name="UserId">Id of the user.</param>
+/// <param name="Member">True to add, false to remove.</param>
+public sealed record SetOrganizationMember(string OrganizationId, string UserId, bool Member, DateTime At) : IMetadataCommand;

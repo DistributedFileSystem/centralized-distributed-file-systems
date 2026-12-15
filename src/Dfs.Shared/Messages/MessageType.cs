@@ -175,6 +175,22 @@ public enum MessageType : byte
     CopyChunk = 0x71,
     /// <summary>Stage 2 response to <c>CopyChunk</c>.</summary>
     CopyChunkResponse = 0xF1,
+    /// <summary>Request <c>CreateOrganization</c>.</summary>
+    CreateOrganization = 0x72,
+    /// <summary>Response to <c>CreateOrganization</c>.</summary>
+    CreateOrganizationResponse = 0xF2,
+    /// <summary>Request <c>ListOrganizations</c>.</summary>
+    ListOrganizations = 0x73,
+    /// <summary>Response to <c>ListOrganizations</c>.</summary>
+    ListOrganizationsResponse = 0xF3,
+    /// <summary>Request <c>DeleteOrganization</c>.</summary>
+    DeleteOrganization = 0x74,
+    /// <summary>Response to <c>DeleteOrganization</c>.</summary>
+    DeleteOrganizationResponse = 0xF4,
+    /// <summary>Request <c>SetOrganizationMember</c>.</summary>
+    SetOrganizationMember = 0x75,
+    /// <summary>Response to <c>SetOrganizationMember</c>.</summary>
+    SetOrganizationMemberResponse = 0xF5,
     /// <summary>Error response that replaces any normal response.</summary>
     Error = 0xFF,
 }

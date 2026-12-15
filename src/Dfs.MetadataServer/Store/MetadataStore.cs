@@ -151,6 +151,15 @@ public sealed class MetadataStore : IMetadataStore, IDisposable
     public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default) => Read(() => _state.ListUsers());
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) =>
+        Read(() => _state.ListOrganizations());
+
+    public Task<OrganizationInfo?> FindOrganizationByIdAsync(string organizationId, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindOrganizationById(organizationId));
+
+    public Task<OrganizationInfo?> FindOrganizationBySlugAsync(string slug, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindOrganizationBySlug(slug));
+
     public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) =>
         Read(() => _state.ListGroups());
 

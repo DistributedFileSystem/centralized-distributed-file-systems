@@ -319,6 +319,92 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts, st
                 return true;
             }
 
+            case "orgs":
+            {
+                var orgs = await client.ListOrganizationsAsync();
+                Console.WriteLine($"Organizations ({orgs.Count}):");
+                foreach (var o in orgs)
+                {
+                    Console.WriteLine($"  {o.Id,-38} {o.Name,-20} slug={o.Slug,-14} root={o.RootPath,-22} members={o.MemberIds.Count}");
+                }
+                return true;
+            }
+
+            case "create-org":
+            {
+                RequireArgs(parts, 3, "create-org <name> <slug>");
+                var org = await client.CreateOrganizationAsync(parts[1], parts[2]);
+                Console.WriteLine($"Created organization {org.Id} ({org.Name}) root={org.RootPath}");
+                return true;
+            }
+
+            case "delete-org":
+            {
+                RequireArgs(parts, 2, "delete-org <orgId>");
+                await client.DeleteOrganizationAsync(parts[1]);
+                Console.WriteLine($"Deleted organization {parts[1]}");
+                return true;
+            }
+
+            case "org-member":
+            {
+                RequireArgs(parts, 4, "org-member <orgId> <userId> <add|remove>");
+                var add = parts[3].Equals("add", StringComparison.OrdinalIgnoreCase);
+                await client.SetOrganizationMemberAsync(parts[1], parts[2], add);
+                Console.WriteLine($"{(add ? "Added" : "Removed")} user {parts[2]} {(add ? "to" : "from")} org {parts[1]}");
+                return true;
+            }
+
+            case "groups":
+            {
+                var groups = await client.ListGroupsAsync();
+                Console.WriteLine($"Groups ({groups.Count}):");
+                foreach (var g in groups)
+                {
+                    Console.WriteLine($"  {g.Id,-38} {g.Name,-20} members={g.MemberIds.Count}");
+                }
+                return true;
+            }
+
+            case "create-group":
+            {
+                RequireArgs(parts, 2, "create-group <name>");
+                var grp = await client.CreateGroupAsync(parts[1]);
+                Console.WriteLine($"Created group {grp.Id} ({grp.Name})");
+                return true;
+            }
+
+            case "group-member":
+            {
+                RequireArgs(parts, 4, "group-member <groupId> <userId> <add|remove>");
+                var add = parts[3].Equals("add", StringComparison.OrdinalIgnoreCase);
+                await client.SetGroupMemberAsync(parts[1], parts[2], add);
+                Console.WriteLine($"{(add ? "Added" : "Removed")} user {parts[2]} {(add ? "to" : "from")} group {parts[1]}");
+                return true;
+            }
+
+            case "grant":
+            {
+                RequireArgs(parts, 4, "grant <roleId> <User|Group> <subjectId> [path]");
+                if (!Enum.TryParse<SubjectType>(parts[2], ignoreCase: true, out var st))
+                {
+                    Console.WriteLine("SubjectType must be User or Group.");
+                    return true;
+                }
+                string? grantPath = parts.Length > 4 ? NormalizePath(parts[4], homePath) : null;
+                var createdGrant = await client.CreateGrantAsync(parts[1], st, parts[3], grantPath);
+                Console.WriteLine($"Created grant {createdGrant.Id} role={createdGrant.RoleId} subject={createdGrant.SubjectType}:{createdGrant.SubjectId} path={createdGrant.Path ?? "<system>"}");
+                return true;
+            }
+
+            case "revoke":
+            {
+                RequireArgs(parts, 2, "revoke <grantId>");
+                await client.RevokeGrantAsync(parts[1]);
+                Console.WriteLine($"Revoked grant {parts[1]}");
+                return true;
+            }
+
             case "grants":
             {
                 RequireArgs(parts, 2, "grants <path>");
@@ -345,7 +431,7 @@ static async Task<bool> ExecuteCommandAsync(DfsClient client, string[] parts, st
 
             case "create-role":
             {
-                RequireArgs(parts, 4, "create-role <name> <System|Item> <perm1,perm2,...>");
+                RequireArgs(parts, 4, "create-role <name> <System|Organization|Item> <perm1,perm2,...>");
                 if (!Enum.TryParse<RoleScope>(parts[2], ignoreCase: true, out var scope))
                 {
                     Console.Error.WriteLine($"[ERROR] Invalid scope '{parts[2]}'. Use 'System' or 'Item'.");

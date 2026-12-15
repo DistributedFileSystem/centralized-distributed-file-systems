@@ -13,6 +13,9 @@ using MoveItem = Dfs.Shared.Commands.MoveItem;
 using RenameItem = Dfs.Shared.Commands.RenameItem;
 using CreateRole = Dfs.Shared.Commands.CreateRole;
 using CreateGroup = Dfs.Shared.Commands.CreateGroup;
+using CreateOrganization = Dfs.Shared.Commands.CreateOrganization;
+using DeleteOrganization = Dfs.Shared.Commands.DeleteOrganization;
+using SetOrganizationMember = Dfs.Shared.Commands.SetOrganizationMember;
 using DeleteGroup = Dfs.Shared.Commands.DeleteGroup;
 using SetGroupMember = Dfs.Shared.Commands.SetGroupMember;
 using UpdateRole = Dfs.Shared.Commands.UpdateRole;
@@ -34,6 +37,7 @@ internal sealed class SqliteMetadataState : IDisposable
 
     /// <summary>Id of the system-managed <c>/home</c> folder containing user workspaces.</summary>
     public const string HomeRootId = "home-root";
+    public const string OrgsRootId = "orgs-root";
 
     /// <summary>Name of the <c>/home</c> folder.</summary>
     public const string HomeFolderName = "home";
@@ -99,6 +103,9 @@ internal sealed class SqliteMetadataState : IDisposable
         CommandResetPassword c => ValidateResetPassword(c),
         CreateGroup c => ValidateGroup(c),
         DeleteGroup c => ValidateDeleteGroup(c),
+        CreateOrganization c => ValidateOrganization(c),
+        DeleteOrganization c => ValidateDeleteOrganization(c),
+        SetOrganizationMember c => ValidateOrganizationMember(c),
         SetGroupMember c => ValidateGroupMember(c),
         CreateRole c => ValidateRole(c),
         UpdateRole c => ValidateRoleUpdate(c),
@@ -185,6 +192,20 @@ internal sealed class SqliteMetadataState : IDisposable
                 Exec("UPDATE users SET password_hash = $hash, salt = $salt WHERE id = $id",
                     ("$hash", c.PasswordHash), ("$salt", c.Salt), ("$id", c.UserId));
                 Exec("DELETE FROM sessions WHERE user_id = $id", ("$id", c.UserId));
+                break;
+            case CreateOrganization c:
+                ApplyCreateOrganization(c);
+                break;
+            case DeleteOrganization c:
+                Exec("DELETE FROM grants WHERE item_id = (SELECT root_item_id FROM organizations WHERE id = $id)", ("$id", c.OrganizationId));
+                Exec("DELETE FROM organization_members WHERE org_id = $id", ("$id", c.OrganizationId));
+                Exec("DELETE FROM organizations WHERE id = $id", ("$id", c.OrganizationId));
+                break;
+            case SetOrganizationMember c:
+                if (c.Member)
+                    Exec("INSERT OR IGNORE INTO organization_members (org_id, user_id) VALUES ($o, $u)", ("$o", c.OrganizationId), ("$u", c.UserId));
+                else
+                    Exec("DELETE FROM organization_members WHERE org_id = $o AND user_id = $u", ("$o", c.OrganizationId), ("$u", c.UserId));
                 break;
             case CreateGroup c:
                 Exec("INSERT INTO groups (id, name) VALUES ($id, $name)", ("$id", c.GroupId), ("$name", c.Name));
@@ -568,6 +589,77 @@ internal sealed class SqliteMetadataState : IDisposable
         return groups;
     }
 
+    public IReadOnlyList<OrganizationInfo> ListOrganizations()
+    {
+        var orgs = new List<OrganizationInfo>();
+        using var cmd = Command("SELECT id, name, slug, root_item_id, created_at FROM organizations ORDER BY name");
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var id = r.GetString(0);
+            var slug = r.GetString(2);
+            var members = new ValueList<string>();
+            using var mCmd = Command("SELECT user_id FROM organization_members WHERE org_id = $id ORDER BY user_id", ("$id", id));
+            using var mr = mCmd.ExecuteReader();
+            while (mr.Read()) members.Add(mr.GetString(0));
+            orgs.Add(new OrganizationInfo(id, r.GetString(1), slug, $"/orgs/{slug}", members, Parse(r.GetString(4))));
+        }
+        return orgs;
+    }
+
+    public OrganizationInfo? FindOrganizationById(string organizationId) =>
+        ListOrganizations().FirstOrDefault(o => string.Equals(o.Id, organizationId, StringComparison.Ordinal));
+
+    public OrganizationInfo? FindOrganizationBySlug(string slug) =>
+        ListOrganizations().FirstOrDefault(o => string.Equals(o.Slug, slug, StringComparison.OrdinalIgnoreCase));
+
+    private void ApplyCreateOrganization(CreateOrganization c)
+    {
+        var at = Format(c.At);
+        var orgsRootId = Scalar("SELECT id FROM items WHERE parent_id = $p AND name = $n", ("$p", RootId), ("$n", "orgs")) as string;
+        if (orgsRootId is null)
+        {
+            orgsRootId = OrgsRootId;
+            Exec("INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, 'orgs', 'Folder', $owner, 0, 0, $at)",
+                ("$id", orgsRootId), ("$p", RootId), ("$owner", c.OwnerUserId), ("$at", at));
+        }
+        Exec("INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, $slug, 'Folder', $owner, 0, 0, $at)",
+            ("$id", c.RootItemId), ("$p", orgsRootId), ("$slug", c.Slug), ("$owner", c.OwnerUserId), ("$at", at));
+        Exec("INSERT INTO organizations (id, name, slug, root_item_id, created_at) VALUES ($id, $name, $slug, $root, $at)",
+            ("$id", c.OrganizationId), ("$name", c.Name), ("$slug", c.Slug), ("$root", c.RootItemId), ("$at", at));
+    }
+
+    private CommandResult? ValidateOrganization(CreateOrganization c)
+    {
+        if (string.IsNullOrWhiteSpace(c.OrganizationId) || string.IsNullOrWhiteSpace(c.Name) || string.IsNullOrWhiteSpace(c.Slug) || string.IsNullOrWhiteSpace(c.RootItemId))
+            return CommandResult.Fail(ErrorCode.BadRequest, "Invalid organization fields.");
+        if (!NamespacePath.IsValidSegment(c.Slug) || c.Slug != c.Slug.ToLowerInvariant())
+            return CommandResult.Fail(ErrorCode.BadRequest, "Organization slug must be a valid lowercase path segment.");
+        if (Scalar("SELECT 1 FROM organizations WHERE id = $id OR slug = $slug", ("$id", c.OrganizationId), ("$slug", c.Slug)) is not null)
+            return CommandResult.Fail(ErrorCode.AlreadyExists, "Organization already exists.");
+        return null;
+    }
+
+    private CommandResult? ValidateDeleteOrganization(DeleteOrganization c)
+    {
+        if (string.IsNullOrWhiteSpace(c.OrganizationId))
+            return CommandResult.Fail(ErrorCode.BadRequest, "Invalid organization id.");
+        if (Scalar("SELECT 1 FROM organizations WHERE id = $id", ("$id", c.OrganizationId)) is null)
+            return CommandResult.Fail(ErrorCode.NotFound, "Organization not found.");
+        return null;
+    }
+
+    private CommandResult? ValidateOrganizationMember(SetOrganizationMember c)
+    {
+        if (string.IsNullOrWhiteSpace(c.OrganizationId) || string.IsNullOrWhiteSpace(c.UserId))
+            return CommandResult.Fail(ErrorCode.BadRequest, "Invalid organization or user id.");
+        if (Scalar("SELECT 1 FROM organizations WHERE id = $id", ("$id", c.OrganizationId)) is null)
+            return CommandResult.Fail(ErrorCode.NotFound, "Organization not found.");
+        if (Scalar("SELECT 1 FROM users WHERE id = $id", ("$id", c.UserId)) is null)
+            return CommandResult.Fail(ErrorCode.NotFound, "User not found.");
+        return null;
+    }
+
     public SessionRecord? FindSession(string token)
     {
         using var cmd = Command("SELECT token, user_id, expires_at FROM sessions WHERE token = $token", ("$token", token));
@@ -587,7 +679,7 @@ internal sealed class SqliteMetadataState : IDisposable
             using var permissionCmd = Command("SELECT permission FROM role_permissions WHERE role_id = $id ORDER BY permission", ("$id", id));
             using var permissionReader = permissionCmd.ExecuteReader();
             while (permissionReader.Read()) permissions.Add(permissionReader.GetString(0));
-            var builtIn = id is BuiltInRoles.AdminId or BuiltInRoles.AuditorId or BuiltInRoles.OwnerId or BuiltInRoles.EditorId or BuiltInRoles.ViewerId;
+            var builtIn = id is BuiltInRoles.AdminId or BuiltInRoles.AuditorId or BuiltInRoles.OrgAdminId or BuiltInRoles.OrgMemberId or BuiltInRoles.OwnerId or BuiltInRoles.EditorId or BuiltInRoles.ViewerId;
             roles.Add(new RoleInfo(id, r.GetString(1), Enum.Parse<RoleScope>(r.GetString(2)), builtIn, new ValueList<string>(permissions)));
         }
         return roles;
@@ -1003,7 +1095,7 @@ internal sealed class SqliteMetadataState : IDisposable
     {
         if (string.IsNullOrWhiteSpace(c.ItemId) || c.ItemId == RootId)
             return CommandResult.Fail(ErrorCode.BadRequest, "Cannot rename root.");
-        if (c.ItemId == HomeRootId || Scalar("SELECT 1 FROM workspaces WHERE root_item_id = $id", ("$id", c.ItemId)) is not null)
+        if (c.ItemId == HomeRootId || c.ItemId == OrgsRootId || Scalar("SELECT 1 FROM workspaces WHERE root_item_id = $id", ("$id", c.ItemId)) is not null || Scalar("SELECT 1 FROM organizations WHERE root_item_id = $id", ("$id", c.ItemId)) is not null)
             return CommandResult.Fail(ErrorCode.Forbidden, "Cannot rename system or workspace root folder.");
         if (!NamespacePath.IsValidSegment(c.NewName))
             return CommandResult.Fail(ErrorCode.BadRequest, "Invalid item name.");
@@ -1019,7 +1111,7 @@ internal sealed class SqliteMetadataState : IDisposable
     {
         if (string.IsNullOrWhiteSpace(c.ItemId) || c.ItemId == RootId)
             return CommandResult.Fail(ErrorCode.BadRequest, "Cannot move root.");
-        if (c.ItemId == HomeRootId || Scalar("SELECT 1 FROM workspaces WHERE root_item_id = $id", ("$id", c.ItemId)) is not null)
+        if (c.ItemId == HomeRootId || c.ItemId == OrgsRootId || Scalar("SELECT 1 FROM workspaces WHERE root_item_id = $id", ("$id", c.ItemId)) is not null || Scalar("SELECT 1 FROM organizations WHERE root_item_id = $id", ("$id", c.ItemId)) is not null)
             return CommandResult.Fail(ErrorCode.Forbidden, "Cannot move system or workspace root folder.");
         if (string.IsNullOrWhiteSpace(c.NewParentId))
             return CommandResult.Fail(ErrorCode.BadRequest, "Invalid destination folder.");
@@ -1063,7 +1155,7 @@ internal sealed class SqliteMetadataState : IDisposable
     {
         if (string.IsNullOrWhiteSpace(c.ItemId) || c.ItemId == RootId)
             return CommandResult.Fail(ErrorCode.BadRequest, "Cannot delete root.");
-        if (c.ItemId == HomeRootId || Scalar("SELECT 1 FROM workspaces WHERE root_item_id = $id", ("$id", c.ItemId)) is not null)
+        if (c.ItemId == HomeRootId || c.ItemId == OrgsRootId || Scalar("SELECT 1 FROM workspaces WHERE root_item_id = $id", ("$id", c.ItemId)) is not null || Scalar("SELECT 1 FROM organizations WHERE root_item_id = $id", ("$id", c.ItemId)) is not null)
             return CommandResult.Fail(ErrorCode.Forbidden, "Cannot delete system or workspace root folder.");
         if (Scalar("SELECT 1 FROM items WHERE id = $v", ("$v", c.ItemId)) is null)
             return CommandResult.Fail(ErrorCode.NotFound, $"Item '{c.ItemId}' not found.");
@@ -1257,7 +1349,11 @@ internal sealed class SqliteMetadataState : IDisposable
         string[] allowed = scope switch
         {
             RoleScope.System => [Permission.UserManage, Permission.GroupManage, Permission.RoleManage,
-                Permission.ClusterView, Permission.ClusterManage, Permission.AuditView],
+                Permission.ClusterView, Permission.ClusterManage, Permission.AuditView, Permission.OrgManage],
+            RoleScope.Organization => [Permission.OrgMemberManage, Permission.OrgWorkspaceManage, Permission.OrgAuditView,
+                Permission.ItemList, Permission.FileRead, Permission.FileWrite,
+                Permission.ItemCreate, Permission.ItemRename, Permission.ItemDelete,
+                Permission.ItemShare, Permission.VersionManage],
             RoleScope.Item => [Permission.ItemList, Permission.FileRead, Permission.FileWrite,
                 Permission.ItemCreate, Permission.ItemRename, Permission.ItemDelete,
                 Permission.ItemShare, Permission.VersionManage],
@@ -1276,7 +1372,7 @@ internal sealed class SqliteMetadataState : IDisposable
         using var cmd = Command("SELECT scope FROM roles WHERE id = $id", ("$id", c.RoleId));
         using var r = cmd.ExecuteReader();
         if (!r.Read()) return CommandResult.Fail(ErrorCode.NotFound, "Role not found.");
-        if (c.RoleId is BuiltInRoles.AdminId or BuiltInRoles.AuditorId or BuiltInRoles.OwnerId or BuiltInRoles.EditorId or BuiltInRoles.ViewerId)
+        if (c.RoleId is BuiltInRoles.AdminId or BuiltInRoles.AuditorId or BuiltInRoles.OrgAdminId or BuiltInRoles.OrgMemberId or BuiltInRoles.OwnerId or BuiltInRoles.EditorId or BuiltInRoles.ViewerId)
             return CommandResult.Fail(ErrorCode.Forbidden, "Built-in roles cannot be changed.");
         return ValidatePermissions(Enum.Parse<RoleScope>(r.GetString(0)), c.Permissions);
     }
@@ -1297,8 +1393,10 @@ internal sealed class SqliteMetadataState : IDisposable
             return CommandResult.Fail(ErrorCode.NotFound, "Grant subject not found.");
         var roleScope = Scalar("SELECT scope FROM roles WHERE id = $id", ("$id", c.RoleId)) as string;
         if ((c.ItemId is null && roleScope != nameof(RoleScope.System)) ||
-            (c.ItemId is not null && roleScope != nameof(RoleScope.Item)))
+            (c.ItemId is not null && roleScope is not (nameof(RoleScope.Item) or nameof(RoleScope.Organization))))
             return CommandResult.Fail(ErrorCode.BadRequest, "Grant scope does not match role scope.");
+        if (roleScope == nameof(RoleScope.Organization) && Scalar("SELECT 1 FROM organizations WHERE root_item_id = $id", ("$id", c.ItemId!)) is null)
+            return CommandResult.Fail(ErrorCode.BadRequest, "Organization roles can only be granted on an organization root path (/orgs/<slug>).");
         if (c.ItemId is not null && Scalar("SELECT 1 FROM items WHERE id = $id", ("$id", c.ItemId)) is null)
             return CommandResult.Fail(ErrorCode.NotFound, "Grant item not found.");
         return null;

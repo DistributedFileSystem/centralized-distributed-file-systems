@@ -172,7 +172,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             {
                 return _activeSharedRootPath is not null;
             }
-            return !string.Equals(_currentPath, _workspaceRootPath, StringComparison.Ordinal);
+            return !IsWorkspaceRoot(_currentPath) && !string.Equals(_currentPath, _workspaceRootPath, StringComparison.Ordinal);
         }
     }
 
@@ -1169,7 +1169,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
         if (segments.Length == 2 &&
             (string.Equals(segments[0], "home", StringComparison.OrdinalIgnoreCase)
              || string.Equals(segments[0], "users", StringComparison.OrdinalIgnoreCase)
-             || string.Equals(segments[0], "groups", StringComparison.OrdinalIgnoreCase)))
+             || string.Equals(segments[0], "groups", StringComparison.OrdinalIgnoreCase) || string.Equals(segments[0], "orgs", StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }

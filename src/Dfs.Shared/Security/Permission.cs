@@ -16,6 +16,16 @@ public static class Permission
     /// <summary>View the audit log (system).</summary>
     public const string AuditView = "audit.view";
 
+    /// <summary>Create, list, and delete organizations (system).</summary>
+    public const string OrgManage = "org.manage";
+
+    /// <summary>Manage organization members (organization).</summary>
+    public const string OrgMemberManage = "org.member.manage";
+    /// <summary>Manage organization workspaces and folders (organization).</summary>
+    public const string OrgWorkspaceManage = "org.workspace.manage";
+    /// <summary>View organization audit activity (organization).</summary>
+    public const string OrgAuditView = "org.audit.view";
+
     /// <summary>List an item (folder or file).</summary>
     public const string ItemList = "item.list";
     /// <summary>Read a file.</summary>

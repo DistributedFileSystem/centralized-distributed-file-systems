@@ -22,6 +22,10 @@ public sealed class RoleEditorViewModel : ViewModelBase
         (Permission.ClusterView, "Xem trạng thái cụm Metadata & Data Servers", RoleScope.System),
         (Permission.ClusterManage, "Thao tác quản trị cụm lưu trữ", RoleScope.System),
         (Permission.AuditView, "Xem nhật ký kiểm toán hệ thống (Audit Log)", RoleScope.System),
+        (Permission.OrgManage, "Tạo, xóa và quản trị toàn bộ tổ chức (Organization)", RoleScope.System),
+        (Permission.OrgMemberManage, "Thêm/xóa thành viên trong tổ chức", RoleScope.Organization),
+        (Permission.OrgWorkspaceManage, "Quản lý thư mục & workspace thuộc tổ chức", RoleScope.Organization),
+        (Permission.OrgAuditView, "Xem nhật ký kiểm toán của tổ chức", RoleScope.Organization),
 
         // Item Scope Permissions (8)
         (Permission.ItemList, "Liệt kê thư mục và xem metadata tệp tin", RoleScope.Item),
@@ -634,7 +638,11 @@ public sealed class RoleEditorViewModel : ViewModelBase
         NewRolePermissions.Clear();
         foreach (var (key, desc, scope) in AllPermissionCatalog)
         {
-            if (scope != _newRoleScope) continue;
+            if (_newRoleScope == RoleScope.Organization)
+            {
+                if (scope == RoleScope.System) continue;
+            }
+            else if (scope != _newRoleScope) continue;
             NewRolePermissions.Add(new UiPermissionItem(key, desc, scope, isChecked: false, isEnabled: true));
         }
     }

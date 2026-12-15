@@ -149,6 +149,10 @@ public sealed class FakeDfsClient : IDfsClient
     public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default) => Task.FromException<IReadOnlyList<UserInfo>>(Unsupported());
     public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken cancellationToken = default) => Task.FromException(Unsupported());
     public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken cancellationToken = default) => Task.FromException(Unsupported());
+    public Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default) => Task.FromException<OrganizationInfo>(Unsupported());
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) => Task.FromException<IReadOnlyList<OrganizationInfo>>(Unsupported());
+    public Task DeleteOrganizationAsync(string organizationId, CancellationToken cancellationToken = default) => Task.FromException(Unsupported());
+    public Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default) => Task.FromException(Unsupported());
     public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default) => Task.FromException<GroupInfo>(Unsupported());
     public Task DeleteGroupAsync(string groupId, CancellationToken cancellationToken = default) => Task.FromException(Unsupported());
     public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) => Task.FromException<IReadOnlyList<GroupInfo>>(Unsupported());

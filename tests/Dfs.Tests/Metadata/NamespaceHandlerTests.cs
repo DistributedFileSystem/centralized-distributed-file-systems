@@ -655,6 +655,9 @@ public sealed class NamespaceHandlerTests : IDisposable
         public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default) =>
             inner.ListUsersAsync(cancellationToken);
 
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<OrganizationInfo>>([]);
+    public Task<OrganizationInfo?> FindOrganizationByIdAsync(string organizationId, CancellationToken cancellationToken = default) => Task.FromResult<OrganizationInfo?>(null);
+    public Task<OrganizationInfo?> FindOrganizationBySlugAsync(string slug, CancellationToken cancellationToken = default) => Task.FromResult<OrganizationInfo?>(null);
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) =>
             inner.ListGroupsAsync(cancellationToken);
 

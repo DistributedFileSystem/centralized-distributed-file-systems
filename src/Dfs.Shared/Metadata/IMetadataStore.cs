@@ -128,4 +128,21 @@ public interface IMetadataStore
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Total pending upload bytes.</returns>
     Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken cancellationToken = default);
+
+    /// <summary>Lists all organizations.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>All organizations ordered by name.</returns>
+    Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Finds an organization by id.</summary>
+    /// <param name="organizationId">Id of the organization.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The organization, or null.</returns>
+    Task<OrganizationInfo?> FindOrganizationByIdAsync(string organizationId, CancellationToken cancellationToken = default);
+
+    /// <summary>Finds an organization by slug.</summary>
+    /// <param name="slug">Slug of the organization.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The organization, or null.</returns>
+    Task<OrganizationInfo?> FindOrganizationBySlugAsync(string slug, CancellationToken cancellationToken = default);
 }

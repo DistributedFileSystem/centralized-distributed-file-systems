@@ -19,6 +19,13 @@ using CreateRoleRequest = Dfs.Shared.Messages.CreateRole;
 using CreateUserCommand = Dfs.Shared.Commands.CreateUser;
 using CreateUserRequest = Dfs.Shared.Messages.CreateUser;
 using CreateGroupCommand = Dfs.Shared.Commands.CreateGroup;
+using CreateOrganizationCommand = Dfs.Shared.Commands.CreateOrganization;
+using DeleteOrganizationCommand = Dfs.Shared.Commands.DeleteOrganization;
+using SetOrganizationMemberCommand = Dfs.Shared.Commands.SetOrganizationMember;
+using CreateOrganizationRequest = Dfs.Shared.Messages.CreateOrganization;
+using ListOrganizationsRequest = Dfs.Shared.Messages.ListOrganizations;
+using DeleteOrganizationRequest = Dfs.Shared.Messages.DeleteOrganization;
+using SetOrganizationMemberRequest = Dfs.Shared.Messages.SetOrganizationMember;
 using CreateGroupRequest = Dfs.Shared.Messages.CreateGroup;
 using DeleteGroupCommand = Dfs.Shared.Commands.DeleteGroup;
 using DeleteGroupRequest = Dfs.Shared.Messages.DeleteGroup;
@@ -766,6 +773,69 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         new ResetPasswordResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
                     return;
                 }
+                case MessageType.CreateOrganization:
+                {
+                    var request = FrameSerialization.DeserializeJson<CreateOrganizationRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    await RequirePermissionForUserAsync(actor.Id, Permission.OrgManage, null, cancellationToken).ConfigureAwait(false);
+                    var slug = request.Slug.Trim().ToLowerInvariant();
+                    var orgId = "org-" + Guid.NewGuid().ToString("N");
+                    var rootItemId = "org-root-" + Guid.NewGuid().ToString("N");
+                    var now = _timeProvider.GetUtcNow().UtcDateTime;
+                    await SubmitAdminCommandAsync(new CreateOrganizationCommand(orgId, request.Name.Trim(), slug, rootItemId, actor.Id, now), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, $"/orgs/{slug}").ConfigureAwait(false);
+                    var created = new OrganizationInfo(orgId, request.Name.Trim(), slug, $"/orgs/{slug}", new ValueList<string>([actor.Id]), now);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.CreateOrganizationResponse,
+                        new CreateOrganizationResponse(request.RequestId, created), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListOrganizations:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListOrganizationsRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var allOrgs = await Store.ListOrganizationsAsync(cancellationToken).ConfigureAwait(false);
+                    var isAdmin = (await _authorizer.AuthorizeAsync(actor.Id, Permission.OrgManage, null, cancellationToken).ConfigureAwait(false)).Allowed;
+                    var visible = isAdmin
+                        ? allOrgs
+                        : allOrgs.Where(o => o.MemberIds.Contains(actor.Id, StringComparer.Ordinal)).ToList();
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListOrganizationsResponse,
+                        new ListOrganizationsResponse(request.RequestId, new ValueList<OrganizationInfo>(visible)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.DeleteOrganization:
+                {
+                    var request = FrameSerialization.DeserializeJson<DeleteOrganizationRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    await RequireAdminPermissionAsync(request.Session, Permission.OrgManage, null, cancellationToken).ConfigureAwait(false);
+                    await SubmitAdminCommandAsync(new DeleteOrganizationCommand(request.OrganizationId, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, request.OrganizationId).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.DeleteOrganizationResponse,
+                        new DeleteOrganizationResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.SetOrganizationMember:
+                {
+                    var request = FrameSerialization.DeserializeJson<SetOrganizationMemberRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var org = await Store.FindOrganizationByIdAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
+                        ?? throw new DfsException(ErrorCode.NotFound, $"Organization '{request.OrganizationId}' not found.");
+                    var canSystemManage = (await _authorizer.AuthorizeAsync(actor.Id, Permission.OrgManage, null, cancellationToken).ConfigureAwait(false)).Allowed;
+                    if (!canSystemManage)
+                    {
+                        if (!NamespacePath.TryParseAbsolute(org.RootPath, out var orgSegs))
+                            throw new DfsException(ErrorCode.BadRequest, "Invalid organization root path.");
+                        await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+                            Store, _authorizer, actor.Id, orgSegs, Permission.OrgMemberManage, Permission.OrgMemberManage, cancellationToken).ConfigureAwait(false);
+                    }
+                    await SubmitAdminCommandAsync(new SetOrganizationMemberCommand(request.OrganizationId, request.UserId, request.Member, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, request.OrganizationId).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.SetOrganizationMemberResponse,
+                        new SetOrganizationMemberResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
                 case MessageType.CreateGroup:
                 {
                     var request = FrameSerialization.DeserializeJson<CreateGroupRequest>(frame.Payload);
@@ -1104,7 +1174,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
             throw new DfsException(ErrorCode.BadRequest, "Grant path must name a file or folder.");
         var item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
             Store, _authorizer, user.Id, segments, Permission.ItemShare, Permission.ItemShare, cancellationToken).ConfigureAwait(false);
-        if (item.Id == SqliteMetadataState.HomeRootId)
+        if (item.Id == SqliteMetadataState.HomeRootId || item.Id == SqliteMetadataState.OrgsRootId)
             throw new DfsException(ErrorCode.Forbidden, "Cannot create or list grants on /home.");
         return item;
     }

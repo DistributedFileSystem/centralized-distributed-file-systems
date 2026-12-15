@@ -43,6 +43,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
             {
                 OnPropertyChanged(nameof(UsersButtonBackground));
                 OnPropertyChanged(nameof(GroupsButtonBackground));
+                OnPropertyChanged(nameof(OrganizationsButtonBackground));
                 OnPropertyChanged(nameof(GrantsButtonBackground));
                 OnPropertyChanged(nameof(RolesButtonBackground));
                 OnPropertyChanged(nameof(ClusterButtonBackground));
@@ -54,6 +55,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
 
     public string UsersButtonBackground => _activeSection == "users" ? "#7C3AED" : "Transparent";
     public string GroupsButtonBackground => _activeSection == "groups" ? "#7C3AED" : "Transparent";
+    public string OrganizationsButtonBackground => _activeSection == "orgs" ? "#7C3AED" : "Transparent";
     public string GrantsButtonBackground => _activeSection == "grants" ? "#7C3AED" : "Transparent";
     public string RolesButtonBackground => _activeSection == "roles" ? "#7C3AED" : "Transparent";
     public string ClusterButtonBackground => _activeSection == "cluster" ? "#7C3AED" : "Transparent";
@@ -62,6 +64,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
 
     public ICommand NavigateUsersCommand { get; }
     public ICommand NavigateGroupsCommand { get; }
+    public ICommand NavigateOrganizationsCommand { get; }
     public ICommand NavigateGrantsCommand { get; }
     public ICommand NavigateRolesCommand { get; }
     public ICommand NavigateClusterCommand { get; }
@@ -113,6 +116,17 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
             ActiveSection = "groups";
             CurrentPage = AdminPanelVm;
             AdminPanelVm.SelectedTabIndex = 1;
+            await AdminPanelVm.LoadDataAsync();
+        });
+
+        NavigateOrganizationsCommand = new RelayCommand(async () =>
+        {
+            if (!HasAdminPanelAccess) return;
+            ClusterStatusVm.Deactivate();
+            RepairProgressVm.Deactivate();
+            ActiveSection = "orgs";
+            CurrentPage = AdminPanelVm;
+            AdminPanelVm.SelectedTabIndex = 4;
             await AdminPanelVm.LoadDataAsync();
         });
 

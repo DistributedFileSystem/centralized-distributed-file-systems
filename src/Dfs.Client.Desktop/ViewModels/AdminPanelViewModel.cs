@@ -55,6 +55,11 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
     public ObservableCollection<UiUserItem> Users { get; } = [];
     public ObservableCollection<UiGroupItem> Groups { get; } = [];
+    public ObservableCollection<OrganizationInfo> Organizations { get; } = [];
+    private string _newOrgName = string.Empty;
+    private string _newOrgSlug = string.Empty;
+    public string NewOrgName { get => _newOrgName; set => SetProperty(ref _newOrgName, value); }
+    public string NewOrgSlug { get => _newOrgSlug; set => SetProperty(ref _newOrgSlug, value); }
     public ObservableCollection<UiGrantItem> Grants { get; } = [];
     public ObservableCollection<UiAdminOption> CreateUserGroupOptions { get; } = [];
     public ObservableCollection<UiAdminOption> GrantSubjectOptions { get; } = [];
@@ -112,6 +117,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             {
                 OnPropertyChanged(nameof(IsUsersTabSelected));
                 OnPropertyChanged(nameof(IsGroupsTabSelected));
+                OnPropertyChanged(nameof(IsOrganizationsTabSelected));
                 OnPropertyChanged(nameof(IsGrantsTabSelected));
                 OnPropertyChanged(nameof(IsRolesTabSelected));
                 OnPropertyChanged(nameof(CurrentSectionTitle));
@@ -138,6 +144,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
     public bool IsUsersTabSelected => _selectedTabIndex == 0;
     public bool IsGroupsTabSelected => _selectedTabIndex == 1;
+    public bool IsOrganizationsTabSelected => _selectedTabIndex == 4;
     public bool IsGrantsTabSelected => _selectedTabIndex == 2;
     public bool IsRolesTabSelected => _selectedTabIndex == 3;
 
@@ -480,6 +487,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ICommand OpenCreateGroupDialogCommand { get; }
     public ICommand ConfirmCreateGroupCommand { get; }
     public ICommand CancelCreateGroupCommand { get; }
+    public ICommand CreateOrganizationCommand { get; }
+    public ICommand DeleteOrganizationCommand { get; }
     public ICommand DeleteGroupCommand { get; }
 
     public ICommand OpenAddMemberDialogCommand { get; }
@@ -540,6 +549,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
         });
         ConfirmCreateGroupCommand = new RelayCommand(async () => await ExecuteCreateGroupAsync());
         CancelCreateGroupCommand = new RelayCommand(() => IsCreateGroupDialogOpen = false);
+        CreateOrganizationCommand = new RelayCommand(async () => await ExecuteCreateOrganizationAsync());
+        DeleteOrganizationCommand = new RelayCommand(async param => { if (param is OrganizationInfo org) await ExecuteDeleteOrganizationAsync(org); });
         DeleteGroupCommand = new RelayCommand(async param =>
         {
             var target = param as UiGroupItem ?? SelectedGroup;
@@ -639,6 +650,13 @@ public sealed class AdminPanelViewModel : ViewModelBase
             Groups.Clear();
             foreach (var g in rawGroups) Groups.Add(new UiGroupItem(g));
             SelectedGroup = Groups.FirstOrDefault(g => g.Id == prevGroupId) ?? Groups.FirstOrDefault();
+            try
+            {
+                var rawOrgs = await _client.ListOrganizationsAsync();
+                Organizations.Clear();
+                foreach (var o in rawOrgs) Organizations.Add(o);
+            }
+            catch { }
         }
         catch (NotSupportedException) { }
         catch (Exception ex)
@@ -1303,5 +1321,42 @@ public sealed class AdminPanelViewModel : ViewModelBase
         Grants.Add(new UiGrantItem("grant-02", BuiltInRoles.Editor, "Group: Team A", "/projects", true, "Trực tiếp"));
         Grants.Add(new UiGrantItem("grant-03", BuiltInRoles.Viewer, "Group: Guests", "/projects", true, "Trực tiếp"));
         Grants.Add(new UiGrantItem("grant-04", BuiltInRoles.Editor, "Group: Team A", "/projects/dfs", true, "Kế thừa từ /projects"));
+    }
+
+    private async Task ExecuteCreateOrganizationAsync()
+    {
+        var name = NewOrgName.Trim();
+        var slug = NewOrgSlug.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(slug))
+        {
+            SetStatus("Vui lòng nhập đầy đủ Tên tổ chức và Slug (vd: acme).", isError: true);
+            return;
+        }
+        try
+        {
+            var created = await _client.CreateOrganizationAsync(name, slug);
+            Organizations.Insert(0, created);
+            NewOrgName = string.Empty;
+            NewOrgSlug = string.Empty;
+            SetStatus($"Đã tạo tổ chức '{created.Name}' ({created.RootPath}).", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Không thể tạo tổ chức: {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task ExecuteDeleteOrganizationAsync(OrganizationInfo org)
+    {
+        try
+        {
+            await _client.DeleteOrganizationAsync(org.Id);
+            Organizations.Remove(org);
+            SetStatus($"Đã xóa tổ chức '{org.Name}'.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Không thể xóa tổ chức: {ex.Message}", isError: true);
+        }
     }
 }

@@ -178,3 +178,47 @@ public sealed record ClusterStatus(string RequestId, string Session);
 /// <param name="DataServers">All registered Data Servers.</param>
 /// <param name="MetadataNodes">Optional list of Metadata Server nodes in the Raft cluster (stage 2; null or omitted in stage 1).</param>
 public sealed record ClusterStatusResponse(string RequestId, ValueList<DataServerInfo> DataServers, ValueList<MetadataNodeInfo>? MetadataNodes = null);
+
+/// <summary>Create an organization (0x72, permission org.manage).</summary>
+/// <param name="RequestId">Correlation id (GUID string).</param>
+/// <param name="Session">Session token.</param>
+/// <param name="Name">Display name of the organization.</param>
+/// <param name="Slug">Unique slug for <c>/orgs/&lt;slug&gt;</c>.</param>
+public sealed record CreateOrganization(string RequestId, string Session, string Name, string Slug);
+
+/// <summary>Response to <see cref="CreateOrganization"/> (0xF2).</summary>
+/// <param name="RequestId">Correlation id of the request.</param>
+/// <param name="Organization">The created organization.</param>
+public sealed record CreateOrganizationResponse(string RequestId, OrganizationInfo Organization);
+
+/// <summary>List organizations (0x73).</summary>
+/// <param name="RequestId">Correlation id (GUID string).</param>
+/// <param name="Session">Session token.</param>
+public sealed record ListOrganizations(string RequestId, string Session);
+
+/// <summary>Response to <see cref="ListOrganizations"/> (0xF3).</summary>
+/// <param name="RequestId">Correlation id of the request.</param>
+/// <param name="Organizations">Organizations visible to the caller.</param>
+public sealed record ListOrganizationsResponse(string RequestId, ValueList<OrganizationInfo> Organizations);
+
+/// <summary>Delete an organization (0x74, permission org.manage).</summary>
+/// <param name="RequestId">Correlation id (GUID string).</param>
+/// <param name="Session">Session token.</param>
+/// <param name="OrganizationId">Id of the organization to delete.</param>
+public sealed record DeleteOrganization(string RequestId, string Session, string OrganizationId);
+
+/// <summary>Response to <see cref="DeleteOrganization"/> (0xF4).</summary>
+/// <param name="RequestId">Correlation id of the request.</param>
+public sealed record DeleteOrganizationResponse(string RequestId);
+
+/// <summary>Add or remove a user from an organization (0x75, permission org.manage or org.member.manage).</summary>
+/// <param name="RequestId">Correlation id (GUID string).</param>
+/// <param name="Session">Session token.</param>
+/// <param name="OrganizationId">Id of the organization.</param>
+/// <param name="UserId">Id of the user.</param>
+/// <param name="Member">True to add, false to remove.</param>
+public sealed record SetOrganizationMember(string RequestId, string Session, string OrganizationId, string UserId, bool Member);
+
+/// <summary>Response to <see cref="SetOrganizationMember"/> (0xF5).</summary>
+/// <param name="RequestId">Correlation id of the request.</param>
+public sealed record SetOrganizationMemberResponse(string RequestId);

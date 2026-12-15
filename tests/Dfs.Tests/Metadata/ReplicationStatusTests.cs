@@ -701,6 +701,9 @@ public sealed class ReplicationStatusTests : IAsyncDisposable
         public Task<UserCredentials?> FindUserByNameAsync(string username, CancellationToken ct = default) => inner.FindUserByNameAsync(username, ct);
         public Task<UserCredentials?> FindUserByIdAsync(string userId, CancellationToken ct = default) => inner.FindUserByIdAsync(userId, ct);
         public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken ct = default) => inner.ListUsersAsync(ct);
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<OrganizationInfo>>([]);
+    public Task<OrganizationInfo?> FindOrganizationByIdAsync(string organizationId, CancellationToken cancellationToken = default) => Task.FromResult<OrganizationInfo?>(null);
+    public Task<OrganizationInfo?> FindOrganizationBySlugAsync(string slug, CancellationToken cancellationToken = default) => Task.FromResult<OrganizationInfo?>(null);
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken ct = default) => inner.ListGroupsAsync(ct);
         public Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken ct = default) => inner.ListRolesAsync(ct);
         public Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? itemId, string? subjectId, bool systemOnly, CancellationToken ct = default) => inner.ListGrantsAsync(itemId, subjectId, systemOnly, ct);

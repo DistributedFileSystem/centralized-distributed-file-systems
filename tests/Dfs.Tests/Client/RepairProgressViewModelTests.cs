@@ -1224,6 +1224,10 @@ public sealed class RepairProgressViewModelTests
         public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<OrganizationInfo>>([]);
+    public Task DeleteOrganizationAsync(string organizationId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task DeleteGroupAsync(string groupId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();

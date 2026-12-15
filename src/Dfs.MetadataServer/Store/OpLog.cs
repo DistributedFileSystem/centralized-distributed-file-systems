@@ -5,6 +5,9 @@ using System.Text.Json.Nodes;
 using Dfs.Shared.Commands;
 using CreateFolder = Dfs.Shared.Commands.CreateFolder;
 using CreateUser = Dfs.Shared.Commands.CreateUser;
+using CreateOrganization = Dfs.Shared.Commands.CreateOrganization;
+using DeleteOrganization = Dfs.Shared.Commands.DeleteOrganization;
+using SetOrganizationMember = Dfs.Shared.Commands.SetOrganizationMember;
 using ResetPassword = Dfs.Shared.Commands.ResetPassword;
 using DeleteItem = Dfs.Shared.Commands.DeleteItem;
 using MoveItem = Dfs.Shared.Commands.MoveItem;
@@ -37,6 +40,9 @@ internal sealed class OpLog
         ["CreateGroup"] = typeof(CreateGroup),
         ["DeleteGroup"] = typeof(DeleteGroup),
         ["SetGroupMember"] = typeof(SetGroupMember),
+        ["CreateOrganization"] = typeof(CreateOrganization),
+        ["DeleteOrganization"] = typeof(DeleteOrganization),
+        ["SetOrganizationMember"] = typeof(SetOrganizationMember),
         ["CreateRole"] = typeof(CreateRole),
         ["UpdateRole"] = typeof(UpdateRole),
         ["SetGrant"] = typeof(SetGrant),

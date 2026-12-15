@@ -14,6 +14,11 @@ public static class BuiltInRoles
     /// <summary>Name of the item role with list and read.</summary>
     public const string Viewer = "Viewer";
 
+    /// <summary>Name of the organization role with full management inside an organization.</summary>
+    public const string OrgAdmin = "OrgAdmin";
+    /// <summary>Name of the organization role with read/list access inside an organization.</summary>
+    public const string OrgMember = "OrgMember";
+
     /// <summary>Fixed id of <see cref="Admin"/>.</summary>
     public const string AdminId = "r-admin";
     /// <summary>Fixed id of <see cref="Auditor"/>.</summary>
@@ -24,4 +29,8 @@ public static class BuiltInRoles
     public const string EditorId = "r-editor";
     /// <summary>Fixed id of <see cref="Viewer"/>.</summary>
     public const string ViewerId = "r-viewer";
+    /// <summary>Fixed id of <see cref="OrgAdmin"/>.</summary>
+    public const string OrgAdminId = "r-org-admin";
+    /// <summary>Fixed id of <see cref="OrgMember"/>.</summary>
+    public const string OrgMemberId = "r-org-member";
 }

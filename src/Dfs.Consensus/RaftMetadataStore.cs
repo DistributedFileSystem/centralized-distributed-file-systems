@@ -520,6 +520,27 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.ListOrganizationsAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<OrganizationInfo?> FindOrganizationByIdAsync(string organizationId, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindOrganizationByIdAsync(organizationId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<OrganizationInfo?> FindOrganizationBySlugAsync(string slug, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindOrganizationBySlugAsync(slug, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default)
     {
         await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);

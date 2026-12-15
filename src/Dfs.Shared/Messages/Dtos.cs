@@ -131,3 +131,12 @@ public sealed record WorkspaceInfo(string UserId, string HomePath, string RootIt
 /// <param name="RoleName">Effective granted role display name.</param>
 /// <param name="OwnerUsername">Username of the item or workspace owner.</param>
 public sealed record SharedFolderInfo(ItemInfo Item, string RoleId, string RoleName, string OwnerUsername);
+
+/// <summary>Multi-tenant organization summary and membership.</summary>
+/// <param name="Id">Unique organization id.</param>
+/// <param name="Name">Display name of the organization.</param>
+/// <param name="Slug">URL-safe unique slug used in <c>/orgs/&lt;slug&gt;</c>.</param>
+/// <param name="RootPath">Namespace root path of the organization (<c>/orgs/&lt;slug&gt;</c>).</param>
+/// <param name="MemberIds">User ids belonging to this organization.</param>
+/// <param name="CreatedAt">UTC creation timestamp.</param>
+public sealed record OrganizationInfo(string Id, string Name, string Slug, string RootPath, ValueList<string> MemberIds, DateTime CreatedAt);

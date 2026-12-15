@@ -200,4 +200,30 @@ public interface IDfsClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Lightweight user and group references.</returns>
     Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Creates a multi-tenant organization and its <c>/orgs/&lt;slug&gt;</c> root folder.</summary>
+    /// <param name="name">Display name of the organization.</param>
+    /// <param name="slug">Unique slug (lowercase letters, digits, hyphens).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The created organization.</returns>
+    Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default);
+
+    /// <summary>Lists organizations visible to the signed-in user.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Organizations.</returns>
+    Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes an organization.</summary>
+    /// <param name="organizationId">Id of the organization.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Completed task.</returns>
+    Task DeleteOrganizationAsync(string organizationId, CancellationToken cancellationToken = default);
+
+    /// <summary>Adds or removes a user in an organization.</summary>
+    /// <param name="organizationId">Id of the organization.</param>
+    /// <param name="userId">Id of the user.</param>
+    /// <param name="member">True to add, false to remove.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Completed task.</returns>
+    Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default);
 }

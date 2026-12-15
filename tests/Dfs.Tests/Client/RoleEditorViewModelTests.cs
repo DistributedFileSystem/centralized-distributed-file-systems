@@ -41,7 +41,7 @@ public sealed class RoleEditorViewModelTests
 
         var systemRole = vm.Roles.First(r => r.Scope == RoleScope.System && !r.BuiltIn);
         vm.SelectedRole = systemRole;
-        Assert.Equal(6, vm.VisiblePermissions.Count);
+        Assert.Equal(7, vm.VisiblePermissions.Count);
         Assert.All(vm.VisiblePermissions, p => Assert.Equal(RoleScope.System, p.Scope));
         Assert.True(vm.CanEditSelectedRole);
 
@@ -98,7 +98,7 @@ public sealed class RoleEditorViewModelTests
 
         // Switch to System scope
         vm.IsNewRoleSystemScope = true;
-        Assert.Equal(6, vm.NewRolePermissions.Count);
+        Assert.Equal(7, vm.NewRolePermissions.Count);
         vm.NewRolePermissions.Single(p => p.Key == Permission.AuditView).IsChecked = true;
         vm.NewRoleName = "SecurityAuditor";
 
@@ -368,6 +368,10 @@ public sealed class RoleEditorViewModelTests
         public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken ct = default) => inner.ListUsersAsync(ct);
         public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken ct = default) => inner.SetUserDisabledAsync(userId, disabled, ct);
         public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken ct = default) => inner.ResetPasswordAsync(userId, newPassword, ct);
+    public Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<OrganizationInfo>>([]);
+    public Task DeleteOrganizationAsync(string organizationId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken ct = default) => inner.CreateGroupAsync(name, ct);
         public Task DeleteGroupAsync(string groupId, CancellationToken ct = default) => inner.DeleteGroupAsync(groupId, ct);
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken ct = default) => inner.ListGroupsAsync(ct);

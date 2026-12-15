@@ -151,6 +151,10 @@ public enum MessageType : byte
     ClusterStatus = 0x6E,
     /// <summary>Response to <c>ClusterStatus</c>.</summary>
     ClusterStatusResponse = 0xEE,
+    /// <summary>Request <c>DeleteGroup</c>.</summary>
+    DeleteGroup = 0x6F,
+    /// <summary>Response to <c>DeleteGroup</c>.</summary>
+    DeleteGroupResponse = 0xEF,
     /// <summary>Stage 2 request <c>ForwardChunk</c>.</summary>
     ForwardChunk = 0x70,
     /// <summary>Stage 2 response to <c>ForwardChunk</c>.</summary>

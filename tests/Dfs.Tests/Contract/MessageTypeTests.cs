@@ -18,7 +18,7 @@ public class MessageTypeTests
         Assert.Equal(table.Count, table.Select(r => r.Id).Distinct().Count());
         Assert.Contains(table, r => r.Name == "ForwardChunk" && r.Id == 0x70 && r.Stage == "2");
         Assert.Contains(table, r => r.Name == "Error" && r.Id == 0xFF);
-        Assert.True(table.Count(r => r.Stage == "1") == 36, "stage 1 lists 35 requests plus Error");
+        Assert.True(table.Count(r => r.Stage == "1") == 37, "stage 1 lists 36 requests plus Error");
     }
 
     [Fact]

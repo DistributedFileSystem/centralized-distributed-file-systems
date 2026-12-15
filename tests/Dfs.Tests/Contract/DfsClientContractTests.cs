@@ -7,7 +7,7 @@ public class DfsClientContractTests
         new[]
         {
             "Login", "Logout", "ListDir", "Stat", "ListVersions", "CreateFolder", "Rename", "Move", "DeleteItem",
-            "CreateUser", "ListUsers", "SetUserDisabled", "ResetPassword", "CreateGroup", "ListGroups", "SetGroupMember",
+            "CreateUser", "ListUsers", "SetUserDisabled", "ResetPassword", "CreateGroup", "DeleteGroup", "ListGroups", "SetGroupMember",
             "CreateRole", "ListRoles", "UpdateRole", "CreateGrant", "ListGrants", "RevokeGrant", "ListAudit", "ClusterStatus",
         }.Select(n => new object[] { n });
 

@@ -94,6 +94,8 @@ erDiagram
 
 Thêm các bảng: `SESSIONS` (token, user_id, expires_at), `UPLOADS` (id, item_id, parent_id, name, base_version, size, chunk_size, created_by, created_at, chunks_json), `AUDIT_LOG` (time, user, action, target, allowed). `GRANTS.item_id` = NULL nghĩa là system grant.
 
+`DeleteGroup` là một command trong op log/Raft: trong cùng transaction, xóa `GRANTS` có `subject_type = Group` và `subject_id` tương ứng, xóa `GROUP_MEMBERS` của group, rồi xóa row `GROUPS`. Grant của user hoặc group khác được giữ nguyên. `ResetPassword` cập nhật hash/salt và xóa mọi row `SESSIONS` có `user_id` mục tiêu trong cùng transaction; command bị từ chối thì cả mật khẩu và session đều giữ nguyên.
+
 ## Op log
 
 - File append-only `oplog.jsonl`, mỗi dòng một command:

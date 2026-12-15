@@ -38,19 +38,20 @@ for (int i = 0; i < args.Length; i++)
     }
 }
 
+var options = new DfsClientOptions
+{
+    MetadataEndpoints = DfsClientOptions.ParseEndpoints(server),
+    TlsCaCertificatePath = string.IsNullOrWhiteSpace(tlsCaPath) ? null : tlsCaPath,
+    RequireTls = DfsClientOptions.FromEnvironment().RequireTls
+};
+
+await using var client = new DfsClient(options);
+
 if (string.IsNullOrEmpty(password))
 {
     Console.Write($"Password for {user}@{server}: ");
     password = ReadPassword();
 }
-
-var options = new DfsClientOptions
-{
-    MetadataEndpoints = DfsClientOptions.ParseEndpoints(server),
-    TlsCaCertificatePath = string.IsNullOrWhiteSpace(tlsCaPath) ? null : tlsCaPath
-};
-
-await using var client = new DfsClient(options);
 
 try
 {

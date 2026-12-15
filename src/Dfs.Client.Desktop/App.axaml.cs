@@ -21,7 +21,8 @@ public partial class App : Application
             var mainVm = new MainViewModel(client, endpoint => new DfsClient(new DfsClientOptions
             {
                 MetadataEndpoints = DfsClientOptions.ParseEndpoints(endpoint),
-                TlsCaCertificatePath = DfsClientOptions.FromEnvironment().TlsCaCertificatePath
+                TlsCaCertificatePath = DfsClientOptions.FromEnvironment().TlsCaCertificatePath,
+                RequireTls = DfsClientOptions.FromEnvironment().RequireTls
             }));
             desktop.Exit += (_, _) => mainVm.Dispose();
             desktop.MainWindow = new MainWindow(mainVm);

@@ -50,10 +50,10 @@ Admin có thể tạo thêm role trong admin panel. Người tạo thư mục / 
 | `Move` | `item.rename` trên item và `item.create` trên thư mục đích | item, thư mục đích |
 | `DeleteItem` | `item.delete` | item |
 | `CreateGrant`, `ListGrants`, `RevokeGrant` trên item | `item.share` | item |
-| Grant system (`path` rỗng) | `role.manage` | system |
-| `CreateUser`, `ListUsers`, `SetUserDisabled`, `ResetPassword` | `user.manage` | system |
-| `CreateGroup`, `ListGroups`, `SetGroupMember` | `group.manage` | system |
-| `CreateRole`, `ListRoles`, `UpdateRole` | `role.manage` | system |
+| Tạo/thu hồi grant system (`path` rỗng) | `role.manage` và grant `Admin` | system |
+| `CreateUser`, `ListUsers`, `SetUserDisabled`, `ResetPassword` | `user.manage`; `SetUserDisabled`/`ResetPassword` cần grant `Admin` nếu user đích có bất kỳ system grant nào (trực tiếp hoặc qua group) | system |
+| `CreateGroup`, `ListGroups`, `SetGroupMember`, `DeleteGroup` | `group.manage`; `SetGroupMember`/`DeleteGroup` cần grant `Admin` nếu group có system grant | system |
+| `CreateRole`, `ListRoles`, `UpdateRole` | `role.manage`; tạo/sửa role scope `System` cần grant `Admin` | system |
 | `ClusterStatus` | `cluster.view` | system |
 | `ListAudit` | `audit.view` | system |
 | `Hello`, `Login`, `Logout`, `Register`, `Heartbeat`, `ChunkReport` | không kiểm tra permission | – |
@@ -71,6 +71,8 @@ Admin có thể tạo thêm role trong admin panel. Người tạo thư mục / 
 Stage 1 trả `Forbidden` nếu item tồn tại mà user không có permission, và `NotFound` nếu item không tồn tại (đơn giản, không che giấu sự tồn tại).
 
 Stage 1 chỉ có grant cho phép (allow). Rule deny và "ngừng kế thừa" trên thư mục là tuỳ chọn stage 2.
+
+Grant `Admin` có thể trực tiếp cho user hoặc qua group. Chỉ user đang có grant `Admin` mới thay đổi system grant, role scope `System`, membership hoặc xoá group đã có system grant, và reset mật khẩu hoặc thay đổi trạng thái disable của user đang có system grant trực tiếp hay qua group. `role.manage`, `group.manage` và `user.manage` riêng lẻ không đủ để nâng quyền system. Xoá group đồng thời xoá toàn bộ membership và grant của group trong một metadata command; grant của user khác không bị ảnh hưởng. Reset mật khẩu thành công thu hồi mọi session của user được reset trong cùng command; reset thất bại không thay đổi session.
 
 ```mermaid
 flowchart TD

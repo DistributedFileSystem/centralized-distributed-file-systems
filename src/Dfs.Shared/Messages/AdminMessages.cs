@@ -55,6 +55,12 @@ public sealed record CreateGroup(string RequestId, string Session, string Name);
 /// <param name="Group">The new group.</param>
 public sealed record CreateGroupResponse(string RequestId, GroupInfo Group);
 
+/// <summary>Delete a group (0x6F, permission group.manage).</summary>
+public sealed record DeleteGroup(string RequestId, string Session, string GroupId);
+
+/// <summary>Response to <see cref="DeleteGroup"/> (0xEF).</summary>
+public sealed record DeleteGroupResponse(string RequestId);
+
 /// <summary>List groups (0x65, permission group.manage).</summary>
 /// <param name="RequestId">Correlation id (GUID string).</param>
 /// <param name="Session">Session token.</param>

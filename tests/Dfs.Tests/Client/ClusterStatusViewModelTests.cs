@@ -264,6 +264,7 @@ public class ClusterStatusViewModelTests
         public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task DeleteGroupAsync(string groupId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task SetGroupMemberAsync(string groupId, string userId, bool member, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken cancellationToken = default) => throw new NotSupportedException();

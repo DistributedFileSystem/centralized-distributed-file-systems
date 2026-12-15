@@ -70,6 +70,7 @@
 | `0x6C` | `RevokeGrant` | Admin / Owner → Metadata | 1 |
 | `0x6D` | `ListAudit` | Admin → Metadata | 1 |
 | `0x6E` | `ClusterStatus` | Admin → Metadata | 1 |
+| `0x6F` | `DeleteGroup` | Admin → Metadata | 1 |
 | `0x70` | `ForwardChunk` | Data Server → Data Server | 2 |
 | `0x71` | `CopyChunk` | Metadata → Data Server | 2 |
 | `0xFF` | `Error` | Server → Client | 1 |
@@ -226,21 +227,24 @@ Tất cả cần session; permission ghi ở từng message. Response liệt kê
 | --- | --- | --- | --- |
 | `CreateUser` | `user.manage` | `username`, `password` | `user` |
 | `ListUsers` | `user.manage` | – | `users[]` |
-| `SetUserDisabled` | `user.manage` | `userId`, `disabled` | rỗng |
-| `ResetPassword` | `user.manage` | `userId`, `newPassword` | rỗng |
+| `SetUserDisabled` | `user.manage`; cần grant `Admin` nếu user đích có system grant trực tiếp hoặc qua group | `userId`, `disabled` | rỗng |
+| `ResetPassword` | `user.manage`; cần grant `Admin` nếu user đích có system grant trực tiếp hoặc qua group | `userId`, `newPassword` | rỗng; thành công sẽ huỷ mọi session hiện tại của `userId` |
 | `CreateGroup` | `group.manage` | `name` | `group` |
+| `DeleteGroup` | `group.manage`; cần grant `Admin` nếu group có system grant | `groupId` | rỗng |
 | `ListGroups` | `group.manage` | – | `groups[]` |
-| `SetGroupMember` | `group.manage` | `groupId`, `userId`, `member` (true = thêm, false = bớt) | rỗng |
-| `CreateRole` | `role.manage` | `name`, `scope` (`system`\|`item`), `permissions[]` | `role` |
+| `SetGroupMember` | `group.manage`; cần grant `Admin` nếu group có system grant | `groupId`, `userId`, `member` (true = thêm, false = bớt) | rỗng |
+| `CreateRole` | `role.manage`; cần grant `Admin` nếu scope là `system` | `name`, `scope` (`system`\|`item`), `permissions[]` | `role` |
 | `ListRoles` | `role.manage` | – | `roles[]` |
-| `UpdateRole` | `role.manage` | `roleId`, `permissions[]` | `role` |
-| `CreateGrant` | `item.share` trên `path`; `role.manage` nếu `path` bỏ trống (system grant) | `roleId`, `subjectType` (`user`\|`group`), `subjectId`, `path` (bỏ trống = system grant) | `grant` |
+| `UpdateRole` | `role.manage`; cần grant `Admin` nếu role có scope `system` | `roleId`, `permissions[]` | `role` |
+| `CreateGrant` | `item.share` trên `path`; `role.manage` **và** grant `Admin` nếu `path` bỏ trống (system grant) | `roleId`, `subjectType` (`user`\|`group`), `subjectId`, `path` (bỏ trống = system grant) | `grant` |
 | `ListGrants` | `item.share` trên `path`, hoặc `role.manage` nếu `path` rỗng | `path?`, `subjectId?` | `grants[]` |
-| `RevokeGrant` | như `CreateGrant` | `grantId` | rỗng |
+| `RevokeGrant` | như `CreateGrant`; cần grant `Admin` nếu thu hồi system grant | `grantId` | rỗng |
 | `ListAudit` | `audit.view` | `from?`, `to?`, `userId?`, `limit` (mặc định 100, tối đa 1000) | `entries[]` |
 | `ClusterStatus` | `cluster.view` | – | `dataServers[]`, `metadataNodes[]?` |
 
-Response danh sách (mỗi cái kèm `requestId`): `ListUsers` → `{ "users": [<user>] }`, `ListGroups` → `{ "groups": [<group>] }`, `ListRoles` → `{ "roles": [<role>] }`, `ListGrants` → `{ "grants": [<grant>] }`, `ListAudit` → `{ "entries": [<entry>] }`, `ClusterStatus` → `{ "dataServers": [<dataServer>], "metadataNodes": [<metadataNode>] }` (`metadataNodes` tuỳ chọn, bỏ qua ở stage 1). `UpdateRole` → `{ "role": <role> }` (cùng dạng `CreateRole`). `SetUserDisabled`, `ResetPassword`, `SetGroupMember`, `RevokeGrant` → `{ "requestId": "…" }`.
+Response danh sách (mỗi cái kèm `requestId`): `ListUsers` → `{ "users": [<user>] }`, `ListGroups` → `{ "groups": [<group>] }`, `ListRoles` → `{ "roles": [<role>] }`, `ListGrants` → `{ "grants": [<grant>] }`, `ListAudit` → `{ "entries": [<entry>] }`, `ClusterStatus` → `{ "dataServers": [<dataServer>], "metadataNodes": [<metadataNode>] }` (`metadataNodes` tuỳ chọn, bỏ qua ở stage 1). `UpdateRole` → `{ "role": <role> }` (cùng dạng `CreateRole`). `SetUserDisabled`, `ResetPassword`, `SetGroupMember`, `DeleteGroup`, `RevokeGrant` → `{ "requestId": "…" }`.
+
+`requestId` và `session` là bắt buộc với mọi Admin request. ID (`userId`, `groupId`, `roleId`, `grantId`, `subjectId`) là chuỗi không rỗng; server sinh ID khi tạo: `u-…`, `g-…`, `r-…`, `gr-…`. `subjectType` nhận `user` hoặc `group` theo enum JSON; `subjectId` phải tồn tại trong bảng tương ứng. `roleId` phải tồn tại và scope của role phải khớp `path`: `path = null` cho System, đường dẫn file/thư mục tuyệt đối cho Item. `ListGrants` nhận `path?` và `subjectId?` làm bộ lọc; `CreateGrant` dùng `path` tùy chọn. ID rỗng hoặc scope không khớp trả `BadRequest`; ID không tồn tại trả `NotFound`; thiếu quyền trả `Forbidden`; session không hợp lệ, đã hết hạn hoặc bị thu hồi trả `Unauthorized`. `DeleteGroup` xóa membership và mọi grant của group trong một command; `groupId` không tồn tại trả `NotFound`.
 
 Hình dạng đối tượng:
 

@@ -61,8 +61,10 @@ public static class TlsTransport
     }
 
     /// <summary>Rejects a server configuration that would mix encrypted and plain DFS connections.</summary>
-    public static void ValidateServerConfiguration(string? certificatePath, string? caCertificatePath)
+    public static void ValidateServerConfiguration(string? certificatePath, string? caCertificatePath, bool requireTls = false)
     {
+        if (requireTls && (string.IsNullOrWhiteSpace(certificatePath) || string.IsNullOrWhiteSpace(caCertificatePath)))
+            throw new ArgumentException("REQUIRE_TLS requires TLS_CERT_PATH and TLS_CA_CERT_PATH.");
         if (string.IsNullOrWhiteSpace(certificatePath) != string.IsNullOrWhiteSpace(caCertificatePath))
             throw new ArgumentException("TLS_CERT_PATH and TLS_CA_CERT_PATH must be configured together.");
     }

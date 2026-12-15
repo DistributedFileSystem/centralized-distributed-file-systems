@@ -10,6 +10,7 @@ public sealed class UserShellViewModel : ViewModelBase
 {
     private readonly IDfsClient _client;
     private readonly Action _onLogout;
+    private readonly Task _initializationTask;
     private string _activeTab = "files";
     private object _currentPage;
     private WorkspaceInfo? _workspace;
@@ -113,8 +114,10 @@ public sealed class UserShellViewModel : ViewModelBase
 
         LogoutCommand = new RelayCommand(() => _onLogout());
 
-        _ = InitializeWorkspaceAsync();
+        _initializationTask = InitializeWorkspaceAsync();
     }
+
+    internal Task InitializationTask => _initializationTask;
 
     private async Task InitializeWorkspaceAsync()
     {

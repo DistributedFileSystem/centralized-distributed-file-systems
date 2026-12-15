@@ -395,11 +395,7 @@ public sealed class WorkspaceQuotaSharingTests : IAsyncDisposable
         await aliceClient.CreateGrantAsync(BuiltInRoles.ViewerId, SubjectType.User, bob.Id, "/home/alice/team-folder");
 
         var shell = new UserShellViewModel(bobClient, new UserRef(bob.Id, "bob"), () => { });
-        // Wait briefly for initial async workspace load
-        for (var i = 0; i < 30 && shell.FileBrowserVm.WorkspaceRootPath != "/home/bob"; i++)
-        {
-            await Task.Delay(50);
-        }
+        await shell.InitializationTask;
 
         Assert.Equal("/home/bob", shell.FileBrowserVm.WorkspaceRootPath);
         Assert.Equal("/home/bob", shell.FileBrowserVm.CurrentPath);
@@ -410,6 +406,15 @@ public sealed class WorkspaceQuotaSharingTests : IAsyncDisposable
         await shell.FileBrowserVm.EnterSharedModeAsync();
         Assert.True(shell.FileBrowserVm.IsSharedMode);
         Assert.Contains(shell.FileBrowserVm.Items, i => i.Path == "/home/alice/team-folder");
+        Assert.False(shell.FileBrowserVm.IsLoading);
+
+        // Regression test: switching to Shared with me while a directory load is still in-flight must not drop the navigation
+        var reloadTask = shell.FileBrowserVm.EnterWorkspaceModeAsync();
+        await shell.FileBrowserVm.EnterSharedModeAsync();
+        await reloadTask;
+        Assert.True(shell.FileBrowserVm.IsSharedMode);
+        Assert.Contains(shell.FileBrowserVm.Items, i => i.Path == "/home/alice/team-folder");
+        Assert.False(shell.FileBrowserVm.IsLoading);
     }
 
     public async ValueTask DisposeAsync()

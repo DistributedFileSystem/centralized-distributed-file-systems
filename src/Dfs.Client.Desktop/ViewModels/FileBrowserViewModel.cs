@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Dfs.Client.Desktop.Models;
@@ -25,6 +26,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
     private UiFileItem? _selectedItem;
     private string _statusText = "";
     private bool _isLoading;
+    private long _navigationGeneration;
     private string _searchQuery = "";
     private bool _isManualPathMode;
 
@@ -632,7 +634,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     public async Task LoadSharedRootAsync()
     {
-        if (IsLoading) return;
+        var generation = Interlocked.Increment(ref _navigationGeneration);
         IsLoading = true;
         StatusText = "Đang tải danh sách thư mục được chia sẻ...";
         NotificationMessage = "";
@@ -645,6 +647,11 @@ public sealed class FileBrowserViewModel : ViewModelBase
         try
         {
             var shared = await _client.ListSharedWithMeAsync();
+            if (generation != Volatile.Read(ref _navigationGeneration))
+            {
+                return;
+            }
+
             Items.Clear();
             RootNodes.Clear();
             var sharedRoot = new UiDirectoryNode("Được chia sẻ", "__shared__") { IsExpanded = true };
@@ -665,17 +672,28 @@ public sealed class FileBrowserViewModel : ViewModelBase
         }
         catch (DfsException ex)
         {
+            if (generation != Volatile.Read(ref _navigationGeneration))
+            {
+                return;
+            }
             ShowNotification($"Lỗi tải mục được chia sẻ: {ex.Message} ({ex.Code})", isError: true);
             StatusText = $"Lỗi: {ex.Message}";
         }
         catch (Exception ex)
         {
+            if (generation != Volatile.Read(ref _navigationGeneration))
+            {
+                return;
+            }
             ShowNotification($"Lỗi tải mục được chia sẻ: {ex.Message}", isError: true);
             StatusText = $"Lỗi: {ex.Message}";
         }
         finally
         {
-            IsLoading = false;
+            if (generation == Volatile.Read(ref _navigationGeneration))
+            {
+                IsLoading = false;
+            }
         }
     }
 
@@ -705,7 +723,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             return;
         }
 
-        if (IsLoading) return;
+        var generation = Interlocked.Increment(ref _navigationGeneration);
 
         IsLoading = true;
         StatusText = "Đang tải danh sách tệp...";
@@ -714,6 +732,11 @@ public sealed class FileBrowserViewModel : ViewModelBase
         try
         {
             var results = await _client.ListDirAsync(path);
+            if (generation != Volatile.Read(ref _navigationGeneration))
+            {
+                return;
+            }
+
             Items.Clear();
             foreach (var item in results.OrderByDescending(i => i.Kind == ItemKind.Folder).ThenBy(i => i.Name))
             {
@@ -732,6 +755,10 @@ public sealed class FileBrowserViewModel : ViewModelBase
         }
         catch (DfsException ex)
         {
+            if (generation != Volatile.Read(ref _navigationGeneration))
+            {
+                return;
+            }
             ShowNotification(ex.Code switch
             {
                 ErrorCode.NotFound => $"Không tìm thấy thư mục '{path}'.",
@@ -744,12 +771,19 @@ public sealed class FileBrowserViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            if (generation != Volatile.Read(ref _navigationGeneration))
+            {
+                return;
+            }
             ShowNotification($"Lỗi tải thư mục: {ex.Message}", isError: true);
             StatusText = $"Lỗi: {ex.Message}";
         }
         finally
         {
-            IsLoading = false;
+            if (generation == Volatile.Read(ref _navigationGeneration))
+            {
+                IsLoading = false;
+            }
         }
     }
 

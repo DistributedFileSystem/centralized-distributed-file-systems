@@ -354,12 +354,12 @@ public sealed class TransferHandlerTests : IAsyncDisposable
                 FrameCodec.ReadMessageAsync<CreateUploadResponse>(bobStream, MessageType.CreateUploadResponse));
             Assert.Equal(ErrorCode.Forbidden, ex2.Code);
 
-            // 3. Parent folder does not exist: must return NotFound
+            // 3. Parent folder does not exist outside authorized subtree: must return Forbidden (Anti-Enumeration)
             var reqNonExistent = new CreateUpload(Guid.NewGuid().ToString("D"), bobSession, "/no-such-dir/new.txt", 100, 0);
             await FrameCodec.WriteMessageAsync(bobStream, MessageType.CreateUpload, reqNonExistent);
             var ex3 = await Assert.ThrowsAsync<DfsException>(() =>
                 FrameCodec.ReadMessageAsync<CreateUploadResponse>(bobStream, MessageType.CreateUploadResponse));
-            Assert.Equal(ErrorCode.NotFound, ex3.Code);
+            Assert.Equal(ErrorCode.Forbidden, ex3.Code);
         }
     }
 
@@ -669,6 +669,12 @@ public sealed class TransferHandlerTests : IAsyncDisposable
             inner.ListDataServersAsync(cancellationToken);
         public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from, DateTime? to, string? userId, int limit, CancellationToken cancellationToken = default) =>
             inner.ListAuditAsync(from, to, userId, limit, cancellationToken);
+        public Task<WorkspaceRecord?> FindWorkspaceByUserIdAsync(string userId, CancellationToken cancellationToken = default) =>
+            inner.FindWorkspaceByUserIdAsync(userId, cancellationToken);
+        public Task<WorkspaceRecord?> FindWorkspaceByItemIdAsync(string itemId, CancellationToken cancellationToken = default) =>
+            inner.FindWorkspaceByItemIdAsync(itemId, cancellationToken);
+        public Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken cancellationToken = default) =>
+            inner.GetWorkspacePendingBytesAsync(userId, cancellationToken);
     }
 
     private static async Task<(TcpClient Client, NetworkStream Stream, string Session)> ConnectAndLoginUserAsync(MetadataServerHost host, string username, string password)

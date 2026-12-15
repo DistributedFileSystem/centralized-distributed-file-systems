@@ -1235,5 +1235,8 @@ public sealed class RepairProgressViewModelTests
         public Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? path = null, string? subjectId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task RevokeGrantAsync(string grantId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from = null, DateTime? to = null, string? userId = null, int limit = 100, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<WorkspaceInfo> GetWorkspaceInfoAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<SharedFolderInfo>> ListSharedWithMeAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

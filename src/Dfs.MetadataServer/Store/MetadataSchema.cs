@@ -118,6 +118,15 @@ public static class MetadataSchema
         );
         INSERT OR IGNORE INTO applied_seq (id, seq) VALUES (1, 0);
 
+        CREATE TABLE IF NOT EXISTS workspaces (
+          user_id TEXT PRIMARY KEY,
+          root_item_id TEXT NOT NULL UNIQUE,
+          home_path TEXT NOT NULL UNIQUE,
+          quota_limit_bytes INTEGER NOT NULL DEFAULT 5368709120,
+          used_bytes INTEGER NOT NULL DEFAULT 0,
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
         CREATE TABLE IF NOT EXISTS sessions (
           token TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -135,7 +144,8 @@ public static class MetadataSchema
           chunk_size INTEGER NOT NULL,
           created_by TEXT NOT NULL,
           created_at TEXT NOT NULL,
-          chunks_json TEXT NOT NULL DEFAULT '[]'
+          chunks_json TEXT NOT NULL DEFAULT '[]',
+          workspace_user_id TEXT NOT NULL DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS audit_log (
@@ -157,6 +167,26 @@ public static class MetadataSchema
         using var cmd = connection.CreateCommand();
         cmd.CommandText = SchemaSql;
         cmd.ExecuteNonQuery();
+
+        EnsureColumnExists(connection, "uploads", "workspace_user_id", "TEXT NOT NULL DEFAULT ''");
+    }
+
+    private static void EnsureColumnExists(SqliteConnection connection, string tableName, string columnName, string columnDefinition)
+    {
+        using var pragma = connection.CreateCommand();
+        pragma.CommandText = $"PRAGMA table_info({tableName});";
+        using var reader = pragma.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), columnName, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+
+        using var alter = connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {tableName} ADD COLUMN {columnName} {columnDefinition};";
+        alter.ExecuteNonQuery();
     }
 }
 

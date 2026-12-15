@@ -316,6 +316,9 @@ public class TransferManagerViewModelTests
         public Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken cancellationToken = default) => _inner.ClusterStatusAsync(cancellationToken);
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken cancellationToken = default) => _inner.ClusterStatusDetailsAsync(cancellationToken);
         public Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken cancellationToken = default) => _inner.GetReplicationStatusAsync(fileId, version, cancellationToken);
+        public Task<WorkspaceInfo> GetWorkspaceInfoAsync(CancellationToken cancellationToken = default) => _inner.GetWorkspaceInfoAsync(cancellationToken);
+        public Task<IReadOnlyList<SharedFolderInfo>> ListSharedWithMeAsync(CancellationToken cancellationToken = default) => _inner.ListSharedWithMeAsync(cancellationToken);
+        public Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken cancellationToken = default) => _inner.ListShareTargetsAsync(cancellationToken);
     }
 
     private sealed class BlockingReadStream : Stream
@@ -391,6 +394,9 @@ public class TransferManagerViewModelTests
         public Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken ct = default) => inner.ClusterStatusAsync(ct);
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken ct = default) => inner.ClusterStatusDetailsAsync(ct);
         public Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken ct = default) => inner.GetReplicationStatusAsync(fileId, version, ct);
+        public Task<WorkspaceInfo> GetWorkspaceInfoAsync(CancellationToken ct = default) => inner.GetWorkspaceInfoAsync(ct);
+        public Task<IReadOnlyList<SharedFolderInfo>> ListSharedWithMeAsync(CancellationToken ct = default) => inner.ListSharedWithMeAsync(ct);
+        public Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken ct = default) => inner.ListShareTargetsAsync(ct);
     }
 
     [Fact]

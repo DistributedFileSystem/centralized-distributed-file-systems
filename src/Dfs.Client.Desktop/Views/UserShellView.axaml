@@ -59,6 +59,18 @@
                             FontWeight="SemiBold"
                             Cursor="Hand" />
 
+                    <Button Content="🤝  Được chia sẻ với tôi"
+                            Command="{Binding NavigateSharedCommand}"
+                            Background="{Binding SharedButtonBackground}"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="16,11"
+                            CornerRadius="6"
+                            Foreground="#F8FAFC"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Cursor="Hand" />
+
                     <Button Command="{Binding NavigateTransfersCommand}"
                             Background="{Binding TransfersButtonBackground}"
                             HorizontalAlignment="Stretch"
@@ -89,6 +101,30 @@
                             </Border>
                         </Grid>
                     </Button>
+
+                    <!-- Workspace Storage Quota Card -->
+                    <Border IsVisible="{Binding HasQuota}"
+                            Margin="0,16,0,0"
+                            Padding="12,10"
+                            CornerRadius="8"
+                            Background="#1E293B">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="💾 DUNG LƯỢNG WORKSPACE"
+                                       FontSize="10"
+                                       FontWeight="Bold"
+                                       Foreground="#94A3B8" />
+                            <ProgressBar Minimum="0"
+                                         Maximum="100"
+                                         Value="{Binding QuotaProgressPercent}"
+                                         Height="6"
+                                         Foreground="{Binding QuotaBarColor}"
+                                         Background="#334155" />
+                            <TextBlock Text="{Binding QuotaText}"
+                                       FontSize="11"
+                                       Foreground="#E2E8F0"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <!-- Bottom User Profile Card -->

@@ -29,6 +29,8 @@ public sealed class TransferManagerViewModel : ViewModelBase
     private long _newUploadSizeBytes = 12 * 1024 * 1024; // 12 MB
     private bool _isUploadDialogOpen;
 
+    public Action? TransferCompleted { get; set; }
+
     public ObservableCollection<UiTransferItem> Transfers { get; } = [];
 
     public string Filter
@@ -434,6 +436,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
                 ch.Progress = 100;
                 ch.Status = "100% (SHA-256 Verified)";
             }
+            TransferCompleted?.Invoke();
         }
         catch (OperationCanceledException)
         {
@@ -442,6 +445,15 @@ public sealed class TransferManagerViewModel : ViewModelBase
             item.Status = "Đã hủy bởi người dùng";
             item.Speed = "0 MB/s";
             item.EtaText = "--";
+        }
+        catch (DfsException ex) when (ex.Code == ErrorCode.QuotaExceeded)
+        {
+            item.IsActive = false;
+            item.IsFailed = true;
+            item.Status = $"Vượt quá giới hạn dung lượng 5 GB của workspace: {ex.Message}";
+            item.Speed = "0 MB/s";
+            item.EtaText = "--";
+            UnavailableAlert = $"⚠️ Workspace đã đầy (QuotaExceeded): {ex.Message}";
         }
         catch (DfsException ex) when (ex.Code == ErrorCode.Conflict)
         {
@@ -754,6 +766,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             ch.Progress = 100;
             ch.Status = "100% (SHA-256 Verified)";
         }
+        TransferCompleted?.Invoke();
     }
 
     public async Task<ConflictResolutionResult> HandleUploadConflictAsync(

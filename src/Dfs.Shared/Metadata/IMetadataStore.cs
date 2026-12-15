@@ -110,4 +110,22 @@ public interface IMetadataStore
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The entries.</returns>
     Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from, DateTime? to, string? userId, int limit, CancellationToken cancellationToken = default);
+
+    /// <summary>Finds a user's isolated workspace record.</summary>
+    /// <param name="userId">Id of the user.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The workspace record, or null when the user has no dedicated workspace.</returns>
+    Task<WorkspaceRecord?> FindWorkspaceByUserIdAsync(string userId, CancellationToken cancellationToken = default);
+
+    /// <summary>Finds the owning workspace record for an item in the namespace hierarchy.</summary>
+    /// <param name="itemId">Id of the item.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The owning workspace record, or null when outside any user workspace.</returns>
+    Task<WorkspaceRecord?> FindWorkspaceByItemIdAsync(string itemId, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets the total size in bytes reserved by active uploads in a user's workspace.</summary>
+    /// <param name="userId">Id of the workspace owner.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Total pending upload bytes.</returns>
+    Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken cancellationToken = default);
 }

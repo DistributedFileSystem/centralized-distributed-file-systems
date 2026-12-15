@@ -121,6 +121,8 @@ public enum ErrorCode
     Internal,
     /// <summary>Stage 2: the node is not the leader; <c>details.leader</c> holds the leader address.</summary>
     NotLeader,
+    /// <summary>Stage 2: the workspace storage quota limit has been exceeded.</summary>
+    QuotaExceeded,
 }
 
 /// <summary>Writes enum names in camelCase, as protocol.md shows for <c>kind</c>, <c>scope</c>, <c>subjectType</c>, <c>nodeType</c>.</summary>

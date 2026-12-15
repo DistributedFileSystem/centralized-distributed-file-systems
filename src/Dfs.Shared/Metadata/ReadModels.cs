@@ -44,3 +44,11 @@ public sealed record ChunkLocationRecord(int Index, string ChunkId, long Size, s
 /// <param name="ChunkSize">Chunk size in bytes.</param>
 /// <param name="Chunks">Planned chunks with locations.</param>
 public sealed record UploadRecord(string UploadId, string ItemId, string ParentId, string Name, string CreatedBy, long Size, int BaseVersion, int ChunkSize, ValueList<PlannedChunk> Chunks);
+
+/// <summary>Stored workspace metadata and quota counters for a user.</summary>
+/// <param name="UserId">Id of the owning user.</param>
+/// <param name="RootItemId">Id of the <c>/home/&lt;username&gt;</c> root folder.</param>
+/// <param name="HomePath">Absolute path of the workspace root.</param>
+/// <param name="QuotaLimitBytes">Maximum allowed bytes for the workspace.</param>
+/// <param name="UsedBytes">Committed bytes currently used across all retained file versions in the workspace.</param>
+public sealed record WorkspaceRecord(string UserId, string RootItemId, string HomePath, long QuotaLimitBytes, long UsedBytes);

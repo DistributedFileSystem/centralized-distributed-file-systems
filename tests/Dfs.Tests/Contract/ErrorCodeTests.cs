@@ -20,7 +20,7 @@ public class ErrorCodeTests
     {
         // docs/protocol.md – Error codes; AC2 (TC4)
         var documented = DocumentedCodes();
-        Assert.Equal(12, documented.Count);
+        Assert.Equal(13, documented.Count);
 
         var type = ContractSupport.Require(ContractSupport.MessagesNs, "ErrorCode");
         Assert.True(type.IsEnum);
@@ -40,6 +40,7 @@ public class ErrorCodeTests
     [InlineData("VersionMismatch")]
     [InlineData("Internal")]
     [InlineData("NotLeader")]
+    [InlineData("QuotaExceeded")]
     public void ErrorCode_NamedInProtocolDoc_Exists(string code)
     {
         // docs/protocol.md – Error codes

@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using Dfs.Client.Core;
 using Dfs.Shared.Client;
 using Dfs.Shared.Messages;
@@ -14,13 +15,23 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private IDfsClient _client;
     private string _currentEndpoint = DfsClientOptions.FromEnvironment().MetadataEndpoints.FirstOrDefault() ?? DfsClientOptions.DefaultEndpoint;
     private object _currentPage;
-    private string _windowTitle = "Centralized DFS - Đăng nhập";
+    private string _windowTitle = "DFS B2 Cloud - Đăng nhập";
     private LoginResponse? _activeLogin;
+    private bool _useBackblazeUi;
 
     public object CurrentPage
     {
         get => _currentPage;
-        set => SetProperty(ref _currentPage, value);
+        set
+        {
+            if (SetProperty(ref _currentPage, value))
+            {
+                OnPropertyChanged(nameof(IsShowingClassicLoggedInShell));
+                OnPropertyChanged(nameof(IsShowingLoginPage));
+                OnPropertyChanged(nameof(ShowB2Login));
+                OnPropertyChanged(nameof(ShowClassicLogin));
+            }
+        }
     }
 
     public string WindowTitle
@@ -29,14 +40,69 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         set => SetProperty(ref _windowTitle, value);
     }
 
+    public bool UseBackblazeUi
+    {
+        get => _useBackblazeUi;
+        set
+        {
+            if (SetProperty(ref _useBackblazeUi, value))
+            {
+                OnPropertyChanged(nameof(IsClassicUi));
+                OnPropertyChanged(nameof(ShowB2Login));
+                OnPropertyChanged(nameof(ShowClassicLogin));
+                OnPropertyChanged(nameof(IsShowingClassicLoggedInShell));
+            }
+        }
+    }
+
+    public bool IsClassicUi => !_useBackblazeUi;
+    public bool IsShowingLoginPage => ReferenceEquals(_currentPage, LoginVm);
+    public bool ShowB2Login => IsShowingLoginPage && _useBackblazeUi;
+    public bool ShowClassicLogin => IsShowingLoginPage && !_useBackblazeUi;
+    public bool IsShowingClassicLoggedInShell => !IsShowingLoginPage && !_useBackblazeUi;
+
     public LoginViewModel LoginVm { get; }
 
-    public MainViewModel(IDfsClient client, Func<string, IDfsClient>? clientFactory = null)
+    public ICommand SwitchToBackblazeUiCommand { get; }
+    public ICommand SwitchToClassicUiCommand { get; }
+
+    public MainViewModel(IDfsClient client, Func<string, IDfsClient>? clientFactory = null, bool useBackblazeUi = false)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _clientFactory = clientFactory;
+        _useBackblazeUi = useBackblazeUi;
+        _windowTitle = useBackblazeUi ? "DFS B2 Cloud - Enterprise Sign In" : "Centralized DFS - Đăng nhập";
         LoginVm = new LoginViewModel(_client, OnLoginSuccess, ResolveClientForEndpoint);
         _currentPage = LoginVm;
+
+        SwitchToBackblazeUiCommand = new RelayCommand(() => SetUiStyle(true));
+        SwitchToClassicUiCommand = new RelayCommand(() => SetUiStyle(false));
+    }
+
+    public void SetUiStyle(bool useBackblazeUi)
+    {
+        if (UseBackblazeUi == useBackblazeUi) return;
+        UseBackblazeUi = useBackblazeUi;
+
+        if (_activeLogin is not null)
+        {
+            if (useBackblazeUi)
+            {
+                OpenBackblazeEnterpriseShell(_activeLogin);
+            }
+            else
+            {
+                var (_, _, _, _, isAdminOrAuditor) = EvaluateRoleAccess(_activeLogin);
+                if (isAdminOrAuditor) OpenAdminShell(_activeLogin);
+                else OpenUserShell(_activeLogin);
+            }
+        }
+        else
+        {
+            WindowTitle = useBackblazeUi
+                ? "DFS B2 Cloud - Enterprise Sign In"
+                : "Centralized DFS - Đăng nhập";
+        }
     }
 
     private IDfsClient ResolveClientForEndpoint(string endpoint)
@@ -73,6 +139,13 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private void OnLoginSuccess(LoginResponse response, string targetMode)
     {
         _activeLogin = response;
+        if (UseBackblazeUi)
+        {
+            var initialSection = targetMode == "admin" ? "orgs" : "files";
+            OpenBackblazeEnterpriseShell(response, initialSection);
+            return;
+        }
+
         var (_, _, _, _, isAdminOrAuditor) = EvaluateRoleAccess(response);
         var openAdmin = isAdminOrAuditor && (targetMode == "admin" || targetMode == "auto");
 
@@ -101,6 +174,33 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             || canViewAudit
             || canViewCluster;
         return (hasAdminPanelAccess, canManageRoles, canViewAudit, canViewCluster, isAdminOrAuditor);
+    }
+
+    private void OpenBackblazeEnterpriseShell(LoginResponse response, string initialSection = "files")
+    {
+        DisposeCurrentPageIfDisposable();
+        var (hasAdminPanelAccess, canManageRoles, canViewAudit, canViewCluster, isAdminOrAuditor) = EvaluateRoleAccess(response);
+        var isSystemAdmin = response.SystemRoles.Contains(BuiltInRoles.Admin);
+        var roleBadge = isSystemAdmin || hasAdminPanelAccess
+            ? "SYSTEM ADMIN"
+            : (response.SystemRoles.Contains(BuiltInRoles.Auditor) || isAdminOrAuditor ? "AUDITOR" : "USER");
+
+        var shell = new B2EnterpriseShellViewModel(
+            _client,
+            response.User,
+            ExecuteLogout,
+            onSwitchToClassicUi: () => SetUiStyle(false),
+            endpointDisplay: _currentEndpoint,
+            roleBadgeText: roleBadge,
+            isSystemAdmin: isSystemAdmin,
+            hasAdminPanelAccess: hasAdminPanelAccess,
+            canManageRoles: canManageRoles,
+            canViewCluster: canViewCluster,
+            canViewAudit: canViewAudit,
+            initialSection: initialSection);
+
+        CurrentPage = shell;
+        WindowTitle = $"DFS B2 Cloud Console — [{response.User.Username}]";
     }
 
     private void OpenAdminShell(LoginResponse response)
@@ -178,6 +278,6 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         LoginVm.ResetForLogout();
         CurrentPage = LoginVm;
-        WindowTitle = "Centralized DFS - Đăng nhập";
+        WindowTitle = UseBackblazeUi ? "DFS B2 Cloud - Enterprise Sign In" : "Centralized DFS - Đăng nhập";
     }
 }

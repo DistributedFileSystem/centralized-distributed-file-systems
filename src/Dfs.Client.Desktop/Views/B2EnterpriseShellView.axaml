@@ -1,0 +1,302 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Dfs.Client.Desktop.ViewModels"
+             xmlns:views="using:Dfs.Client.Desktop.Views"
+             x:Class="Dfs.Client.Desktop.Views.B2EnterpriseShellView"
+             x:DataType="vm:B2EnterpriseShellViewModel"
+             Background="#F8F9FB">
+
+    <Grid ColumnDefinitions="248,*">
+        <!-- LEFT NAVIGATION RAIL (Backblaze B2 Obsidian Console Rail) -->
+        <Border Grid.Column="0" Background="#111622" BorderBrush="#1E293B" BorderThickness="0,0,1,0">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <!-- Brand Header -->
+                <Border Grid.Row="0" Padding="18,18,18,16" BorderBrush="#1E2636" BorderThickness="0,0,0,1">
+                    <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                        <Border Width="34" Height="34" CornerRadius="8" Background="#E21E26">
+                            <PathIcon Data="{StaticResource IconFlame}" Width="19" Height="19" Foreground="#FFFFFF" />
+                        </Border>
+                        <StackPanel VerticalAlignment="Center" Spacing="1">
+                            <TextBlock Text="DFS B2 Cloud" FontSize="15" FontWeight="Bold" Foreground="#FFFFFF" />
+                            <TextBlock Text="Enterprise Storage Console" FontSize="10" Foreground="#94A3B8" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Grouped Enterprise Navigation -->
+                <ScrollViewer Grid.Row="1" Padding="12,14">
+                    <StackPanel Spacing="4">
+                        <!-- STORAGE GROUP -->
+                        <TextBlock Text="STORAGE" FontSize="10" FontWeight="Bold" Foreground="#64748B" LetterSpacing="1.1" Margin="10,4,0,6" />
+
+                        <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                Command="{Binding NavigateFilesCommand}"
+                                Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand"
+                                Background="{Binding IsFilesActive, Converter={x:Null}}">
+                            <Button.Styles>
+                                <Style Selector="Button"><Setter Property="Background" Value="Transparent" /></Style>
+                                <Style Selector="Button:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#1C2434" /></Style>
+                            </Button.Styles>
+                            <Grid ColumnDefinitions="3,Auto,*">
+                                <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsFilesActive}" Margin="0,0,8,0" />
+                                <PathIcon Grid.Column="1" Data="{StaticResource IconFolder}" Width="15" Height="15" Foreground="#E2E8F0" Margin="0,0,10,0" />
+                                <TextBlock Grid.Column="2" Text="Buckets &amp; Files" Foreground="#F8FAFC" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+
+                        <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                Command="{Binding NavigateSharedCommand}"
+                                Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="Transparent">
+                            <Grid ColumnDefinitions="3,Auto,*">
+                                <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsSharedActive}" Margin="0,0,8,0" />
+                                <PathIcon Grid.Column="1" Data="{StaticResource IconUsers}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
+                                <TextBlock Grid.Column="2" Text="Shared With Me" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+
+                        <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                Command="{Binding NavigateTransfersCommand}"
+                                Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="Transparent">
+                            <Grid ColumnDefinitions="3,Auto,*">
+                                <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsTransfersActive}" Margin="0,0,8,0" />
+                                <PathIcon Grid.Column="1" Data="{StaticResource IconTransfer}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
+                                <TextBlock Grid.Column="2" Text="Transfers" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+
+                        <!-- IAM & GOVERNANCE GROUP (Admin) -->
+                        <StackPanel IsVisible="{Binding HasAdminPanelAccess}" Spacing="4" Margin="0,14,0,0">
+                            <TextBlock Text="IAM &amp; ACCESS CONTROL" FontSize="10" FontWeight="Bold" Foreground="#64748B" LetterSpacing="1.1" Margin="10,4,0,6" />
+
+                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding NavigateOrgsCommand}"
+                                    Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="Transparent">
+                                <Grid ColumnDefinitions="3,Auto,*">
+                                    <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsOrgsActive}" Margin="0,0,8,0" />
+                                    <PathIcon Grid.Column="1" Data="{StaticResource IconOrg}" Width="15" Height="15" Foreground="#FCA5A5" Margin="0,0,10,0" />
+                                    <TextBlock Grid.Column="2" Text="Organizations (Org)" Foreground="#F8FAFC" FontSize="13" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+
+                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding NavigateUsersCommand}"
+                                    Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="Transparent">
+                                <Grid ColumnDefinitions="3,Auto,*">
+                                    <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsUsersActive}" Margin="0,0,8,0" />
+                                    <PathIcon Grid.Column="1" Data="{StaticResource IconUser}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
+                                    <TextBlock Grid.Column="2" Text="Users" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+
+                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding NavigateGroupsCommand}"
+                                    Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="Transparent">
+                                <Grid ColumnDefinitions="3,Auto,*">
+                                    <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsGroupsActive}" Margin="0,0,8,0" />
+                                    <PathIcon Grid.Column="1" Data="{StaticResource IconUsers}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
+                                    <TextBlock Grid.Column="2" Text="Groups" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+
+                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding NavigateGrantsCommand}"
+                                    Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="Transparent">
+                                <Grid ColumnDefinitions="3,Auto,*">
+                                    <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsGrantsActive}" Margin="0,0,8,0" />
+                                    <PathIcon Grid.Column="1" Data="{StaticResource IconShield}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
+                                    <TextBlock Grid.Column="2" Text="Policies &amp; Grants" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+
+                            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding NavigateRolesCommand}"
+                                    Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="Transparent">
+                                <Grid ColumnDefinitions="3,Auto,*">
+                                    <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsRolesActive}" Margin="0,0,8,0" />
+                                    <PathIcon Grid.Column="1" Data="{StaticResource IconLayers}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
+                                    <TextBlock Grid.Column="2" Text="Roles &amp; Scopes" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+
+                        <!-- INFRASTRUCTURE GROUP -->
+                        <StackPanel IsVisible="{Binding HasInfrastructureAccess}" Spacing="4" Margin="0,14,0,0">
+                            <TextBlock Text="INFRASTRUCTURE" FontSize="10" FontWeight="Bold" Foreground="#64748B" LetterSpacing="1.1" Margin="10,4,0,6" />
+
+                            <Button IsVisible="{Binding CanViewCluster}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding NavigateClusterCommand}"
+                                    Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="Transparent">
+                                <Grid ColumnDefinitions="3,Auto,*">
+                                    <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsClusterActive}" Margin="0,0,8,0" />
+                                    <PathIcon Grid.Column="1" Data="{StaticResource IconServer}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
+                                    <TextBlock Grid.Column="2" Text="Cluster Health" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+
+                            <Button IsVisible="{Binding CanViewAudit}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{Binding NavigateAuditCommand}"
+                                    Padding="12,9" CornerRadius="7" BorderThickness="0" Cursor="Hand" Background="Transparent">
+                                <Grid ColumnDefinitions="3,Auto,*">
+                                    <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" IsVisible="{Binding IsAuditActive}" Margin="0,0,8,0" />
+                                    <PathIcon Grid.Column="1" Data="{StaticResource IconAudit}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" />
+                                    <TextBlock Grid.Column="2" Text="Audit Logs" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Bottom User Identity & Classic UI Switcher -->
+                <Border Grid.Row="2" Background="#0D111A" BorderBrush="#1E2636" BorderThickness="0,1,0,0" Padding="14,12">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Border Grid.Column="0" Width="34" Height="34" CornerRadius="17" Background="#E21E26" Margin="0,0,10,0">
+                                <TextBlock Text="{Binding UserInitial}" FontWeight="Bold" FontSize="14" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding CurrentUser.Username}" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                                <TextBlock Text="{Binding RoleBadgeText}" FontSize="10" FontWeight="Bold" Foreground="#FCA5A5" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <Button Grid.Column="0" Content="Classic UI (Cũ)"
+                                    Command="{Binding SwitchToClassicUiCommand}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Background="#1E2636" Foreground="#CBD5E1" BorderBrush="#334155" BorderThickness="1"
+                                    FontSize="11" FontWeight="Medium" Padding="8,6" CornerRadius="6" Cursor="Hand" />
+                            <Button Grid.Column="1" Command="{Binding LogoutCommand}"
+                                    ToolTip.Tip="Sign Out"
+                                    Background="#2A171C" BorderBrush="#7F1D1D" BorderThickness="1"
+                                    Padding="10,6" CornerRadius="6" Cursor="Hand">
+                                <PathIcon Data="{StaticResource IconLogout}" Width="13" Height="13" Foreground="#FCA5A5" />
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- RIGHT MAIN CONSOLE AREA -->
+        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*">
+            <!-- Top Enterprise Context Bar -->
+            <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,12">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="{Binding SectionTitle}" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
+                        <TextBlock Text="{Binding SectionSubtitle}" FontSize="12" Foreground="#64748B" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <!-- Live Cluster Endpoint Pill -->
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="10,5">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Border Width="8" Height="8" CornerRadius="4" Background="{Binding ClusterHealthColor}" />
+                                <TextBlock Text="{Binding EndpointDisplay}" FontFamily="Monospace" FontSize="11" Foreground="#334155" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Segmented Theme Switcher -->
+                        <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="2">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <Border Background="#E21E26" CornerRadius="5" Padding="10,4">
+                                    <TextBlock Text="Enterprise B2" FontSize="11" FontWeight="Bold" Foreground="#FFFFFF" />
+                                </Border>
+                                <Button Content="Classic" Command="{Binding SwitchToClassicUiCommand}"
+                                        Background="Transparent" Foreground="#475569" BorderThickness="0"
+                                        FontSize="11" FontWeight="Medium" Padding="10,4" CornerRadius="5" Cursor="Hand" />
+                            </StackPanel>
+                        </Border>
+
+                        <Button Command="{Binding RefreshDashboardCommand}"
+                                Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
+                                Padding="9,6" CornerRadius="6" Cursor="Hand" ToolTip.Tip="Refresh KPIs">
+                            <PathIcon Data="{StaticResource IconRefresh}" Width="13" Height="13" Foreground="#334155" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Enterprise KPI Strip + Quick-Jump Organization Buckets -->
+            <Border Grid.Row="1" Background="#F8F9FB" Padding="24,14,24,6">
+                <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="14">
+                        <!-- KPI 1: Storage Quota -->
+                        <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="STORAGE QUOTA" FontSize="10" FontWeight="Bold" Foreground="#64748B" LetterSpacing="0.8" />
+                                <TextBlock Text="{Binding QuotaSummary}" FontSize="15" FontWeight="Bold" Foreground="#0F172A" />
+                                <ProgressBar Value="{Binding QuotaPercent}" Minimum="0" Maximum="100" Height="4" Foreground="#E21E26" Background="#F1F5F9" CornerRadius="2" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- KPI 2: Organizations / Tenants -->
+                        <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="ORGANIZATIONS (ORG SCOPE)" FontSize="10" FontWeight="Bold" Foreground="#64748B" LetterSpacing="0.8" />
+                                <TextBlock Text="{Binding OrgCountSummary}" FontSize="15" FontWeight="Bold" Foreground="#0F172A" />
+                                <TextBlock Text="Isolated multi-tenant roots (/orgs/&lt;slug&gt;)" FontSize="11" Foreground="#64748B" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- KPI 3: Cluster Health -->
+                        <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="CLUSTER TOPOLOGY" FontSize="10" FontWeight="Bold" Foreground="#64748B" LetterSpacing="0.8" />
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Border Width="9" Height="9" CornerRadius="5" Background="{Binding ClusterHealthColor}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding ClusterSummary}" FontSize="15" FontWeight="Bold" Foreground="#0F172A" />
+                                </StackPanel>
+                                <TextBlock Text="Raft HA Consensus · 3x Chunk Replication" FontSize="11" Foreground="#64748B" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Quick-Jump Bucket Bar (Personal WS + Organization Roots) -->
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="Quick Buckets:" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" VerticalAlignment="Center" />
+                        <Button Command="{Binding OpenPersonalWorkspaceCommand}"
+                                Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
+                                Padding="10,4" CornerRadius="14" Cursor="Hand">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <PathIcon Data="{StaticResource IconFolder}" Width="11" Height="11" Foreground="#E21E26" />
+                                <TextBlock Text="{Binding PersonalWorkspacePath}" FontFamily="Monospace" FontSize="11" Foreground="#0F172A" />
+                            </StackPanel>
+                        </Button>
+                        <ItemsControl ItemsSource="{Binding QuickOrganizations}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="6" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Command="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).OpenOrganizationRootCommand}"
+                                            CommandParameter="{Binding}"
+                                            Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1"
+                                            Padding="10,4" CornerRadius="14" Cursor="Hand">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <PathIcon Data="{StaticResource IconOrg}" Width="11" Height="11" Foreground="#E21E26" />
+                                            <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" Foreground="#991B1B" />
+                                            <TextBlock Text="{Binding RootPath}" FontFamily="Monospace" FontSize="10" Foreground="#B91C1C" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Active Module Surface -->
+            <Border Grid.Row="2" Margin="24,10,24,20" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" ClipToBounds="True">
+                <Panel>
+                    <views:FileBrowserView DataContext="{Binding FileBrowserVm}" IsVisible="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).ShowFileBrowser}" />
+                    <views:TransferManagerView DataContext="{Binding TransferManagerVm}" IsVisible="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).IsTransfersActive}" />
+                    <views:AdminPanelView DataContext="{Binding AdminPanelVm}" IsVisible="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).IsAdminSectionActive}" />
+                    <views:ClusterStatusView DataContext="{Binding ClusterStatusVm}" IsVisible="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).IsClusterActive}" />
+                    <views:AuditLogView DataContext="{Binding AuditLogVm}" IsVisible="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).IsAuditActive}" />
+                </Panel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,6 +1,7 @@
 # Màn hình Giám sát cụm lưu trữ (Cluster Status View)
 
-> Thuộc giai đoạn **Stage 1 (MVP)** – Yêu cầu: **FR-10**, liên kết với nhiệm vụ **[M3-09]** (do Quân `@dvquan0516` code, Nguyên `@khanhnguyn2709` kiểm thử chéo theo **[M3-07]**).
+> Thuộc giai đoạn **Stage 1 (MVP)** – Yêu cầu: **FR-10**, liên kết với nhiệm vụ **[M3-09 #40]** (do Quân `@dvquan0516` triển khai tại PR `#118`, Nguyên `@khanhnguyn2709` kiểm thử chéo theo **[M3-07]**).  
+> **Nâng cấp Stage 2:** Màn hình này đã được mở rộng hợp nhất với cụm 3 Metadata Nodes (Raft Quorum) tại [08-cluster-raft.md](08-cluster-raft.md) (`ClusterStatusView.axaml`).
 
 ---
 
@@ -83,6 +84,7 @@ Màn hình này phục vụ trực tiếp cho các kịch bản kiểm thử:
 
 ## 5. Liên kết tài liệu
 - Sơ đồ luồng: [screen-flow.md](screen-flow.md)
+- Phiên bản mở rộng Stage 2 (Raft HA): [08-cluster-raft.md](08-cluster-raft.md)
 - Quản lý truyền tải: [03-transfers.md](03-transfers.md)
 - Kế hoạch triển khai mạng LAN 5 laptop: [docs/deployment.md](../deployment.md)
 - Quy trình kiểm thử: [docs/test-plan.md](../test-plan.md)

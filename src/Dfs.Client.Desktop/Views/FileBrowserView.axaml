@@ -110,6 +110,7 @@
 
                             <!-- Manual Path Input Box -->
                             <TextBox Text="{Binding CurrentPath, Mode=TwoWay}"
+                                     KeyDown="OnManualPathKeyDown"
                                      Height="32"
                                      VerticalContentAlignment="Center"
                                      CornerRadius="4"
@@ -145,27 +146,27 @@
                     </Grid>
                 </Border>
 
-                <!-- Row 1: Action Toolbar -->
+                <!-- Row 1: Action Toolbar (Adaptive WrapPanel) -->
                 <Border Grid.Row="1"
                         Background="#FFFFFF"
                         BorderBrush="#E2E8F0"
                         BorderThickness="0,0,0,1"
-                        Padding="14,8">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        Padding="14,6">
+                    <WrapPanel Orientation="Horizontal">
                         <Button Content="⬆ Lên cấp"
                                 Command="{Binding NavigateUpCommand}"
                                 Padding="10,5"
+                                Margin="0,2,6,2"
                                 CornerRadius="4"
                                 Background="#F8FAFC"
                                 BorderBrush="#E2E8F0"
                                 BorderThickness="1"
                                 FontSize="12" />
 
-                        <Separator Background="#E2E8F0" Width="1" Margin="4,2" />
-
                         <Button Content="📁+ Thư mục mới"
                                 Command="{Binding OpenCreateFolderDialogCommand}"
                                 Padding="10,5"
+                                Margin="0,2,6,2"
                                 CornerRadius="4"
                                 Background="#F8FAFC"
                                 BorderBrush="#E2E8F0"
@@ -176,6 +177,7 @@
                                 Command="{Binding DownloadItemCommand}"
                                 IsEnabled="{Binding CanDownload}"
                                 Padding="10,5"
+                                Margin="0,2,6,2"
                                 CornerRadius="4"
                                 Background="#F8FAFC"
                                 BorderBrush="#E2E8F0"
@@ -189,6 +191,7 @@
                                 IsEnabled="{Binding CanOpenVersionHistory}"
                                 ToolTip.Tip="Xem lịch sử các phiên bản của tệp tin"
                                 Padding="10,5"
+                                Margin="0,2,6,2"
                                 CornerRadius="4"
                                 Background="#F8FAFC"
                                 BorderBrush="#E2E8F0"
@@ -202,6 +205,7 @@
                                 IsEnabled="{Binding CanOpenReplicationStatus}"
                                 ToolTip.Tip="Xem trạng thái nhân bản dữ liệu của tệp tin"
                                 Padding="10,5"
+                                Margin="0,2,6,2"
                                 CornerRadius="4"
                                 Background="#F8FAFC"
                                 BorderBrush="#E2E8F0"
@@ -214,6 +218,7 @@
                                 Command="{Binding OpenRenameDialogCommand}"
                                 IsEnabled="{Binding CanDeleteOrRename}"
                                 Padding="10,5"
+                                Margin="0,2,6,2"
                                 CornerRadius="4"
                                 Background="#F8FAFC"
                                 BorderBrush="#E2E8F0"
@@ -224,6 +229,7 @@
                                 Command="{Binding OpenMoveDialogCommand}"
                                 IsEnabled="{Binding CanDeleteOrRename}"
                                 Padding="10,5"
+                                Margin="0,2,6,2"
                                 CornerRadius="4"
                                 Background="#F8FAFC"
                                 BorderBrush="#E2E8F0"
@@ -234,6 +240,7 @@
                                 Command="{Binding OpenDeleteDialogCommand}"
                                 IsEnabled="{Binding CanDeleteOrRename}"
                                 Padding="10,5"
+                                Margin="0,2,6,2"
                                 CornerRadius="4"
                                 Background="#FFF5F5"
                                 BorderBrush="#FECDD3"
@@ -241,31 +248,31 @@
                                 Foreground="#E11D48"
                                 FontSize="12" />
 
-                        <Separator Background="#E2E8F0" Width="1" Margin="4,2" />
-
                         <Button Content="🔄 Làm mới (F5)"
+                                HotKey="F5"
                                 Command="{Binding RefreshCommand}"
                                 Padding="10,5"
+                                Margin="0,2,0,2"
                                 CornerRadius="4"
                                 Background="#0284C7"
                                 Foreground="#FFFFFF"
                                 FontWeight="SemiBold"
                                 FontSize="12" />
-                    </StackPanel>
+                    </WrapPanel>
                 </Border>
 
                 <!-- Row 2: Notification Banner -->
                 <Border Grid.Row="2"
                         IsVisible="{Binding HasNotification}"
-                        Background="#ECFDF5"
-                        BorderBrush="#A7F3D0"
+                        Background="{Binding NotificationBackground}"
+                        BorderBrush="{Binding NotificationBorderBrush}"
                         BorderThickness="0,0,0,1"
                         Padding="14,8">
                     <Grid ColumnDefinitions="Auto,*,Auto">
-                        <TextBlock Grid.Column="0" Text="ℹ️" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="0" Text="{Binding NotificationIcon}" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1"
                                    Text="{Binding NotificationMessage}"
-                                   Foreground="#065F46"
+                                   Foreground="{Binding NotificationForeground}"
                                    FontSize="12"
                                    FontWeight="Medium"
                                    VerticalAlignment="Center" />
@@ -274,7 +281,7 @@
                                 Command="{Binding DismissNotificationCommand}"
                                 Background="Transparent"
                                 BorderThickness="0"
-                                Foreground="#065F46"
+                                Foreground="{Binding NotificationForeground}"
                                 Padding="6,2" />
                     </Grid>
                 </Border>
@@ -300,6 +307,7 @@
                     <ListBox Grid.Row="1"
                              ItemsSource="{Binding FilteredItems}"
                              SelectedItem="{Binding SelectedItem}"
+                             DoubleTapped="OnFileListDoubleTapped"
                              Background="Transparent">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="m:UiFileItem">
@@ -327,37 +335,32 @@
                                                       CommandParameter="{Binding}" />
                                             <Separator />
                                             <MenuItem Header="✏️ Đổi tên (F2)"
-                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenRenameDialogCommand}" />
+                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenRenameDialogCommand}"
+                                                      CommandParameter="{Binding}" />
                                             <MenuItem Header="✂️ Di chuyển (Ctrl+X)..."
-                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenMoveDialogCommand}" />
+                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenMoveDialogCommand}"
+                                                      CommandParameter="{Binding}" />
                                             <Separator />
                                             <MenuItem Header="ℹ️ Thuộc tính chi tiết..."
-                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenPropertiesDialogCommand}" />
+                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenPropertiesDialogCommand}"
+                                                      CommandParameter="{Binding}" />
                                             <Separator />
                                             <MenuItem Header="🗑️ Xóa vĩnh viễn (Del)"
                                                       Foreground="#E11D48"
-                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenDeleteDialogCommand}" />
+                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenDeleteDialogCommand}"
+                                                      CommandParameter="{Binding}" />
                                         </ContextMenu>
                                     </Grid.ContextMenu>
 
-                                    <!-- Name & Icon (Click to open folder or download file) -->
-                                    <Button Grid.Column="0"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            Padding="0"
-                                            HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Left"
-                                            Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenItemCommand}"
-                                            CommandParameter="{Binding}">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <TextBlock Text="{Binding IconGlyph}" FontSize="16" VerticalAlignment="Center" />
-                                            <TextBlock Text="{Binding Name}"
-                                                       FontWeight="{Binding NameFontWeight}"
-                                                       Foreground="#1E293B"
-                                                       VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-                                    </Button>
+                                    <!-- Name & Icon (Double-click row to open folder or download file) -->
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding IconGlyph}" FontSize="16" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Name}"
+                                                   FontWeight="{Binding NameFontWeight}"
+                                                   Foreground="#1E293B"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
 
                                     <!-- Size -->
                                     <TextBlock Grid.Column="1" Text="{Binding SizeString}"
@@ -400,7 +403,7 @@
                                    FontWeight="SemiBold"
                                    Foreground="#475569"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="Bạn có thể tạo thư mục mới hoặc tải lên tệp tin từ thanh công cụ phía trên."
+                        <TextBlock Text="Bạn có thể tạo thư mục mới từ thanh công cụ phía trên hoặc tải tệp lên tại mục Truyền tải."
                                    FontSize="12"
                                    Foreground="#94A3B8"
                                    HorizontalAlignment="Center" />

@@ -1,6 +1,7 @@
 # Bảng điều khiển quản trị (Admin Panel View)
 
-> Thuộc giai đoạn **Stage 1 (MVP)** – Yêu cầu: **FR-08, FR-09**, quyết định kiến trúc: **ADR-0004**, liên kết với nhiệm vụ **[M2-13]**.
+> Thuộc giai đoạn **Stage 1 & Stage 2 (Final v2.0.0)** – Yêu cầu: **FR-08, FR-09**, quyết định kiến trúc: **ADR-0004**, liên kết với **[M2-13]**, **[S1-10 #55]**, **[S2-07 #64]**.  
+> **Mã nguồn triển khai:** `src/Dfs.Client.Desktop/Views/AdminShellView.axaml`, `src/Dfs.Client.Desktop/Views/AdminPanelView.axaml`, `src/Dfs.Client.Desktop/ViewModels/AdminPanelViewModel.cs`.
 
 ---
 
@@ -93,6 +94,10 @@ Cung cấp phân hệ quản trị tập trung dành riêng cho người dùng c
   - `Owner`: Toàn quyền trên thư mục/file do mình tạo ra (bao gồm quyền chia sẻ và cấp quyền cho người khác).
   - `Editor`: Xem, đọc, tải lên phiên bản mới, tạo thư mục con, đổi tên, xóa.
   - `Viewer`: Chỉ duyệt danh sách và đọc/tải nội dung file.
+- **Đồng bộ Stage 2 (v2.0.0):**
+  - Bổ sung **Tab 4: Vai trò & Quyền (`RoleEditorView`)** xem chi tiết tại [11-role-editor.md](11-role-editor.md).
+  - Nút **Thu hồi quyền** trong tab Grants tự động khóa (`IsEnabled="{Binding CanRevoke}"`) đối với các quyền kế thừa từ thư mục cha.
+  - Sidebar `AdminShellView` tự động ẩn/hiện các mục theo đúng quyền RBAC (`HasAdminPanelAccess`, `CanViewCluster`, `CanViewAudit`).
 
 ---
 
@@ -105,5 +110,7 @@ Màn hình này phục vụ trực tiếp cho **Bước 2** trong kịch bản D
 ## 5. Liên kết tài liệu
 - Sơ đồ luồng: [screen-flow.md](screen-flow.md)
 - Trình duyệt tệp tin: [02-file-browser.md](02-file-browser.md)
+- Quản lý vai trò tùy chỉnh (Stage 2): [11-role-editor.md](11-role-editor.md)
+- Nhật ký kiểm toán (Stage 2): [12-audit-log-viewer.md](12-audit-log-viewer.md)
 - Chi tiết mô hình RBAC: [docs/rbac.md](../rbac.md)
 - Lược đồ dữ liệu phân quyền: [docs/data-model.md](../data-model.md)

@@ -1,6 +1,6 @@
 # Màn hình Tiến độ Tự phục hồi Dữ liệu (Repair Progress View)
 
-> Thuộc giai đoạn **Stage 2 (Self-Healing)** – Yêu cầu: **FR-25**, liên kết với nhiệm vụ **[S3-08]** (do Quân `@dvquan0516` code, dựa trên thiết kế **[S1-09]** của Nguyên `@khanhnguyn2709`).
+> Thuộc giai đoạn **Stage 2 (Self-Healing – Final v2.0.0)** – Yêu cầu: **FR-25**, liên kết với **[S3-08 #73]** (do Quân `@dvquan0516` phụ trách triển khai dựa trên thiết kế **[S1-09]** / **[S3-06]** của Nguyên `@khanhnguyn2709`; backend `RepairManager` & `CopyChunk` đã hoàn tất tại PR `#153`).
 
 ---
 
@@ -61,3 +61,11 @@ Theo dõi thời gian thực hoạt động của **Repair Manager** (`S3-05`) k
    - Liệt kê `ChunkId`, `FilePath`, số bản sao `Before -> After` (ví dụ `2 -> 3`), chiều chuyển dữ liệu (`SourceNode -> TargetNode`), trạng thái (`Queued`, `Copying`, `Verifying SHA-256`, `Repaired`, `Pruned`, `Failed`).
 4. **Cơ chế cập nhật:**
    - Auto-refresh mỗi **2 giây** khi đang có quá trình phục hồi; cho phép tạm dừng auto-refresh hoặc bấm làm mới thủ công.
+
+---
+
+## 4. Liên kết tài liệu
+- Sơ đồ luồng: [screen-flow.md](screen-flow.md)
+- Cụm Raft & Data Servers: [08-cluster-raft.md](08-cluster-raft.md)
+- Trạng thái nhân bản theo tệp: [09-replication-status.md](09-replication-status.md)
+- Kiến trúc hệ thống: [docs/architecture.md](../architecture.md)

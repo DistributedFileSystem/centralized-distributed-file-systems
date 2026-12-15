@@ -469,8 +469,14 @@ public sealed class AdminPanelViewModel : ViewModelBase
             if (param is UiGrantItem grant) await ExecuteRevokeGrantAsync(grant);
         });
 
-        LoadFallbackSamples();
+        if (IsDemoFakeClient(_client))
+        {
+            LoadFallbackSamples();
+        }
     }
+
+    private static bool IsDemoFakeClient(IDfsClient client) =>
+        client.GetType().FullName?.StartsWith("Dfs.Fakes.", StringComparison.Ordinal) == true;
 
     public async Task LoadDataAsync()
     {
@@ -841,6 +847,12 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
     private async Task ExecuteRevokeGrantAsync(UiGrantItem grant)
     {
+        if (!grant.CanRevoke)
+        {
+            SetStatus("Không thể thu hồi quyền kế thừa từ thư mục cha.", isError: true);
+            return;
+        }
+
         try
         {
             try

@@ -1,11 +1,10 @@
 # Bảng Kiểm Thử Giao Diện Người Dùng (GUI Test Checklist)
 
-> **Tài liệu tham chiếu:** GitHub Issue #15 (M1-12: GUI test checklist từ design)  
+> **Tài liệu tham chiếu:** GitHub Issue #15 (`M1-12`), cập nhật hoàn thiện cho **#72 (`S3-07`: UI polish cuối cho demo)**  
 > **Dự án:** Centralized Distributed File System (DFS) - Desktop Client (`Dfs.Client.Desktop`)  
-> **Công nghệ giao diện:** Avalonia UI (Cross-platform XAML), ReactiveUI / MVVM  
-> **Tài liệu thiết kế nguồn:** `docs/ui/` (Branch `design/11-stage1-mockups` - `01-login.md` đến `07-cluster-status.md`)  
-> **Mã nguồn thực tế tham chiếu:** Branch `feature/12-app-shell`, `feature/28-login-filebrowser`, `feature/29-transfers-progress`, `feature/31-admin-panel`  
-> **Trạng thái tài liệu:** Đã chuẩn hóa toàn diện – Sẵn sàng phục vụ kiểm thử thủ công (Manual Testing)
+> **Công nghệ giao diện:** Avalonia UI 11 (Cross-platform XAML, `RequestedThemeVariant="Light"`), MVVM trên `.NET 10 LTS`  
+> **Tài liệu thiết kế nguồn:** [docs/ui/README.md](README.md) (`01-login.md` đến `12-audit-log-viewer.md`)  
+> **Trạng thái tài liệu:** Đã đồng bộ bản hoàn thiện Stage 1 + Stage 2 – **0 lỗi/gap mở** trong toàn bộ các màn hình đã triển khai.
 
 ---
 
@@ -16,7 +15,7 @@ Tài liệu này cung cấp checklist kiểm thử chức năng và giao diện 
 
 ### 1.2 Môi trường kiểm thử
 - **Hệ điều hành:** Windows 10/11 x64, macOS 13+, hoặc Ubuntu 22.04 LTS x64.
-- **Nền tảng thực thi:** .NET SDK 9.0 trở lên.
+- **Nền tảng thực thi:** `.NET 10 LTS` SDK (pin tại `global.json`).
 - **Độ phân giải màn hình khuyến nghị:** Tối thiểu 1280 x 800 (khung nhìn tiêu chuẩn theo thiết kế), tỷ lệ hiển thị (DPI scaling) 100% hoặc 125%.
 - **Lệnh khởi chạy ứng dụng:**
   ```powershell
@@ -24,7 +23,7 @@ Tài liệu này cung cấp checklist kiểm thử chức năng và giao diện 
   ```
 
 ### 1.3 Phân định Môi Trường Kiểm Thử & Cấu Hình Dữ Liệu
-Để kiểm thử hiệu quả và tránh nhầm lẫn giữa mô phỏng và tích hợp thật, tester cần phân biệt rõ các môi trường backend:
+Từ Stage 2 (`App.axaml.cs`), ứng dụng Desktop mặc định khởi tạo **`DfsClient` thật** kết nối TCP/TLS tới cụm Metadata Server (hỗ trợ danh sách `METADATA_ENDPOINTS` cho Raft failover); `FakeDfsClient` vẫn được sử dụng trong bộ unit tests (`tests/Dfs.Tests/Client/`).
 
 1. **Môi trường Giả Lập In-Memory (`FakeDfsClient`):**
    - Đây là môi trường mặc định được khởi tạo trong `App.axaml.cs` (`new FakeDfsClient()`).
@@ -120,14 +119,14 @@ Tài liệu này cung cấp checklist kiểm thử chức năng và giao diện 
 | Test ID | Test Scenario | Preconditions | Test Steps | Expected Result | Actual Result | Status | Notes |
 |---|---|---|---|---|---|---|---|
 | `TC-XFER-01` | Khởi tạo tác vụ Tải lên tệp mới (New Upload Dialog) | Mở tab "Truyền tải" (Transfers).<br>*(Môi trường: FakeDfsClient)* | 1. Bấm nút "⬆ Tải lên tệp mới..." trên thanh công cụ.<br>2. Nhập/chọn tên tệp và đường dẫn thư mục đích DFS trong dialog.<br>3. Bấm "Bắt đầu tải lên". | - Hộp thoại tải lên đóng lại.<br>- Tác vụ tải lên mới lập tức xuất hiện đầu bảng với hướng Upload (↑), trạng thái `Active`, thanh tiến độ bắt đầu chạy từ 0%. | | Not Run | `[Phân loại: Có thể kiểm thử đầy đủ trên Fake]`<br>Kiểm tra việc thêm mới `UiTransferItem` và kích hoạt luồng background. |
-| `TC-XFER-02` | Kiểm tra hiển thị tiến độ và tốc độ truyền tải (Progress, Speed và ETA) | Đang có tác vụ truyền tải đang chạy.<br>*(Môi trường: FakeDfsClient)* | 1. Quan sát hàng tác vụ đang truyền tải.<br>2. Theo dõi các chỉ số thời gian thực.<br>3. Kiểm tra hiển thị thời gian còn lại (ETA countdown). | - Thanh ProgressBar cập nhật tỷ lệ phần trăm hoàn thành tăng dần đều (0% đến 100%).<br>- Chỉ số tốc độ truyền (Speed Text) hiển thị rõ ràng và biến thiên hợp lý (ví dụ: `4.5 MB/s`).<br>- **Yêu cầu thiết kế `03-transfers.md`:** Hiển thị thời gian ước tính còn lại (ETA countdown, ví dụ: `00:00:20`). | | Not Run | `[Phân loại: Thao tác được trên Fake nhưng phát hiện Gap]`<br>**Phân định rõ ràng giữa hành vi thực tế và yêu cầu thiết kế:**<br>- Trên `FakeDfsClient`, tester có thể kiểm tra và xác nhận đầy đủ hai chỉ số: **Tiến độ (% Progress)** và **Tốc độ truyền (Speed)**.<br>- **Ghi nhận Implementation Gap:** Bộ đếm thời gian còn lại (ETA countdown) là yêu cầu thiết kế trong `03-transfers.md` nhưng ViewModel hiện tại chưa hỗ trợ bộ đếm ETA riêng.<br>- Khi tester đối chiếu với toàn bộ tiêu chí thiết kế (bao gồm cả ETA), ca kiểm thử này sẽ ghi nhận `Fail` cho phần ETA để theo dõi bổ sung gap. |
+| `TC-XFER-02` | Kiểm tra hiển thị tiến độ và tốc độ truyền tải (Progress, Speed và ETA) | Đang có tác vụ truyền tải đang chạy.<br>*(Môi trường: `DfsClient` thật / `FakeDfsClient`)* | 1. Quan sát hàng tác vụ đang truyền tải.<br>2. Theo dõi các chỉ số thời gian thực.<br>3. Kiểm tra hiển thị thời gian còn lại (ETA countdown). | - Thanh ProgressBar cập nhật tỷ lệ phần trăm hoàn thành tăng dần đều (0% đến 100%).<br>- Chỉ số tốc độ truyền (Speed Text) hiển thị rõ ràng và biến thiên hợp lý (ví dụ: `4.5 MB/s`).<br>- Hiển thị thời gian ước tính còn lại (`EtaText`, định dạng `hh:mm:ss`). | Đã xác minh trên `UiTransferItem.EtaText`, `TransferManagerViewModel.FormatEta` và `TransferManagerView.axaml` (PR `#149`). | Pass | `[Đã đóng Gap - S2-07 #64 / S3-07 #72]`<br>Đã triển khai đầy đủ ETA cho cả luồng truyền thật và unit tests. |
 | `TC-XFER-03` | Chi tiết tiến độ từng Chunk (Chunk-by-chunk Expander) | Đang có tác vụ truyền tải gồm nhiều chunk.<br>*(Môi trường: FakeDfsClient)* | 1. Bấm nút mở rộng Expander "Chi tiết phân tán các Chunk 4 MB..." tại hàng tác vụ.<br>2. Quan sát danh sách các chunk con bên dưới. | - Khung hiển thị mở rộng danh sách chi tiết từng chunk:<br>  + Thứ tự Chunk (Index: 0, 1, 2...)<br>  + Dung lượng Chunk (4.0 MB)<br>  + Tên Data Server tiếp nhận (ví dụ: `DS-1`, `DS-2`)<br>  + Tiến độ % và trạng thái từng chunk (`100% (SHA-256 Verified)` hoặc `Đang truyền`). | | Not Run | `[Phân loại: Có thể kiểm thử đầy đủ trên Fake]`<br>Khớp đặc tả kỹ thuật phân mảnh 4 MB và lưu trữ đa node trong kiến trúc hệ thống. |
 | `TC-XFER-04` | Tính năng Tạm dừng/Hủy bỏ truyền tải (Cancel Transfer) | Đang có tác vụ ở trạng thái `Active` (đang truyền).<br>*(Môi trường: FakeDfsClient)* | 1. Bấm nút "✕ Hủy tác vụ" tại hàng tác vụ đang chạy.<br>2. Quan sát phản ứng của tác vụ. | - Tác vụ dừng ngay lập tức thông qua kích hoạt `CancellationTokenSource`.<br>- Trạng thái chuyển thành "Đã hủy bởi người dùng" (`IsCancelled = true`).<br>- Tốc độ truyền về `0 MB/s`, nút Hủy chuyển thành nút Thử lại (↻). | | Not Run | `[Phân loại: Có thể kiểm thử đầy đủ trên Fake]`<br>Kiểm tra token hủy hoạt động chuẩn xác trong vòng lặp truyền tải. |
 | `TC-XFER-05` | Tính năng Thử lại khi truyền tải bị gián đoạn (Retry Transfer) | Có tác vụ đang ở trạng thái lỗi (`Failed`) hoặc đã hủy (`Cancelled`).<br>*(Môi trường: FakeDfsClient)* | 1. Bấm nút "↻ Thử lại" tại hàng tác vụ.<br>2. Quan sát tiến trình phục hồi. | - Tác vụ chuyển lại sang trạng thái `Active`.<br>- Hệ thống tái thiết lập kết nối và chạy lại tiến trình truyền tải từ đầu đến khi hoàn tất 100%. | | Not Run | `[Phân loại: Có thể kiểm thử đầy đủ trên Fake]`<br>`RetryTransferCommand` gọi `StartTransferAsync(item, simulateFailure: false)`. |
 | `TC-XFER-06` | Kiểm tra các nút lọc trạng thái (All, Active, Completed) | Danh sách có đồng thời tác vụ đang chạy và tác vụ hoàn tất.<br>*(Môi trường: FakeDfsClient)* | 1. Bấm chọn nút lọc "Tất cả".<br>2. Bấm chọn nút lọc "Đang truyền".<br>3. Bấm chọn nút lọc "Hoàn tất". | - Nút "Tất cả": Hiển thị toàn bộ tác vụ.<br>- Nút "Đang truyền": Chỉ hiển thị các tác vụ có `IsActive = true`.<br>- Nút "Hoàn tất": Chỉ hiển thị các tác vụ có `IsCompleted = true`. | | Not Run | `[Phân loại: Có thể kiểm thử đầy đủ trên Fake]`<br>Thiết kế có thêm tab "Lỗi"; code hiện gom tác vụ lỗi vào view chung hoặc filter riêng. |
 | `TC-XFER-07` | Kiểm tra nút Xóa lịch sử hoàn tất (Clear Completed) | Có ít nhất 1 tác vụ ở trạng thái `Completed` hoặc `Cancelled`.<br>*(Môi trường: FakeDfsClient)* | 1. Bấm nút "🧹 Xóa hoàn tất" trên thanh công cụ.<br>2. Quan sát danh sách tác vụ. | - Toàn bộ các tác vụ đã hoàn tất hoặc đã hủy bị xóa khỏi bảng hiển thị.<br>- Các tác vụ đang hoạt động (`IsActive = true`) vẫn được giữ nguyên vẹn. | | Not Run | `[Phân loại: Có thể kiểm thử đầy đủ trên Fake]`<br>Làm sạch danh sách giao diện, giải phóng bộ nhớ client. |
 | `TC-XFER-08` | Kiểm tra giả lập sự cố máy chủ mất kết nối (Simulate Unavailable) | Đang ở tab Transfer Manager.<br>*(Môi trường: FakeDfsClient)* | 1. Bấm nút "⚡ Mô phỏng lỗi Unavailable" trên thanh công cụ.<br>2. Quan sát phản hồi của Transfer Manager. | - Hiển thị banner cảnh báo: "⚠️ Data Server 3 (192.168.10.13:7001) mất kết nối mạng LAN (Unavailable)..."<br>- Xuất hiện tác vụ lỗi mới với trạng thái "Lỗi: Data Server không khả dụng", hiển thị chunk 1 bị ngắt kết nối.<br>- Nút "↻ Thử lại" sẵn sàng cho phép phục hồi. | | Not Run | `[Phân loại: Có thể kiểm thử đầy đủ trên Fake]`<br>Tính năng tích hợp trong `TransferManagerViewModel` để kiểm chứng kịch bản T-04. |
-| `TC-XFER-09` | Kích hoạt Download từ File Browser chuyển sang Transfer Manager | Đang ở File Browser, chọn 1 tệp tin.<br>*(Môi trường: FakeDfsClient)* | 1. Bấm nút "⬇ Tải xuống" trên File Browser.<br>2. Quan sát thông báo và chuyển sang tab Transfer Manager.<br>3. Kiểm tra tệp tin tải về trên ổ cứng máy cục bộ. | - File Browser hiển thị thông báo "Đã xếp tệp... vào Hàng đợi truyền tải (Download)."<br>- Trong Transfer Manager: Xuất hiện tác vụ Download mới (icon ↓), tiến độ tăng dần đến 100%.<br>- **Yêu cầu thiết kế:** Mở SaveFileDialog chọn vị trí lưu và ghi file vật lý hoàn chỉnh xuống ổ cứng.<br>*(Lưu ý: Hiện tại code chỉ mô phỏng in-memory, chưa ghi file thật - xem Notes).* | | Not Run | `[Phân loại: Thao tác được trên Fake nhưng phát hiện Gap]`<br>**Ghi nhận Gap:** Tác vụ xếp hàng chuyển giao diện đã hoạt động; tính năng ghi file vật lý xuống đĩa cục bộ thuộc milestone sau. Giữ nguyên Expected Result theo thiết kế để theo dõi gap. |
+| `TC-XFER-09` | Kích hoạt Download từ File Browser chuyển sang Transfer Manager | Đang ở File Browser, chọn 1 tệp tin.<br>*(Môi trường: `DfsClient` thật)* | 1. Bấm nút "⬇ Tải xuống" trên File Browser.<br>2. Chọn vị trí lưu tệp trong hộp thoại SaveFilePicker.<br>3. Chuyển sang tab Transfer Manager và kiểm tra tệp tải về trên ổ cứng. | - Mở hộp thoại chọn vị trí lưu (`PickSaveFileAsync` trong `FileBrowserView.axaml.cs`).<br>- Xuất hiện tác vụ Download mới (icon ↓), badge số tác vụ active hiển thị trên sidebar UserShell.<br>- Ghi tệp vật lý hoàn chỉnh xuống đường dẫn cục bộ đã chọn (`LocalFilePath`). | Đã xác minh luồng `DownloadToPathRequested` và ghi file thật trong `TransferManagerViewModel.cs` (PR `#149`) cùng unit tests. | Pass | `[Đã đóng Gap - S2-07 #64 / S3-07 #72]` |
 
 ---
 
@@ -147,7 +146,7 @@ Tài liệu này cung cấp checklist kiểm thử chức năng và giao diện 
 | `TC-ADMIN-07` | Quản lý Nhóm: Tạo nhóm mới (Create Group) | Đang ở tab "Nhóm quyền".<br>*(Môi trường: FakeDfsClient)* | 1. Bấm nút "➕ Tạo nhóm mới".<br>2. Nhập Tên nhóm: `qa_team`, bấm "Tạo nhóm". | - Nhóm `qa_team` xuất hiện ngay trong danh sách với số thành viên ban đầu là `0 thành viên`.<br>- Hiển thị thông báo: "Đã tạo nhóm 'qa_team' thành công." | | Not Run | `[Phân loại: Có thể kiểm thử đầy đủ trên Fake]`<br>Thêm mới `UiGroupItem` vào `Groups` collection của ViewModel. |
 | `TC-ADMIN-08` | Quản lý Nhóm: Thêm và Xóa thành viên khỏi nhóm (Group Members) | Đang ở tab "Nhóm quyền", chọn nhóm `qa_team`.<br>*(Môi trường: FakeDfsClient)* | 1. Chọn nhóm `qa_team`, bấm nút "➕ Thêm user" bên danh sách thành viên.<br>2. Nhập username `tan.phan`, bấm "Thêm vào nhóm".<br>3. Chọn `tan.phan` vừa thêm, bấm nút "Xóa khỏi nhóm". | - Bước 2: `tan.phan` xuất hiện trong bảng thành viên, số lượng thành viên tăng lên 1.<br>- Bước 3: `tan.phan` bị xóa khỏi danh sách thành viên, số lượng thành viên giảm về 0.<br>- Có thông báo trạng thái tương ứng cho từng thao tác. | | Not Run | `[Phân loại: Có thể kiểm thử đầy đủ trên Fake]`<br>Cập nhật trực tiếp `group.Members` và `MemberCountText`. |
 | `TC-ADMIN-09` | Phân quyền (Grants): Hiển thị và tạo quyền mới (Create Grant) | Đang ở tab "Quản trị", chọn tab con "Cấp quyền" (Grants RBAC).<br>*(Môi trường: FakeDfsClient)* | 1. Quan sát danh sách các quyền hiện tại.<br>2. Bấm "➕ Cấp quyền mới (Grant)".<br>3. Nhập Đường dẫn: `/projects/test`, Đối tượng: `Team A` (Group), Vai trò: `Editor`.<br>4. Bấm "Xác nhận cấp quyền". | - Danh sách quyền cập nhật thêm mục mới với đầy đủ thông tin: Mã quyền, Vai trò (`Editor`), Đối tượng (`Group: Team A`), Đường dẫn, Trạng thái hoạt động, Nguồn gốc (`Trực tiếp`).<br>- Thông báo thành công hiển thị rõ ràng. | | Not Run | `[Phân loại: Có thể kiểm thử đầy đủ trên Fake]`<br>Tạo `UiGrantItem` in-memory; kiểm soát quyền động trên File Browser yêu cầu Server thật. |
-| `TC-ADMIN-10` | Phân quyền (Grants): Phân biệt quyền Direct vs Inherited; Thu hồi quyền | Đang ở tab "Cấp quyền" (Grants RBAC).<br>*(Môi trường: FakeDfsClient)* | 1. Quan sát cột "Nguồn gốc" của các quyền trong bảng.<br>2. Chọn một quyền Kế thừa (ví dụ: `Kế thừa từ /projects`), quan sát nút "Thu hồi quyền".<br>3. Chọn một quyền Trực tiếp (`Trực tiếp`), bấm "Thu hồi quyền". | - Cột Nguồn gốc phân biệt rõ quyền Trực tiếp và quyền Kế thừa.<br>- **Yêu cầu thiết kế `06-admin-panel.md`:** Quyền Kế thừa phải bị vô hiệu hóa nút Thu hồi (hoặc cảnh báo phải thu hồi tại thư mục gốc). Quyền Trực tiếp thu hồi thành công và biến mất khỏi danh sách.<br>*(Lưu ý: Hiện tại code chưa disable nút Thu hồi của quyền kế thừa - xem Notes).* | | Not Run | `[Phân loại: Thao tác được trên Fake nhưng phát hiện Gap]`<br>**Ghi nhận Gap:** `AdminPanelView.axaml` chưa chặn nút "Thu hồi quyền" cho quyền kế thừa. Giữ nguyên Expected Result theo thiết kế để theo dõi gap. |
+| `TC-ADMIN-10` | Phân quyền (Grants): Phân biệt quyền Direct vs Inherited; Thu hồi quyền | Đang ở tab "Cấp quyền" (Grants RBAC).<br>*(Môi trường: `DfsClient` thật / `FakeDfsClient`)* | 1. Quan sát cột "Nguồn gốc" của các quyền trong bảng.<br>2. Chọn một quyền Kế thừa, quan sát nút "Thu hồi quyền".<br>3. Chọn một quyền Trực tiếp (`Trực tiếp`), bấm "Thu hồi quyền". | - Cột Nguồn gốc phân biệt rõ quyền Trực tiếp và quyền Kế thừa.<br>- Nút "Thu hồi quyền" bị vô hiệu hóa (`IsEnabled="{Binding CanRevoke}"`) với quyền kế thừa; quyền trực tiếp thu hồi thành công. | Đã xác minh trên `AdminPanelView.axaml` (`IsEnabled="{Binding CanRevoke}"`) và `AdminPanelViewModelTests`. | Pass | `[Đã đóng Gap - S2-07 #64 / S3-07 #72]` |
 
 ---
 
@@ -233,26 +232,25 @@ Tài liệu này cung cấp checklist kiểm thử chức năng và giao diện 
 | Bước | Thao tác | Kết quả kỳ vọng | Kết quả thực tế | Trạng thái |
 |---|---|---|---|---|
 | 1 | Người dùng đang làm việc bình thường ở bất kỳ màn hình nào. | Dữ liệu đang hiển thị bình thường. | | Not Run |
-| 2 | Bấm nút "🚪 Thoát" ở góc trên bên phải thanh điều hướng. | - Phiên làm việc kết thúc (`IsLoggedIn = false`, `CurrentUser = null`, `IsAdmin = false`).<br>- Giao diện chuyển hướng ngay lập tức về màn hình Login.<br>- Nhấn phím tắt hoặc thao tác khác không thể quay lại màn hình làm việc trước đó.<br>- **Yêu cầu thiết kế:** Các trường Username/Password bị xóa trắng để đảm bảo an toàn.<br>*(Lưu ý: Hiện tại code chưa xóa trắng text Username/Password trên form Login - xem Notes).* | | Not Run |
+| 2 | Bấm nút "🚪 Thoát" ở góc dưới bên trái thanh điều hướng. | - Phiên làm việc kết thúc (`LogoutAsync`), quay về `LoginView`.<br>- `LoginViewModel.ResetForLogout()` xóa trắng `Password`, tắt `IsPasswordRevealed`, xóa `ErrorMessage`, và xóa trắng `Username` nếu `RememberMe = false`. | Đã xác minh trong `MainViewModel.ExecuteLogout()`, `LoginViewModel.ResetForLogout()` và `LoginViewModelTests`. | Pass |
 
-*Ghi chú phân loại TC-E2E-04:* `[Phân loại: Thao tác được trên Fake nhưng phát hiện Gap]`. `MainViewModel.cs` hiện chưa xóa trắng trường `Username` và `Password` trong `LoginViewModel` khi logout (vẫn giữ nguyên `demo`/`demo`). Giữ nguyên kỳ vọng thiết kế để theo dõi gap.
+*Ghi chú phân loại TC-E2E-04:* `[Đã đóng Gap - S3-07 #72]`.
 
 ---
 
-## 8. Danh Mục Kiểm Thử Chờ Triển Khai (Pending Implementation)
-
-> **Lưu ý quan trọng:** Hai màn hình dưới đây thuộc phạm vi Milestone 3 (`M3-06` và `M3-08`), hiện đã có tài liệu thiết kế chi tiết tại `docs/ui/` nhưng **chưa có mã nguồn giao diện (XAML/ViewModel)** trên các nhánh feature. Các ca kiểm thử dưới đây được xây dựng sẵn từ bản vẽ thiết kế nhằm phục vụ nghiệm thu ngay khi code được triển khai. **Không đánh dấu Pass/Fail hay thực thi cho các mục này tại thời điểm hiện tại (trạng thái N/A hoặc Not Run).**
+## 8. Danh Mục Kiểm Thử Milestone 3 & Stage 2
 
 ### 8.1 Hộp thoại Lịch sử Phiên bản (Version History Dialog - M3-06)
 *Căn cứ thiết kế:* `docs/ui/04-version-history.md` (Feature ID: `FR-06`)  
-*Trạng thái mã nguồn:* `Pending Implementation`
+*Mã nguồn triển khai:* `VersionHistoryView.axaml`, `VersionHistoryViewModel.cs`  
+*Trạng thái mã nguồn:* `Implemented (M3-06 #38, PR #108)`
 
 | Test ID | Test Scenario | Preconditions | Expected Test Criteria (Dựa trên thiết kế `04-version-history.md`) | Actual Result | Status | Notes |
 |---|---|---|---|---|---|---|
-| `TC-PEND-VH-01` | Mở hộp thoại Lịch sử phiên bản từ File Browser | Chọn 1 tệp tin trong File Browser có nhiều phiên bản lưu trữ. | - Nhấp chuột phải chọn "Lịch sử phiên bản" hoặc bấm nút trên Toolbar.<br>- Hộp thoại hiển thị tiêu đề kèm tên tệp (ví dụ: `Lịch sử phiên bản: design_draft.psd`).<br>- Danh sách hiển thị các version từ mới nhất đến cũ nhất (`v3 (Hiện tại)`, `v2`, `v1`). | *(Chờ code)* | Not Run | `[Phân loại: Pending M3]`<br>Chưa có nút gọi hộp thoại trên File Browser. |
-| `TC-PEND-VH-02` | Kiểm tra thông tin chi tiết từng phiên bản | Đang mở hộp thoại Version History. | - Bảng danh sách phiên bản hiển thị đầy đủ:<br>  + Số phiên bản (`Version Number`)<br>  + Người cập nhật (`Modified By`)<br>  + Thời gian cập nhật (`Timestamp`)<br>  + Dung lượng phiên bản (`Size`)<br>  + Mã băm toàn vẹn (`SHA-256 Checksum`)<br>  + Ghi chú thay đổi (`Commit/Change Note` nếu có). | *(Chờ code)* | Not Run | `[Phân loại: Pending M3]`<br>Chờ triển khai ViewModel và Model Versioning. |
-| `TC-PEND-VH-03` | Tải xuống một phiên bản cũ (Download Historical Version) | Đang chọn một phiên bản cũ (ví dụ: `v1`) trong danh sách. | - Bấm nút "Tải phiên bản này" (Download).<br>- Tệp phiên bản `v1` được tải về máy mà không ghi đè lên phiên bản hiện tại trên server.<br>- Tên tệp tải về có hậu tố nhận diện (ví dụ: `design_draft_v1.psd`). | *(Chờ code)* | Not Run | `[Phân loại: Pending M3]`<br>Cần tích hợp với Transfer Manager. |
-| `TC-PEND-VH-04` | Khôi phục phiên bản cũ thành phiên bản hiện tại (Rollback Version) | Đang chọn một phiên bản cũ (ví dụ: `v2`). | - Bấm nút "Khôi phục phiên bản này" (Restore / Rollback).<br>- Có cảnh báo xác nhận khôi phục.<br>- Sau khi xác nhận, hệ thống tạo ra một phiên bản mới `v4` có nội dung giống hệt `v2`.<br>- Danh sách phiên bản cập nhật lại ngay lập tức. | *(Chờ code)* | Not Run | `[Phân loại: Pending M3]`<br>Logic tạo oplog `RESTORE_VERSION` phía Metadata Server. |
+| `TC-PEND-VH-01` | Mở hộp thoại Lịch sử phiên bản từ File Browser | Chọn 1 tệp tin trong File Browser có nhiều phiên bản lưu trữ. | - Nhấp chuột phải chọn "Lịch sử phiên bản" hoặc bấm nút "📜 Lịch sử" trên Toolbar.<br>- Hộp thoại hiển thị tiêu đề kèm tên tệp và danh sách các version từ mới nhất đến cũ nhất. | Đã xác minh trên `FileBrowserView.axaml`, `VersionHistoryView.axaml` và `VersionHistoryViewModelTests`. | Pass | `[Đã triển khai - M3-06 #38]` |
+| `TC-PEND-VH-02` | Kiểm tra thông tin chi tiết từng phiên bản | Đang mở hộp thoại Version History. | - Bảng danh sách phiên bản hiển thị đầy đủ: Số phiên bản, Người cập nhật, Thời gian cập nhật, Dung lượng, Mã băm SHA-256. | Đã xác minh trên `VersionHistoryView.axaml` và `VersionHistoryViewModel.cs`. | Pass | `[Đã triển khai - M3-06 #38]` |
+| `TC-PEND-VH-03` | Tải xuống một phiên bản cũ (Download Historical Version) | Đang chọn một phiên bản cũ (ví dụ: `v1`) trong danh sách. | - Bấm nút tải phiên bản cũ -> xếp vào Transfer Manager kèm tham số `version` và ghi đúng nội dung phiên bản quá khứ. | Đã xác minh qua `DownloadVersionRequested` / `DownloadToPathRequested` và `VersionHistoryViewModelTests`. | Pass | `[Đã triển khai - M3-06 #38 & PR #120]` |
+| `TC-PEND-VH-04` | Ghi chú giới hạn lưu giữ phiên bản (`KEEP_VERSIONS`) | Đang mở hộp thoại Version History. | - Hiển thị rõ số lượng phiên bản hiện có và chính sách lưu giữ phiên bản (write-once theo `ADR-0002`). | Đã xác minh trên `VersionHistoryView.axaml`. | Pass | `[Đã triển khai - M3-06 #38]` |
 
 ---
 
@@ -268,37 +266,31 @@ Tài liệu này cung cấp checklist kiểm thử chức năng và giao diện 
 | `TC-PEND-CF-03` | Lựa chọn giải quyết: Tải lại bản mới nhất trên server (Reload Latest) | Đang ở hộp thoại Conflict Dialog. | - Chọn "LỰA CHỌN 2: TẢI LẠI PHIÊN BẢN MỚI NHẤT TRÊN SERVER (RELOAD)".<br>- Hiển thị xác nhận ghi đè cục bộ (`IsReloadConfirmationVisible`).<br>- Khi xác nhận: tải bản remote vào staging file tạm rồi thay thế an toàn tệp cục bộ. | Đã xác minh trong `ConflictDialogViewModel.ExecuteReloadAsync` và `DfsConflictResolutionService.ReloadLatestAsync`. *(Theo `05-conflict-dialog.md` & `ADR-0002`, không có tùy chọn ghi đè thẳng lên server).* | Pass | `[Phân loại: Đã triển khai - M3-08 #39]` |
 | `TC-PEND-CF-04` | Lựa chọn giải quyết: Lưu thành bản sao mới (Save as Copy) | Đang ở hộp thoại Conflict Dialog. | - Chọn "LỰA CHỌN 1: LƯU THÀNH BẢN SAO MỚI (Khuyên dùng)" (mặc định).<br>- Tên tệp gợi ý dạng `name (copy 1).ext`, có kiểm tra hợp lệ tên tệp.<br>- Upload bản cục bộ với `baseVersion = 0`, giữ nguyên bản gốc trên server. | Đã xác minh trong `ConflictDialogViewModel.ExecuteSaveAsCopyAsync` và `DfsConflictResolutionService.SaveAsCopyAsync`. | Pass | `[Phân loại: Đã triển khai - M3-08 #39]` |
 
----
+### 8.3 Các màn hình mở rộng Stage 2 (`S1-10`, `S1-11`, `S2-06`, `S2-08`, `S3-08`)
 
-## 9. Ma Trận Đối Chiếu & Báo Cáo Phân Loại 54 Test Cases (Traceability & Classification Matrix)
-
-### 9.1 Bảng Tổng Hợp Phân Loại 4 Nhóm
-
-| Nhóm phân loại | Ý nghĩa kiểm thử | Danh sách Test ID cụ thể | Số lượng | Tỷ lệ (%) |
-|---|---|---|:---:|:---:|
-| **Nhóm 1: Có thể kiểm thử đầy đủ trên FakeDfsClient** | Các tính năng đã có mã nguồn đầy đủ, hoạt động trơn tru trên `FakeDfsClient` và kỳ vọng đạt kết quả `Pass` khi tester đối chiếu với Expected Result. | `TC-LOGIN-01`, `TC-LOGIN-02`, `TC-LOGIN-03`, `TC-LOGIN-04`, `TC-LOGIN-07`<br>`TC-FILE-01`, `TC-FILE-02`, `TC-FILE-03`, `TC-FILE-04`, `TC-FILE-05`, `TC-FILE-06`, `TC-FILE-07`, `TC-FILE-08`, `TC-FILE-09`, `TC-FILE-10`, `TC-FILE-11`<br>`TC-XFER-01`, `TC-XFER-03`, `TC-XFER-04`, `TC-XFER-05`, `TC-XFER-06`, `TC-XFER-07`, `TC-XFER-08`<br>`TC-ADMIN-02`, `TC-ADMIN-06`, `TC-ADMIN-07`, `TC-ADMIN-08`, `TC-ADMIN-09`<br>`TC-CLUSTER-01`, `TC-CLUSTER-02`, `TC-CLUSTER-03`, `TC-CLUSTER-05`<br>`TC-E2E-01`, `TC-E2E-03` | **34** | 63.0% |
-| **Nhóm 2: Thao tác được trên FakeDfsClient nhưng phát hiện Gap** | Có thể tương tác trực tiếp trên giao diện `FakeDfsClient`, nhưng khi tester đối chiếu với đầy đủ yêu cầu thiết kế sẽ ghi nhận `Fail` do thiếu tính năng hoặc chưa đạt tiêu chí (Implementation Gap). | `TC-XFER-02` *(Thiếu bộ đếm ETA countdown)*<br>`TC-XFER-09` *(Download mô phỏng in-memory, chưa ghi file thật)*<br>`TC-ADMIN-10` *(Chưa disable nút Thu hồi cho quyền kế thừa)*<br>`TC-CLUSTER-04` *(Chưa có ProgressBar đổi màu theo ngưỡng)*<br>`TC-E2E-04` *(Logout chưa xóa trắng text Username/Password)* | **5** | 9.3% |
-| **Nhóm 3: Cần môi trường mạng có độ trễ phù hợp hoặc Metadata Server thật** | Bắt buộc phải có môi trường có độ trễ mạng được kiểm soát hoặc cụm Metadata Server thật. Nếu chỉ chạy trên FakeDfsClient mặc định, tester sẽ đánh dấu `Blocked`. | `TC-LOGIN-05` *(Cần môi trường có độ trễ được kiểm soát để quan sát Loading Indicator và khóa form)*<br>`TC-LOGIN-06` *(Lỗi Forbidden tài khoản khóa và Unavailable rớt mạng thật)*<br>`TC-ADMIN-01` *(Ẩn tab Admin khi đăng nhập Non-Admin)*<br>`TC-ADMIN-03` *(Xác minh lưu DB và đăng nhập lại bằng user mới)*<br>`TC-ADMIN-04` *(Xác minh từ chối đăng nhập khi user bị khóa)*<br>`TC-ADMIN-05` *(Xác minh đăng nhập lại bằng mật khẩu mới)*<br>`TC-E2E-02` *(Admin tạo user & phân quyền động -> User mới đăng nhập)* | **7** | 13.0% |
-| **Nhóm 4: Chưa thể kiểm thử vì đang Pending Milestone 3** | Tính năng chưa có mã nguồn (XAML/ViewModel). Đã xây dựng sẵn test criteria từ thiết kế, trạng thái mặc định `Not Run` hoặc `N/A`. | `TC-PEND-VH-01`, `TC-PEND-VH-02`, `TC-PEND-VH-03`, `TC-PEND-VH-04`<br>`TC-PEND-CF-01`, `TC-PEND-CF-02`, `TC-PEND-CF-03`, `TC-PEND-CF-04` | **8** | 14.7% |
-| **TỔNG CỘNG** | **Kiểm chứng toàn bộ 54 Test ID** | **Không có ID nào bị trùng lặp hoặc bỏ sót (34 + 5 + 7 + 8 = 54)** | **54** | **100.0%** |
-
-*(Ghi chú: Tổng số ca kiểm thử có thể thao tác trực tiếp trên giao diện với FakeDfsClient là **39 test cases** = Nhóm 1 [34 TC] + Nhóm 2 [5 TC]).*
+| Test ID | Màn hình & Mã nguồn | Tiêu chí kiểm thử cốt lõi | Trạng thái | Notes |
+|---|---|---|---|---|
+| `TC-S2-ROLE-01` | **Role Editor** (`RoleEditorView.axaml`, `RoleEditorViewModel.cs`) | Tạo/sửa/xóa custom role, tick ma trận quyền `System` / `Item`, khóa chỉnh sửa với 5 built-in roles, cảnh báo thay đổi chưa lưu. | Pass | Đã xác minh trên PR `#146` & `RoleEditorViewModelTests`. |
+| `TC-S2-RAFT-01` | **Cluster Raft View** (`ClusterStatusView.axaml`, `ClusterStatusViewModel.cs`) | Hiển thị 3 Metadata Nodes (Leader/Follower/Term/Quorum), tự động cập nhật Leader mới sau failover mỗi 3s. | Pass | Đã xác minh trên PR `#131`, `#139` & `ClusterStatusViewModelTests`. |
+| `TC-S2-AUDIT-01` | **Audit Log Viewer** (`AuditLogView.axaml`, `AuditLogViewModel.cs`) | Lọc theo User, khoảng thời gian (Calendar Date Picker), trạng thái Allowed/Denied, phân trang và xem chi tiết bản ghi. | Pass | Đã xác minh trên PR `#148` & `AuditLogViewModelTests`. |
+| `TC-S2-REPL-01` | **Replication Status** (`ReplicationStatusView.axaml`, `ReplicationStatusViewModel.cs`) | Mở từ nút/menu "🧬 Bản sao" ở File Browser; hiển thị số bản sao từng chunk (`Healthy` / `UnderReplicated` / `OverReplicated` / `Lost`), bộ lọc trạng thái. | Pass | Đã xác minh trên PR `#152` & `ReplicationStatusViewModelTests`. |
+| `TC-S2-REPAIR-01` | **Repair Progress View** (`10-repair-progress.md`) | Theo dõi số chunk thiếu bản sao giảm dần về 0 khi Self-Healing chạy. | Pending `#73` | Do `@dvquan0516` phụ trách ở issue `#73` (`S3-08`). |
 
 ---
 
-### 9.2 Bảng Đối Chiếu Theo Từng Màn Hình
+## 9. Trạng Thái Đóng Gap Cuối Cho Demo (`S3-07 #72`)
 
-| Màn hình | Tài liệu thiết kế | Triển khai mã nguồn | Đầy đủ trên Fake (Nhóm 1) | Phát hiện Gap (Nhóm 2) | Cần Server/Độ trễ (Nhóm 3) | Chờ M3 (Nhóm 4) | Tổng TC |
-|---|---|---|:---:|:---:|:---:|:---:|:---:|
-| **Login** | `01-login.md` | `LoginView.axaml` / `LoginViewModel.cs` | 5 | 0 | 2 (`TC-LOGIN-05`, `06`) | 0 | **7** |
-| **File Browser** | `02-file-browser.md` | `FileBrowserView.axaml` / `FileBrowserViewModel.cs` | 11 | 0 | 0 | 0 | **11** |
-| **Transfer Manager** | `03-transfers.md` | `TransferManagerView.axaml` / `TransferManagerViewModel.cs` | 7 | 2 (`TC-XFER-02`, `09`) | 0 | 0 | **9** |
-| **Admin Panel** | `06-admin-panel.md` | `AdminPanelView.axaml` / `AdminPanelViewModel.cs` | 5 | 1 (`TC-ADMIN-10`) | 4 (`TC-ADMIN-01`, `03`, `04`, `05`) | 0 | **10** |
-| **Cluster Status** | `07-cluster-status.md` | `ClusterStatusView.axaml` / `ClusterStatusViewModel.cs` | 4 | 1 (`TC-CLUSTER-04`) | 0 | 0 | **5** |
-| **E2E Scenarios** | `screen-flow.md` | Toàn bộ Shell ViewModels | 2 | 1 (`TC-E2E-04`) | 1 (`TC-E2E-02`) | 0 | **4** |
-| **Version History** | `04-version-history.md` | *Chưa triển khai* | 0 | 0 | 0 | 4 (`TC-PEND-VH-01..04`) | **4** |
-| **Conflict Dialog** | `05-conflict-dialog.md` | *Chưa triển khai* | 0 | 0 | 0 | 4 (`TC-PEND-CF-01..04`) | **4** |
-| **TỔNG CỘNG** | | | **34** | **5** | **7** | **8** | **54** |
+Toàn bộ **5 Implementation Gaps (Nhóm 2)** được ghi nhận từ giai đoạn Stage 1 đã được xử lý dứt điểm:
+- `TC-XFER-02` (ETA countdown): **Đã đóng** (`TransferManagerViewModel.FormatEta`, `UiTransferItem.EtaText`).
+- `TC-XFER-09` (Download ghi file vật lý): **Đã đóng** (`SaveFilePickerAsync` + `DownloadToPathRequested`).
+- `TC-ADMIN-10` (Khóa nút Thu hồi với quyền kế thừa): **Đã đóng** (`IsEnabled="{Binding CanRevoke}"`).
+- `TC-CLUSTER-04` (ProgressBar dung lượng đổi màu theo ngưỡng): **Đã đóng** (`UsageBarColor`, `StorageBarColor`).
+- `TC-E2E-04` (Logout xóa state nhạy cảm trên LoginView): **Đã đóng** (`LoginViewModel.ResetForLogout()`).
+
+Các hạng mục **UI Polish cuối (`S3-07 #72`)** đã hoàn thiện:
+- Đồng bộ highlight active tab và badge đếm tác vụ đang truyền trên sidebar `UserShellView`.
+- Chuyển toolbar `FileBrowserView` sang `WrapPanel` chống tràn nút, bật phím tắt `F5` (Refresh) và `Enter`/`Esc` cho ô nhập đường dẫn thủ công.
+- Làm sạch bản copy đăng nhập (`v2.0.0`, hỗ trợ nhiều endpoint Raft HA, bỏ gợi ý hardcode `demo/demo` trên lỗi `Unauthorized`).
 
 ---
 

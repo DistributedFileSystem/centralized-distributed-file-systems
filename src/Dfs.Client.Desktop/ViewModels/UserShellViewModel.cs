@@ -23,12 +23,16 @@ public sealed class UserShellViewModel : ViewModelBase
             {
                 OnPropertyChanged(nameof(IsFilesTab));
                 OnPropertyChanged(nameof(IsTransfersTab));
+                OnPropertyChanged(nameof(FilesButtonBackground));
+                OnPropertyChanged(nameof(TransfersButtonBackground));
             }
         }
     }
 
     public bool IsFilesTab => _activeTab == "files";
     public bool IsTransfersTab => _activeTab == "transfers";
+    public string FilesButtonBackground => IsFilesTab ? "#0284C7" : "Transparent";
+    public string TransfersButtonBackground => IsTransfersTab ? "#0284C7" : "Transparent";
 
     public object CurrentPage
     {

@@ -1,137 +1,117 @@
-# Sơ đồ luồng màn hình tổng thể (Screen Flow) – Stage 1
+# Sơ đồ luồng màn hình tổng thể (Screen Flow) – Stage 1 & Stage 2
 
-Tài liệu này thể hiện kiến trúc chuyển hướng trang và luồng tương tác của người dùng trong ứng dụng Desktop Client (Avalonia UI).
+Tài liệu này mô tả kiến trúc điều hướng hoàn chỉnh (Dual-Shell) và toàn bộ luồng nghiệp vụ của ứng dụng Desktop Client (`Dfs.Client.Desktop` – Avalonia UI) ở bản phát hành cuối **v2.0.0**.
 
 ---
 
-## 1. Sơ đồ trạng thái điều hướng tổng quát
+## 1. Sơ đồ trạng thái điều hướng tổng quát (Dual-Shell Architecture)
 
 ```mermaid
 stateDiagram-v2
-    [*] --> LoginState: Khởi động App (Chưa có Session)
-    
-    state LoginState {
+    [*] --> LoginView: Khởi động App (Chưa có Session)
+
+    state LoginView {
         [*] --> EnteringCredentials
-        EnteringCredentials --> Authenticating: Bấm "Đăng nhập"
-        Authenticating --> EnteringCredentials: Lỗi (Sai pass / Bị khóa / Mất mạng)
+        EnteringCredentials --> Authenticating: Bấm "ĐĂNG NHẬP" / Enter
+        Authenticating --> EnteringCredentials: Lỗi (Unauthorized / Forbidden / Unavailable)
     }
 
-    LoginState --> AuthenticatedApp: Đăng nhập thành công (Nhận Session Token)
-    
-    state AuthenticatedApp {
+    LoginView --> UserShell: User thường HOẶC chọn chế độ "User Client"
+    LoginView --> AdminShell: Admin / Auditor (chế độ "Tự động" hoặc "Admin Panel")
+
+    state UserShell {
         [*] --> FileBrowser
-        
-        state SidebarNavigation {
-            FileBrowser: Trình duyệt tệp tin (File Explorer)
-            TransfersQueue: Hàng đợi truyền tải (Upload / Download)
-            AdminPanel: Quản trị hệ thống (Chỉ hiện khi có quyền Admin)
-            ClusterStatus: Giám sát cụm Data Servers
-        }
+        FileBrowser --> TransferManager: Sidebar "Hàng đợi truyền tải" / Download
+        TransferManager --> FileBrowser: Sidebar "Tệp tin của tôi"
 
-        FileBrowser --> TransfersQueue: Kéo thả file / Chọn Upload / Tải file
-        FileBrowser --> VersionHistory: Chuột phải -> "Lịch sử phiên bản"
-        FileBrowser --> ConflictDialog: Lưu đè file bị Conflict (baseVersion cũ)
-        
-        ConflictDialog --> FileBrowser: Chọn "Tải lại bản mới" (Reload)
-        ConflictDialog --> TransfersQueue: Chọn "Lưu thành bản sao" (Save as copy)
-        
-        VersionHistory --> TransfersQueue: Tải một phiên bản quá khứ
-        
-        AdminPanel --> FileBrowser: Chuyển lại xem tệp tin
-        ClusterStatus --> FileBrowser: Chuyển lại xem tệp tin
+        FileBrowser --> VersionHistoryDialog: Nút "Lịch sử" / Context Menu
+        VersionHistoryDialog --> TransferManager: Tải xuống phiên bản quá khứ
+
+        FileBrowser --> ReplicationStatusDialog: Nút "Bản sao" / Context Menu (Stage 2)
+        ReplicationStatusDialog --> FileBrowser: Đóng hộp thoại
+
+        TransferManager --> ConflictDialog: Upload trả về ErrorCode.Conflict
+        ConflictDialog --> TransferManager: Reload bản mới / Save as Copy
     }
 
-    AuthenticatedApp --> LoginState: Bấm "Đăng xuất" / Session hết hạn (8 giờ)
+    state AdminShell {
+        [*] --> AdminPanel
+        state AdminPanel {
+            [*] --> UsersTab
+            UsersTab --> GroupsTab
+            GroupsTab --> GrantsTab
+            GrantsTab --> RoleEditorTab
+        }
+        AdminPanel --> ClusterRaftView: Sidebar "Trạng thái cụm (Cluster)"
+        AdminPanel --> AuditLogView: Sidebar "Nhật ký Audit (Audit Log)"
+        ClusterRaftView --> RepairProgressView: Xem tiến độ tự phục hồi (S3-08)
+        ClusterRaftView --> AdminPanel: Chuyển tab quản trị
+        AuditLogView --> AdminPanel: Chuyển tab quản trị
+    }
+
+    UserShell --> LoginView: Bấm "Thoát" (ResetForLogout)
+    AdminShell --> LoginView: Bấm "Thoát" (Dispose AutoRefresh + ResetForLogout)
 ```
 
 ---
 
-## 2. Mô tả các luồng nghiệp vụ người dùng chính
+## 2. Quy tắc điều hướng theo quyền RBAC (`MainViewModel`)
 
-### Luồng 1: Xác thực & Đăng nhập
-1. Người dùng khởi động ứng dụng Desktop:
-   - Hệ thống gửi gói tin bắt tay `Hello(protocolVersion=1)` đến Metadata Server.
-   - Nếu sai phiên bản giao thức: Hiển thị lỗi `VersionMismatch` và đóng kết nối.
-   - Nếu kết nối thành công: Hiển thị cửa sổ [Màn hình Đăng nhập (01-login.md)](01-login.md).
-2. Người dùng nhập `Username` và `Password`, bấm **Đăng nhập**:
-   - Client gọi `Login(username, password)`.
-   - Nếu thất bại: Hiển thị thông báo màu đỏ (Mật khẩu không đúng, hoặc tài khoản đã bị Quản trị viên vô hiệu hóa).
-   - Nếu thành công: Lưu trữ `sessionToken` vào bộ nhớ; kiểm tra quyền hạn của tài khoản. Nếu có quyền `Admin` hoặc `Auditor`, bật hiển thị tab **Quản trị (Admin Panel)** và **Trạng thái cụm (Cluster)** trên thanh menu bên. Chuyển sang [Màn hình Duyệt tệp (02-file-browser.md)](02-file-browser.md).
+Sau khi `LoginAsync(username, password)` thành công, `MainViewModel.OnLoginSuccess` đánh giá tập `SystemRoles` và `Permissions` để định tuyến:
 
-### Luồng 2: Duyệt thư mục & Quản lý tập tin
-1. Cửa sổ hiển thị cây thư mục bên trái (`/`, `/projects`, `/users`...) và danh sách tệp tin bên phải.
-2. Khi người dùng nhấp đúp vào một thư mục:
-   - Client gọi `ListDir(path)` qua `IDfsClient`.
-   - Cập nhật thanh đường dẫn (Breadcrumb) và vẽ lại bảng danh sách tập tin.
-3. Thao tác trên tệp tin/thư mục qua thanh công cụ hoặc menu chuột phải:
-   - *Tạo thư mục mới:* Mở popup nhập tên -> Gọi `CreateFolder(path)`.
-   - *Đổi tên:* Mở popup sửa tên -> Gọi `Rename(oldPath, newPath)`.
-   - *Di chuyển:* Kéo thả hoặc chọn mục tiêu -> Gọi `Move(oldPath, newParent)`.
-   - *Xóa:* Mở popup xác nhận -> Gọi `DeleteItem(path)`.
-   - *Phân quyền nhanh (Grant):* Mở dialog cấp quyền trên item được chọn.
-
-### Luồng 3: Tải lên tập tin & Thanh tiến trình
-1. Người dùng bấm **Tải lên (Upload)** hoặc kéo thả tệp tin từ máy tính vào thư mục hiện hành:
-   - Client tính toán số lượng chunk (mỗi chunk 4 MB) và gọi `CreateUpload(path, size, baseVersion)`.
-   - Nếu vi phạm quyền hạn: Metadata Server trả về `Forbidden` -> Client hiển thị thông báo lỗi và ghi nhật ký.
-   - Nếu thành công: Metadata Server trả về danh sách Data Server được chỉ định và `dataToken` cho từng chunk.
-2. Chuyển sang hoặc mở khay hiển thị [Quản lý truyền tải (03-transfers.md)](03-transfers.md):
-   - Client đọc các khối nhị phân và gửi song song `WriteChunk` tới các Data Server.
-   - Cập nhật liên tục % hoàn thành trên ProgressBar.
-   - Khi hoàn tất mọi chunk: Client gọi `CommitUpload(uploadId, checksums)` để đưa tập tin vào hoạt động.
-   - Cây thư mục tự động làm mới để hiển thị tập tin mới tạo.
-
-### Luồng 4: Tải xuống tập tin (Download)
-1. Người dùng chọn tệp tin và bấm **Tải xuống (Download)**:
-   - Chọn thư mục lưu trữ trên máy tính cục bộ.
-   - Client gọi `Open(path, version)` lấy danh sách chunk location và read token.
-2. Hàng đợi [03-transfers.md](03-transfers.md) hiển thị tiến độ tải:
-   - Client kết nối song song các Data Server tải từng khối bằng `ReadChunk`.
-   - Kiểm tra mã băm SHA-256 từng chunk sau khi nhận xong.
-   - Ghép các khối lại thành tệp tin hoàn chỉnh tại đích đến.
-
-### Luồng 5: Phát hiện và xử lý Xung đột phiên bản (Optimistic Concurrency)
-1. Khi hai người dùng cùng mở sửa một tệp tin (ví dụ cùng dựa trên `baseVersion = 3`):
-   - Người dùng A commit trước -> Thành công, phiên bản file trên hệ thống tăng lên `4`.
-   - Người dùng B commit sau với `baseVersion = 3` -> Metadata Server trả về mã lỗi `Conflict`.
-2. Client của người dùng B tự động kích hoạt hiển thị [Hộp thoại Xử lý xung đột (05-conflict-dialog.md)](05-conflict-dialog.md):
-   - Cung cấp tùy chọn 1: **Tải lại bản mới nhất (Reload)** -> Tải bản phiên bản 4 của Người dùng A về xem.
-   - Cung cấp tùy chọn 2: **Lưu thành bản sao (Save as copy)** -> Tạo tệp mới tên `ten_file (copy 1).ext` và commit độc lập.
-
-### Luồng 6: Quản trị hệ thống (Admin Workflow)
-1. Người dùng có vai trò `Admin` bấm vào biểu tượng **Admin Panel** trên thanh Sidebar:
-   - Chuyển sang màn hình [06-admin-panel.md](06-admin-panel.md).
-   - Thực hiện tạo mới user, disable tài khoản, tạo group và gán quyền (Grants).
-
-### Luồng 7: Giám sát cụm lưu trữ (Cluster Monitoring)
-1. Bấm vào biểu tượng **Cluster Status** trên thanh Sidebar:
-   - Chuyển sang màn hình [07-cluster-status.md](07-cluster-status.md).
-   - Hiển thị danh sách 5 laptop Data Server, dung lượng, trạng thái Heartbeat.
+- **`HasAdminPanelAccess`:** Có role `r-admin` hoặc bất kỳ quyền `user.manage`, `group.manage`, `role.manage`.
+- **`CanViewAudit`:** Có quyền `audit.view`.
+- **`CanViewCluster`:** Có quyền `cluster.view`.
+- **Chế độ khởi động trên `LoginView`:**
+  - `Tự động (Auto)`: Mở `AdminShell` nếu là Admin/Auditor, ngược lại mở `UserShell`.
+  - `User Client`: Luôn mở `UserShell` (cho phép Admin thao tác tệp tin trực tiếp khi cần).
+  - `Admin Panel`: Mở `AdminShell` nếu tài khoản có quyền quản trị/giám sát; nếu là user thường vẫn tự động về `UserShell`.
+- **Đăng xuất (`ExecuteLogout`):** Gọi `LogoutAsync()`, dừng bộ đếm auto-refresh của `ClusterStatusViewModel`, gọi `LoginViewModel.ResetForLogout()` (xóa `Password`, tắt hiển thị mật khẩu, xóa `ErrorMessage`, xóa `Username` nếu không bật `RememberMe`) rồi quay về `LoginView`.
 
 ---
 
-## 3. Liên kết màn hình chi tiết
+## 3. Các luồng nghiệp vụ cốt lõi (Stage 1 + Stage 2)
+
+### Luồng 1: Xác thực & Kết nối HA Multi-Endpoint
+1. Người dùng nhập tài khoản, mật khẩu, chế độ giao diện và địa chỉ Metadata Server (`127.0.0.1:7000` hoặc danh sách nhiều node phân cách bằng dấu phẩy cho Raft failover).
+2. Khi nhấn **ĐĂNG NHẬP** (hoặc `Enter`), client tự động thử kết nối qua `METADATA_ENDPOINTS`, thực hiện bắt tay `Hello` (hỗ trợ TLS khi cấu hình `TLS_CA_CERT`) và gọi `LoginAsync`.
+3. Lỗi `Unauthorized`, `Forbidden` (tài khoản bị khóa), hoặc `Unavailable` (mất kết nối cụm) được hiển thị ngay trên banner đỏ.
+
+### Luồng 2: Duyệt thư mục, Quản lý tệp & Kiểm tra Bản sao
+1. `UserShell` mở mặc định màn hình [02. Trình duyệt tập tin](02-file-browser.md) với cây thư mục bên trái, thanh Breadcrumb/nhập đường dẫn thủ công (`Enter` xác nhận, `Esc` hủy) và toolbar tự xuống dòng (`WrapPanel`, phím tắt `F5`).
+2. Các thao tác `CreateFolder`, `Rename`, `Move`, `DeleteItem` đều chạy qua hộp thoại xác nhận và báo lỗi `Forbidden` / `AlreadyExists` rõ ràng.
+3. Trên tệp tin bất kỳ, người dùng có thể:
+   - Mở [04. Lịch sử phiên bản](04-version-history.md) để xem các version write-once và tải lại bản cũ.
+   - Mở [09. Trạng thái bản sao](09-replication-status.md) để kiểm tra phân bổ 3 replica trên các Data Server theo từng chunk 4 MB.
+
+### Luồng 3: Tải lên / Tải xuống & Xử lý Xung đột (`Conflict`)
+1. Khi bấm **Tải xuống** ở File Browser hoặc Version History, hộp thoại hệ điều hành (`SaveFilePickerAsync`) mở ra để chọn vị trí lưu cục bộ, sau đó xếp tác vụ vào [03. Quản lý truyền tải](03-transfers.md) và hiển thị badge số tác vụ đang chạy trên sidebar `UserShell`.
+2. Khi Upload tệp có `baseVersion` cũ hơn máy chủ (`ErrorCode.Conflict`), hệ thống mở [05. Hộp thoại Xử lý xung đột](05-conflict-dialog.md) cho phép so sánh 2 cột và chọn **Lưu thành bản sao mới (Save as Copy)** hoặc **Tải lại bản mới nhất (Reload)**.
+
+### Luồng 4: Quản trị RBAC, Custom Roles & Audit Log
+1. Trong `AdminShell`, Quản trị viên thao tác trên 4 phân hệ của [06. Bảng điều khiển quản trị](06-admin-panel.md): **Người dùng**, **Nhóm quyền (Master-Detail)**, **Cấp quyền (Grants — tự khóa nút Thu hồi với quyền kế thừa)** và [11. Vai trò & Quyền (Role Editor)](11-role-editor.md).
+2. Quản trị viên hoặc Auditor truy cập [12. Nhật ký Kiểm toán (Audit Log Viewer)](12-audit-log-viewer.md) để lọc thao tác theo User, khoảng thời gian (Calendar Date Picker), trạng thái `Allowed` / `Denied`.
+
+### Luồng 5: Giám sát Cụm Raft HA & Tự phục hồi (Self-Healing)
+1. Tab **Trạng thái cụm (Cluster)** mở [08. Cụm Raft & Data Servers](08-cluster-raft.md) (nâng cấp từ [07. Cluster Status](07-cluster-status.md)), tự động làm mới mỗi 3 giây để theo dõi Leader hiện tại, Term, trạng thái 3 Metadata Nodes và 5 Data Servers (thanh dung lượng đổi màu theo ngưỡng `<80%` / `80–90%` / `>=90%`).
+2. Khi một Data Server gặp sự cố và hệ thống kích hoạt `CopyChunk`, tiến độ phục hồi được theo dõi theo đặc tả [10. Tiến độ Tự phục hồi Dữ liệu](10-repair-progress.md).
+
+---
+
+## 4. Liên kết toàn bộ 12 màn hình chi tiết
+
+### Stage 1 (Core MVP)
 - [01. Màn hình Đăng nhập](01-login.md)
 - [02. Trình duyệt tập tin & Cây thư mục](02-file-browser.md)
 - [03. Quản lý truyền tải Tải lên / Tải xuống](03-transfers.md)
 - [04. Hộp thoại Lịch sử phiên bản](04-version-history.md)
 - [05. Hộp thoại Xử lý xung đột phiên bản](05-conflict-dialog.md)
 - [06. Bảng điều khiển quản trị](06-admin-panel.md)
-- [07. Màn hình Giám sát cụm lưu trữ](07-cluster-status.md)
+- [07. Màn hình Giám sát cụm lưu trữ (Stage 1)](07-cluster-status.md)
 
-### Stage 2 (Cập nhật theo S1-09)
+### Stage 2 (Raft HA, Replication, Governance & Self-Healing)
 - [08. Màn hình Cụm Raft & Trạng thái Metadata Nodes (S1-11)](08-cluster-raft.md)
 - [09. Màn hình Trạng thái Nhân bản Theo Tệp (S2-08)](09-replication-status.md)
 - [10. Màn hình Tiến độ Tự phục hồi Dữ liệu (S3-08)](10-repair-progress.md)
 - [11. Màn hình Quản lý Vai trò & Quyền hạn – Role Editor (S1-10)](11-role-editor.md)
 - [12. Màn hình Nhật ký Kiểm toán – Audit Log Viewer (S2-06)](12-audit-log-viewer.md)
-
----
-
-## 4. Luồng mở rộng Stage 2 (Raft HA, Replication & Governance)
-
-- **Admin Shell (`role.manage`, `audit.view`, `cluster.view`):**
-  - Bổ sung tab **Vai trò (Roles)** ([11-role-editor.md](11-role-editor.md)) và tab **Nhật ký Audit** ([12-audit-log-viewer.md](12-audit-log-viewer.md)) bên cạnh Users, Groups, Grants.
-  - Màn hình **Cụm lưu trữ** nâng cấp thành [08-cluster-raft.md](08-cluster-raft.md) hiển thị 3 Metadata Nodes (Leader/Follower/Term) + 5 Data Servers, và liên kết sang màn hình **Tiến độ phục hồi** ([10-repair-progress.md](10-repair-progress.md)).
-- **File Browser (`item.list`):**
-  - Menu chuột phải trên tệp tin bổ sung mục **"🧬 Trạng thái bản sao..."** mở hộp thoại [09-replication-status.md](09-replication-status.md) để kiểm tra 3 bản sao của từng chunk 4 MB.

@@ -1,6 +1,7 @@
 # Trình duyệt tập tin & Cây thư mục (File Explorer View)
 
-> Thuộc giai đoạn **Stage 1 (MVP)** – Yêu cầu: **FR-02, FR-03**, liên kết với nhiệm vụ **[M2-11]**.
+> Thuộc giai đoạn **Stage 1 & Stage 2 (Final v2.0.0)** – Yêu cầu: **FR-02, FR-03**, liên kết với **[M2-11]**, **[S3-06 #71]**, **[S3-07 #72]**.  
+> **Mã nguồn triển khai:** `src/Dfs.Client.Desktop/Views/UserShellView.axaml`, `src/Dfs.Client.Desktop/Views/FileBrowserView.axaml`, `src/Dfs.Client.Desktop/ViewModels/FileBrowserViewModel.cs`.
 
 ---
 
@@ -116,8 +117,16 @@ Khi người dùng chọn một mục trong bảng danh sách và nhấp chuột
 
 ---
 
-## 6. Liên kết tài liệu
+## 6. Đồng bộ triển khai cuối (Final v2.0.0)
+- **Kiến trúc `UserShell`:** Thanh sidebar tối (`#0F172A`) bên trái hiển thị 2 mục điều hướng (`Tệp tin của tôi`, `Hàng đợi truyền tải`) có highlight nền xanh `#0284C7` cho tab đang mở và badge đếm số tác vụ truyền tải đang hoạt động.
+- **Toolbar thích ứng (`WrapPanel`):** Chứa đầy đủ các nút `Lên cấp`, `Thư mục mới`, `Tải xuống`, `📜 Lịch sử`, `🧬 Bản sao` (mở [09-replication-status.md](09-replication-status.md)), `Đổi tên`, `Di chuyển`, `Xóa`, `Làm mới (F5)` (gắn `HotKey="F5"`). Thao tác Upload tệp mới được đặt tập trung tại màn hình [03-transfers.md](03-transfers.md).
+- **Nhập đường dẫn trực tiếp:** Bấm nút `✏️` cạnh Breadcrumb để chuyển sang ô nhập đường dẫn thủ công; hỗ trợ phím `Enter` để điều hướng ngay và `Esc` để hủy.
+
+---
+
+## 7. Liên kết tài liệu
 - Sơ đồ luồng: [screen-flow.md](screen-flow.md)
 - Quản lý truyền tải: [03-transfers.md](03-transfers.md)
 - Lịch sử phiên bản: [04-version-history.md](04-version-history.md)
+- Trạng thái nhân bản theo tệp: [09-replication-status.md](09-replication-status.md)
 - Phân quyền chi tiết: [docs/rbac.md](../rbac.md)

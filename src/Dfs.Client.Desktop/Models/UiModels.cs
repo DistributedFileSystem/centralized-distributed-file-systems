@@ -312,40 +312,6 @@ public sealed class UiTransferItem : INotifyPropertyChanged
     }
 }
 
-public sealed class UiNodeItem
-{
-    public DataServerInfo Raw { get; }
-    public string NodeId => Raw.NodeId;
-    public string Address => Raw.Address;
-    public string StatusText => Raw.Status switch
-    {
-        DataServerStatus.Alive => "Healthy (Online)",
-        DataServerStatus.Dead => "Dead (Offline)",
-        _ => "Unknown"
-    };
-    public string StatusColor => Raw.Status switch
-    {
-        DataServerStatus.Alive => "#28A745",
-        _ => "#DC3545"
-    };
-    public string FormattedCapacity => FormatBytes(Raw.CapacityBytes);
-    public string FormattedFree => FormatBytes(Raw.FreeBytes);
-    public string FormattedChunks => $"{Raw.ChunkCount:N0} chunks";
-    public string LastHeartbeatString => Raw.LastHeartbeat.ToLocalTime().ToString("HH:mm:ss");
-
-    public UiNodeItem(DataServerInfo raw)
-    {
-        Raw = raw;
-    }
-
-    private static string FormatBytes(long bytes)
-    {
-        if (bytes < 1024) return $"{bytes} B";
-        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
-        return $"{bytes / (1024.0 * 1024.0):F2} MB";
-    }
-}
-
 public sealed record UiAdminOption(string Id, string DisplayLabel)
 {
     public override string ToString() => DisplayLabel;

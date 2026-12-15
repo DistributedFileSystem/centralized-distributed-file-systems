@@ -4,11 +4,12 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:Dfs.Client.Desktop.ViewModels"
         xmlns:views="using:Dfs.Client.Desktop.Views"
-        mc:Ignorable="d" d:DesignWidth="1180" d:DesignHeight="740"
+        mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="800"
         x:Class="Dfs.Client.Desktop.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="{Binding WindowTitle}"
-        Width="1180" Height="740"
+        Width="1280" Height="800"
+        MinWidth="1024" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI, Noto Sans, Ubuntu, -apple-system, sans-serif">
 

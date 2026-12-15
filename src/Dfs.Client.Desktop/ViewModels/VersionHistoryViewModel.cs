@@ -146,7 +146,7 @@ public sealed class VersionHistoryViewModel : ViewModelBase
             var rawList = await _client.ListVersionsAsync(_filePath);
             Versions.Clear();
 
-            if (rawList.Count == 1 && rawList[0].CreatedBy == "u-demo")
+            if (IsDemoFakeClient(_client) && rawList.Count == 1 && rawList[0].CreatedBy == "u-demo")
             {
                 LoadFallbackVersions();
                 return;
@@ -166,26 +166,36 @@ public sealed class VersionHistoryViewModel : ViewModelBase
             {
                 SelectedVersion = Versions[0];
             }
-            else
+            else if (IsDemoFakeClient(_client))
             {
                 LoadFallbackVersions();
             }
+            else
+            {
+                SelectedVersion = null;
+                StatusMessage = "Tệp này chưa có lịch sử phiên bản trên máy chủ.";
+                StatusIsError = false;
+            }
         }
-        catch (NotSupportedException)
+        catch (NotSupportedException) when (IsDemoFakeClient(_client))
         {
             LoadFallbackVersions();
         }
         catch (Exception ex)
         {
+            Versions.Clear();
+            SelectedVersion = null;
             StatusMessage = $"Không thể tải danh sách phiên bản: {ex.Message}";
             StatusIsError = true;
-            LoadFallbackVersions();
         }
         finally
         {
             IsLoading = false;
         }
     }
+
+    private static bool IsDemoFakeClient(IDfsClient client) =>
+        client.GetType().FullName?.StartsWith("Dfs.Fakes.", StringComparison.Ordinal) == true;
 
     public void LoadFallbackVersions()
     {
@@ -214,26 +224,43 @@ public sealed class VersionHistoryViewModel : ViewModelBase
         long remaining = _selectedVersion.Size;
         const long chunkSize = 4 * 1024 * 1024; // 4 MB
 
+        bool isDemoFake = IsDemoFakeClient(_client);
         for (int i = 0; i < count; i++)
         {
             long currentChunkSize = Math.Min(remaining, chunkSize);
             if (currentChunkSize <= 0) currentChunkSize = chunkSize;
             remaining -= currentChunkSize;
 
-            var hexId = Math.Abs(HashCode.Combine(_filePath, _selectedVersion.Version, i)).ToString("X8");
-            var shaHex = Convert.ToHexStringLower(
-                SHA256.HashData(Encoding.UTF8.GetBytes($"{_filePath}:{_selectedVersion.Version}:{i}")));
-
-            SelectedVersionChunks.Add(new UiChunkItem
+            if (isDemoFake)
             {
-                ChunkIndex = i,
-                ChunkId = $"c-{hexId.ToLowerInvariant()}",
-                ChunkSize = $"{currentChunkSize / (1024.0 * 1024.0):F1} MB",
-                DataServer = $"127.0.0.1:700{1 + (i % 5)}",
-                Sha256 = shaHex,
-                Progress = 100,
-                Status = "Đã xác thực SHA-256"
-            });
+                var hexId = Math.Abs(HashCode.Combine(_filePath, _selectedVersion.Version, i)).ToString("X8");
+                var shaHex = Convert.ToHexStringLower(
+                    SHA256.HashData(Encoding.UTF8.GetBytes($"{_filePath}:{_selectedVersion.Version}:{i}")));
+
+                SelectedVersionChunks.Add(new UiChunkItem
+                {
+                    ChunkIndex = i,
+                    ChunkId = $"c-{hexId.ToLowerInvariant()}",
+                    ChunkSize = $"{currentChunkSize / (1024.0 * 1024.0):F1} MB",
+                    DataServer = $"127.0.0.1:700{1 + (i % 5)}",
+                    Sha256 = shaHex,
+                    Progress = 100,
+                    Status = "Đã xác thực SHA-256"
+                });
+            }
+            else
+            {
+                SelectedVersionChunks.Add(new UiChunkItem
+                {
+                    ChunkIndex = i,
+                    ChunkId = $"Chunk #{i}",
+                    ChunkSize = $"{currentChunkSize / (1024.0 * 1024.0):F1} MB",
+                    DataServer = "Xem chi tiết ở Bản sao (Replication)",
+                    Sha256 = "Xác thực SHA-256 khi tải xuống",
+                    Progress = 100,
+                    Status = "Đã lưu trữ (Write-Once)"
+                });
+            }
         }
     }
 

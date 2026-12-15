@@ -58,6 +58,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        if (_currentPage is IDisposable currentDisposable)
+        {
+            currentDisposable.Dispose();
+        }
+
         if (_client is IDisposable disposable)
         {
             disposable.Dispose();
@@ -112,7 +117,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             // Ignore logout exceptions in UI
         }
 
-        LoginVm.Password = "";
+        LoginVm.ResetForLogout();
         CurrentPage = LoginVm;
         WindowTitle = "Centralized DFS - Đăng nhập";
     }

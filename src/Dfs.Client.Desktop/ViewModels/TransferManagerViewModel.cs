@@ -60,6 +60,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
     public string ActiveFilterHeader => $"Đang truyền ({Transfers.Count(t => t.IsActive)})";
     public string CompletedFilterHeader => $"Hoàn tất ({Transfers.Count(t => t.IsCompleted)})";
     public string ActiveCountText => Transfers.Count(t => t.IsActive).ToString();
+    public bool HasActiveTransfers => Transfers.Any(t => t.IsActive);
     public string TotalSpeedText => ComputeTotalSpeedText();
 
     public IEnumerable<UiTransferItem> FilteredTransfers => _filter switch
@@ -169,8 +170,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             if (param is UiTransferItem item)
             {
                 item.Cancel();
-                OnPropertyChanged(nameof(FilteredTransfers));
-                OnPropertyChanged(nameof(TotalSpeedText));
+                NotifyTransferCountsChanged();
             }
         });
 
@@ -297,15 +297,15 @@ public sealed class TransferManagerViewModel : ViewModelBase
             item.Chunks.Add(new UiChunkItem
             {
                 ChunkIndex = i,
-                ChunkSize = i == chunkCount - 1 ? $"{sizeMB - (i * 4):F1} MB" : "4.0 MB",
-                DataServer = $"DS-{(i % 5) + 1} (192.168.10.{11 + (i % 5)}:7001)",
+                ChunkSize = i == chunkCount - 1 ? $"{Math.Max(0.1, sizeMB - (i * 4)):F1} MB" : "4.0 MB",
+                DataServer = "Data Server (tự động phân bổ)",
                 Progress = 0,
                 Status = "Đang chờ gửi..."
             });
         }
 
         Transfers.Insert(0, item);
-        OnPropertyChanged(nameof(FilteredTransfers));
+        NotifyTransferCountsChanged();
         _ = StartTransferAsync(item);
     }
 
@@ -331,8 +331,8 @@ public sealed class TransferManagerViewModel : ViewModelBase
             OpenLocalDestination = openLocalDestination,
             Progress = 0,
             Status = "Đang đọc metadata từ máy chủ...",
-            Speed = "8.2 MB/s",
-            TargetServers = "5 Data Servers (Đọc song song)",
+            Speed = "0 MB/s",
+            TargetServers = "Data Servers (Đọc song song)",
             IsActive = true
         };
 
@@ -341,15 +341,15 @@ public sealed class TransferManagerViewModel : ViewModelBase
             item.Chunks.Add(new UiChunkItem
             {
                 ChunkIndex = i,
-                ChunkSize = "4.0 MB",
-                DataServer = $"DS-{(i % 5) + 1} (192.168.10.{11 + (i % 5)}:7001)",
+                ChunkSize = i == chunkCount - 1 ? $"{Math.Max(0.1, sizeMB - (i * 4)):F1} MB" : "4.0 MB",
+                DataServer = "Data Server (tự động phân bổ)",
                 Progress = 0,
                 Status = "Đang đọc..."
             });
         }
 
         Transfers.Insert(0, item);
-        OnPropertyChanged(nameof(FilteredTransfers));
+        NotifyTransferCountsChanged();
         _ = StartTransferAsync(item);
     }
 
@@ -367,7 +367,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
         item.Speed = "0 MB/s";
         item.EtaText = "--";
         item.Status = "Đang kết nối socket và truyền các khối...";
-        OnPropertyChanged(nameof(TotalSpeedText));
+        NotifyTransferCountsChanged();
 
         Func<Stream>? openLocalContent = null;
         Func<Stream>? openLocalDestination = null;
@@ -479,8 +479,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
         }
         finally
         {
-            OnPropertyChanged(nameof(FilteredTransfers));
-            OnPropertyChanged(nameof(TotalSpeedText));
+            NotifyTransferCountsChanged();
         }
     }
 
@@ -638,10 +637,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
         item.Speed = $"{mbPerSec:F1} MB/s";
         item.EtaText = FormatEta(bytesTransferred, totalBytes, safeElapsed);
         item.Status = isDownload ? $"Đang tải xuống ({pct}%)..." : $"Đang truyền dữ liệu ({pct}%)...";
-        if (isDownload)
-        {
-            UpdateChunkProgress(item, pct);
-        }
+        UpdateChunkProgress(item, pct);
         OnPropertyChanged(nameof(TotalSpeedText));
         return true;
     }
@@ -825,6 +821,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
         OnPropertyChanged(nameof(ActiveFilterHeader));
         OnPropertyChanged(nameof(CompletedFilterHeader));
         OnPropertyChanged(nameof(ActiveCountText));
+        OnPropertyChanged(nameof(HasActiveTransfers));
         OnPropertyChanged(nameof(TotalSpeedText));
     }
 
@@ -851,6 +848,6 @@ public sealed class TransferManagerViewModel : ViewModelBase
                 Transfers.RemoveAt(i);
             }
         }
-        OnPropertyChanged(nameof(FilteredTransfers));
+        NotifyTransferCountsChanged();
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using Dfs.Client.Desktop.ViewModels;
 
@@ -47,5 +48,40 @@ public partial class FileBrowserView : UserControl
 
             return new SaveFilePickResult(false, localPath);
         };
+    }
+
+    private void OnFileListDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (DataContext is not FileBrowserViewModel vm || vm.SelectedItem is null)
+        {
+            return;
+        }
+
+        if (vm.OpenItemCommand.CanExecute(vm.SelectedItem))
+        {
+            vm.OpenItemCommand.Execute(vm.SelectedItem);
+        }
+    }
+
+    private void OnManualPathKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not FileBrowserViewModel vm)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Enter)
+        {
+            if (vm.TogglePathEditModeCommand.CanExecute(null))
+            {
+                vm.TogglePathEditModeCommand.Execute(null);
+            }
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            vm.IsManualPathMode = false;
+            e.Handled = true;
+        }
     }
 }

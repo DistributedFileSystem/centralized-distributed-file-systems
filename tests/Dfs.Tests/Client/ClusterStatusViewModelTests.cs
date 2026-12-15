@@ -237,6 +237,39 @@ public class ClusterStatusViewModelTests
         Assert.NotEqual(m2Unknown.HealthBadgeBackground, m1Down.HealthBadgeBackground);
     }
 
+    [Fact]
+    public async Task LoadClusterStatusAsync_SetsHasQuorumWarning_WhenMajorityOfMetadataNodesAreDown()
+    {
+        var healthyQuorum = new ValueList<MetadataNodeInfo>(
+        [
+            new MetadataNodeInfo("m1", "192.168.10.11:7000", MetadataNodeRole.Leader, true, 5, MetadataNodeHealth.Alive),
+            new MetadataNodeInfo("m2", "192.168.10.12:7000", MetadataNodeRole.Follower, false, 5, MetadataNodeHealth.Alive),
+            new MetadataNodeInfo("m3", "192.168.10.13:7000", MetadataNodeRole.Follower, false, 5, MetadataNodeHealth.Down)
+        ]);
+        var lostQuorum = new ValueList<MetadataNodeInfo>(
+        [
+            new MetadataNodeInfo("m1", "192.168.10.11:7000", MetadataNodeRole.Follower, false, 5, MetadataNodeHealth.Alive),
+            new MetadataNodeInfo("m2", "192.168.10.12:7000", MetadataNodeRole.Follower, false, 5, MetadataNodeHealth.Down),
+            new MetadataNodeInfo("m3", "192.168.10.13:7000", MetadataNodeRole.Follower, false, 5, MetadataNodeHealth.Down)
+        ]);
+
+        var responses = new Queue<ClusterStatusResponse>(
+        [
+            new ClusterStatusResponse("req-1", SampleDataServers(), healthyQuorum),
+            new ClusterStatusResponse("req-2", SampleDataServers(), lostQuorum)
+        ]);
+
+        var stub = new StubClusterClient(() => Task.FromResult(responses.Dequeue()));
+        using var vm = new ClusterStatusViewModel(stub);
+
+        await vm.LoadClusterStatusAsync();
+        Assert.False(vm.HasQuorumWarning);
+        Assert.Contains("Stage 2", vm.ChunksSubtitle);
+
+        await vm.LoadClusterStatusAsync();
+        Assert.True(vm.HasQuorumWarning);
+    }
+
     private sealed class StubClusterClient(Func<Task<ClusterStatusResponse>> onClusterStatusDetails) : IDfsClient
     {
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken cancellationToken = default)

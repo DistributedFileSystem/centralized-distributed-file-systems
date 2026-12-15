@@ -116,4 +116,61 @@ public class LoginViewModelTests
         Assert.Equal("demo", successResponse.User.Username);
         Assert.False(vm.HasError);
     }
+
+    [Fact]
+    public async Task Login_WithInvalidCredentials_ShowsCleanUnauthorizedMessage()
+    {
+        var vm = CreateViewModel();
+        vm.Username = "demo";
+        vm.Password = "wrong-password";
+
+        vm.LoginCommand.Execute(null);
+        await ((AsyncRelayCommand)vm.LoginCommand).LastExecution;
+
+        Assert.True(vm.HasError);
+        Assert.Equal("Tên đăng nhập hoặc mật khẩu không chính xác.", vm.ErrorMessage);
+    }
+
+    [Fact]
+    public void ResetForLogout_ClearsSensitiveState_AndRespectsRememberMe()
+    {
+        var vm = CreateViewModel();
+        vm.Username = "alice";
+        vm.Password = "secret123";
+        vm.IsPasswordRevealed = true;
+        vm.ErrorMessage = "Some error";
+        vm.RememberMe = false;
+
+        vm.ResetForLogout();
+
+        Assert.Equal("", vm.Username);
+        Assert.Equal("", vm.Password);
+        Assert.False(vm.IsPasswordRevealed);
+        Assert.Equal("", vm.ErrorMessage);
+
+        vm.Username = "admin";
+        vm.Password = "admin123";
+        vm.RememberMe = true;
+
+        vm.ResetForLogout();
+
+        Assert.Equal("admin", vm.Username);
+        Assert.Equal("", vm.Password);
+    }
+
+    [Fact]
+    public void UserShell_ActiveTab_UpdatesSidebarHighlightBackgrounds()
+    {
+        var shell = new UserShellViewModel(_fakeClient, new UserRef("u-1", "alice"), () => { });
+
+        Assert.True(shell.IsFilesTab);
+        Assert.Equal("#0284C7", shell.FilesButtonBackground);
+        Assert.Equal("Transparent", shell.TransfersButtonBackground);
+
+        shell.NavigateTransfersCommand.Execute(null);
+
+        Assert.True(shell.IsTransfersTab);
+        Assert.Equal("Transparent", shell.FilesButtonBackground);
+        Assert.Equal("#0284C7", shell.TransfersButtonBackground);
+    }
 }

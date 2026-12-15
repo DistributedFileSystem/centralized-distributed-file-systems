@@ -92,12 +92,13 @@ public sealed class UiFileItem
 
     public string SizeString => IsFolder ? "-" : FormatBytes(Raw.Size);
     public string VersionString => IsFolder ? "-" : $"v{Raw.CurrentVersion}";
-    public string OwnerString => Raw.OwnerId;
+    public string OwnerString { get; }
     public string ModifiedString => Raw.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
-    public UiFileItem(ItemInfo raw)
+    public UiFileItem(ItemInfo raw, string? ownerDisplay = null)
     {
         Raw = raw;
+        OwnerString = string.IsNullOrWhiteSpace(ownerDisplay) ? raw.OwnerId : ownerDisplay;
     }
 
     private static string FormatBytes(long bytes)
@@ -458,6 +459,8 @@ public sealed class UiGrantItem
     public string Id { get; }
     public string RoleId { get; }
     public string RoleDisplay { get; }
+    public SubjectType? SubjectType { get; }
+    public string? SubjectId { get; }
     public string Subject { get; }
     public string SubjectDisplay { get; }
     public string TargetPath { get; }
@@ -470,6 +473,8 @@ public sealed class UiGrantItem
         Id = raw.Id;
         RoleId = raw.RoleId;
         RoleDisplay = string.IsNullOrWhiteSpace(roleName) ? raw.RoleId : roleName;
+        SubjectType = raw.SubjectType;
+        SubjectId = raw.SubjectId;
         Subject = $"{raw.SubjectType}: {raw.SubjectId}";
         SubjectDisplay = string.IsNullOrWhiteSpace(subjectDisplayName)
             ? Subject

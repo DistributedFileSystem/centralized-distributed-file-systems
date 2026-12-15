@@ -21,12 +21,12 @@ public sealed class TransferManagerViewModel : ViewModelBase
     private readonly IDfsClient? _client;
     private string _filter = "all";
     private string _unavailableAlert = "";
-    private string _newUploadPath = "/projects/dfs";
-    private string _newUploadFileName = "data_analysis_report.pdf";
+    private string _newUploadPath = "/";
+    private string _newUploadFileName = "";
     private string _newUploadLocalPath = "";
     private string _newUploadValidationError = "";
     private int _newUploadBaseVersion;
-    private long _newUploadSizeBytes = 12 * 1024 * 1024; // 12 MB
+    private long _newUploadSizeBytes;
     private bool _isUploadDialogOpen;
 
     public ObservableCollection<UiTransferItem> Transfers { get; } = [];
@@ -279,7 +279,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             FileName = fileName,
             DestinationPath = targetFile,
             Direction = "Upload",
-            SizeText = $"{sizeMB:F1} MB ({chunkCount} chunks)",
+            SizeText = FormatFileSize(sizeBytes),
             SizeBytes = sizeBytes,
             BaseVersion = baseVersion,
             LocalFilePath = localFilePath,
@@ -325,7 +325,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             FileName = localFileName,
             DestinationPath = dfsPath,
             Direction = "Download",
-            SizeText = $"{sizeMB:F1} MB ({chunkCount} chunks)",
+            SizeText = FormatFileSize(sizeBytes),
             Version = version,
             LocalFilePath = localFilePath,
             OpenLocalDestination = openLocalDestination,
@@ -387,9 +387,19 @@ public sealed class TransferManagerViewModel : ViewModelBase
                 {
                     return;
                 }
+
+                if (!IsDemoFakeClient(_client))
+                {
+                    throw new InvalidOperationException("Không thể tải tệp xuống từ máy chủ.");
+                }
             }
 
-            // Transfer progress simulation with cancellation checking
+            if (_client != null && !IsDemoFakeClient(_client))
+            {
+                throw new InvalidOperationException("Không thể thực hiện tác vụ truyền tải trên máy chủ hiện tại.");
+            }
+
+            // Transfer progress simulation only for FakeDfsClient / unit tests
             for (int p = 5; p <= 100; p += 5)
             {
                 ct.ThrowIfCancellationRequested();
@@ -837,6 +847,17 @@ public sealed class TransferManagerViewModel : ViewModelBase
             }
         }
         return totalMbPerSec > 0 ? $"{totalMbPerSec:F1} MB/s" : "0 MB/s";
+    }
+
+    private static bool IsDemoFakeClient(IDfsClient? client) =>
+        client is null || client.GetType().FullName?.StartsWith("Dfs.Fakes.", StringComparison.Ordinal) == true;
+
+    private static string FormatFileSize(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):F1} MB";
+        return $"{bytes / (1024.0 * 1024.0 * 1024.0):F2} GB";
     }
 
     private void ClearCompleted()

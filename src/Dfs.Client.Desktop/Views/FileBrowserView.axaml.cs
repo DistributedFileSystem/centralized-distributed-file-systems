@@ -1,6 +1,7 @@
 using System;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Dfs.Client.Desktop.ViewModels;
 
@@ -48,6 +49,35 @@ public partial class FileBrowserView : UserControl
 
             return new SaveFilePickResult(false, localPath);
         };
+    }
+
+    private async void OnBrowseUploadFileClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not FileBrowserViewModel vm) return;
+
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel?.StorageProvider == null)
+        {
+            vm.SetUploadLocalPath(null, "Trình chọn tệp hệ thống không khả dụng.");
+            return;
+        }
+
+        var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Chọn tệp để tải lên",
+            AllowMultiple = false
+        });
+
+        if (files.Count == 0) return;
+
+        var localPath = files[0].TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(localPath))
+        {
+            vm.SetUploadLocalPath(null, "Không thể lấy đường dẫn tệp cục bộ đã chọn.");
+            return;
+        }
+
+        vm.SetUploadLocalPath(localPath);
     }
 
     private void OnFileListDoubleTapped(object? sender, TappedEventArgs e)

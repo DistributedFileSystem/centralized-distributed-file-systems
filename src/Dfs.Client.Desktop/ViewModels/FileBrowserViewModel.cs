@@ -16,7 +16,9 @@ public sealed record SaveFilePickResult(bool Cancelled, string? LocalPath, strin
 public sealed class FileBrowserViewModel : ViewModelBase
 {
     private readonly IDfsClient _client;
-    private string _currentPath = "/projects";
+    private readonly UserRef? _currentUser;
+    private readonly bool _isSystemAdmin;
+    private string _currentPath = "/";
     private UiFileItem? _selectedItem;
     private string _statusText = "";
     private bool _isLoading;
@@ -30,6 +32,12 @@ public sealed class FileBrowserViewModel : ViewModelBase
     // Dialog states
     private bool _isCreateFolderDialogOpen;
     private string _newFolderName = "";
+
+    private bool _isUploadDialogOpen;
+    private string _uploadLocalPath = "";
+    private string _uploadFileName = "";
+    private long _uploadFileSizeBytes;
+    private string _uploadValidationError = "";
 
     private bool _isRenameDialogOpen;
     private string _renameNewName = "";
@@ -50,6 +58,15 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public ObservableCollection<UiDirectoryNode> RootNodes { get; } = [];
     public ObservableCollection<UiBreadcrumbItem> Breadcrumbs { get; } = [];
 
+    public bool IsSystemAdmin => _isSystemAdmin;
+    public string PersonalWorkspacePath => _currentUser != null && !string.IsNullOrWhiteSpace(_currentUser.Username)
+        ? $"/home/{_currentUser.Username}"
+        : "/";
+
+    public bool CanNavigateUp => !IsWorkspaceRoot(CurrentPath);
+    public ObservableCollection<UiDirectoryNode> SharedWorkspaces { get; } = [];
+    public bool HasNoSharedWorkspaces => SharedWorkspaces.Count == 0;
+
     public string CurrentPath
     {
         get => _currentPath;
@@ -58,6 +75,8 @@ public sealed class FileBrowserViewModel : ViewModelBase
             if (SetProperty(ref _currentPath, value))
             {
                 RebuildBreadcrumbs(value);
+                OnPropertyChanged(nameof(CanNavigateUp));
+                OnPropertyChanged(nameof(UploadDestinationDisplay));
             }
         }
     }
@@ -171,6 +190,63 @@ public sealed class FileBrowserViewModel : ViewModelBase
         set => SetProperty(ref _isCreateFolderDialogOpen, value);
     }
 
+    public bool IsUploadDialogOpen
+    {
+        get => _isUploadDialogOpen;
+        set
+        {
+            if (SetProperty(ref _isUploadDialogOpen, value))
+            {
+                OnPropertyChanged(nameof(UploadDestinationDisplay));
+            }
+        }
+    }
+
+    public string UploadLocalPath
+    {
+        get => _uploadLocalPath;
+        private set
+        {
+            if (SetProperty(ref _uploadLocalPath, value))
+            {
+                OnPropertyChanged(nameof(CanConfirmUpload));
+            }
+        }
+    }
+
+    public string UploadFileName
+    {
+        get => _uploadFileName;
+        private set
+        {
+            if (SetProperty(ref _uploadFileName, value))
+            {
+                OnPropertyChanged(nameof(HasUploadFileName));
+            }
+        }
+    }
+
+    public bool HasUploadFileName => !string.IsNullOrWhiteSpace(_uploadFileName);
+
+    public string UploadValidationError
+    {
+        get => _uploadValidationError;
+        private set
+        {
+            if (SetProperty(ref _uploadValidationError, value))
+            {
+                OnPropertyChanged(nameof(HasUploadValidationError));
+                OnPropertyChanged(nameof(CanConfirmUpload));
+            }
+        }
+    }
+
+    public bool HasUploadValidationError => !string.IsNullOrWhiteSpace(_uploadValidationError);
+    public bool CanConfirmUpload => !string.IsNullOrWhiteSpace(_uploadLocalPath) && !HasUploadValidationError;
+    public string UploadDestinationDisplay => string.IsNullOrWhiteSpace(CurrentPath) || CurrentPath == "/"
+        ? "Tệp của tôi"
+        : $"Tệp của tôi / {CurrentPath.Trim('/').Replace("/", " / ")}";
+
     public string NewFolderName
     {
         get => _newFolderName;
@@ -258,6 +334,10 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public ICommand ConfirmCreateFolderCommand { get; }
     public ICommand CancelCreateFolderCommand { get; }
 
+    public ICommand OpenUploadDialogCommand { get; }
+    public ICommand ConfirmUploadCommand { get; }
+    public ICommand CancelUploadDialogCommand { get; }
+
     public ICommand OpenRenameDialogCommand { get; }
     public ICommand ConfirmRenameCommand { get; }
     public ICommand CancelRenameCommand { get; }
@@ -282,22 +362,35 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public Action<UiFileItem>? DownloadRequested { get; set; }
     public Action<string, string, long, int>? DownloadVersionRequested { get; set; }
     public Action<string, string, long, int, string?>? DownloadToPathRequested { get; set; }
+    public Action<string, string, long, int, string>? UploadRequested { get; set; }
     public Func<string, Task<string?>>? PickSaveFilePathAsync { get; set; }
     public Func<string, Task<SaveFilePickResult>>? PickSaveFileAsync { get; set; }
 
-    public FileBrowserViewModel(IDfsClient client)
+    public FileBrowserViewModel(IDfsClient client, UserRef? currentUser = null, bool isSystemAdmin = false)
     {
         _client = client;
+        _currentUser = currentUser;
+        _isSystemAdmin = isSystemAdmin;
 
-        // Initialize TreeView Root
-        var root = new UiDirectoryNode("/", "/") { IsExpanded = true };
-        if (IsDemoFakeClient(_client))
+        // Initialize Workspace Tree Roots (KHÔNG GIAN LÀM VIỆC — Linux Home Model)
+        if (_isSystemAdmin)
         {
+            var systemRoot = new UiDirectoryNode("Hệ thống tệp gốc (/ — Root)", "/") { IsExpanded = true };
+            RootNodes.Add(systemRoot);
+        }
+        else if (IsDemoFakeClient(_client))
+        {
+            var root = new UiDirectoryNode("~ (Owner)", "/") { IsExpanded = true };
             var projects = new UiDirectoryNode("projects", "/projects") { IsExpanded = true };
             projects.Children.Add(new UiDirectoryNode("dfs", "/projects/dfs"));
             root.Children.Add(projects);
+            RootNodes.Add(root);
         }
-        RootNodes.Add(root);
+        else
+        {
+            var personalRoot = new UiDirectoryNode("~ (Owner)", PersonalWorkspacePath) { IsExpanded = true };
+            RootNodes.Add(personalRoot);
+        }
 
         RebuildBreadcrumbs(CurrentPath);
 
@@ -354,6 +447,21 @@ public sealed class FileBrowserViewModel : ViewModelBase
         });
         ConfirmCreateFolderCommand = new RelayCommand(async () => await ExecuteCreateFolderAsync());
         CancelCreateFolderCommand = new RelayCommand(() => IsCreateFolderDialogOpen = false);
+
+        OpenUploadDialogCommand = new RelayCommand(() =>
+        {
+            UploadLocalPath = "";
+            UploadFileName = "";
+            _uploadFileSizeBytes = 0;
+            UploadValidationError = "";
+            IsUploadDialogOpen = true;
+        });
+        CancelUploadDialogCommand = new RelayCommand(() =>
+        {
+            UploadValidationError = "";
+            IsUploadDialogOpen = false;
+        });
+        ConfirmUploadCommand = new RelayCommand(ExecuteConfirmUpload);
 
         OpenRenameDialogCommand = new RelayCommand(param =>
         {
@@ -433,6 +541,46 @@ public sealed class FileBrowserViewModel : ViewModelBase
         CloseReplicationStatusDialogCommand = new RelayCommand(CloseReplicationStatusDialog);
     }
 
+    public async Task LoadInitialWorkspaceAsync()
+    {
+        if (_isSystemAdmin || _currentUser is null || IsDemoFakeClient(_client))
+        {
+            await LoadDirectoryAsync("/");
+            return;
+        }
+
+        // Try Linux Home Workspace /home/{username}, then /users/{username}, then fallback to "/"
+        try
+        {
+            await _client.ListDirAsync(PersonalWorkspacePath);
+            await LoadDirectoryAsync(PersonalWorkspacePath);
+            return;
+        }
+        catch (DfsException ex) when (ex.Code == ErrorCode.NotFound)
+        {
+            var altPath = $"/users/{_currentUser.Username}";
+            try
+            {
+                await _client.ListDirAsync(altPath);
+                RootNodes.Clear();
+                RootNodes.Add(new UiDirectoryNode("~ (Owner)", altPath) { IsExpanded = true });
+                await LoadDirectoryAsync(altPath);
+                return;
+            }
+            catch
+            {
+                RootNodes.Clear();
+                RootNodes.Add(new UiDirectoryNode("~ (Owner)", "/") { IsExpanded = true });
+                await LoadDirectoryAsync("/");
+                return;
+            }
+        }
+        catch
+        {
+            await LoadDirectoryAsync("/");
+        }
+    }
+
     public async Task LoadDirectoryAsync(string path)
     {
         if (IsLoading) return;
@@ -447,7 +595,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             Items.Clear();
             foreach (var item in results.OrderByDescending(i => i.Kind == ItemKind.Folder).ThenBy(i => i.Name))
             {
-                Items.Add(new UiFileItem(item));
+                Items.Add(CreateUiFileItem(item));
             }
 
             CurrentPath = path;
@@ -469,12 +617,12 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 ErrorCode.Unauthorized => "Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.",
                 _ => $"Lỗi duyệt thư mục: {ex.Message} ({ex.Code})"
             }, isError: true);
-            StatusText = $"Lỗi: {ex.Message}";
+            StatusText = "Không thể tải thư mục.";
         }
         catch (Exception ex)
         {
             ShowNotification($"Lỗi tải thư mục: {ex.Message}", isError: true);
-            StatusText = $"Lỗi: {ex.Message}";
+            StatusText = "Không thể tải thư mục.";
         }
         finally
         {
@@ -482,14 +630,122 @@ public sealed class FileBrowserViewModel : ViewModelBase
         }
     }
 
+    public void SetUploadLocalPath(string? localPath, string? overrideError = null)
+    {
+        if (!string.IsNullOrWhiteSpace(overrideError))
+        {
+            UploadValidationError = overrideError;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(localPath) || !File.Exists(localPath))
+        {
+            UploadLocalPath = "";
+            UploadFileName = "";
+            _uploadFileSizeBytes = 0;
+            UploadValidationError = "Vui lòng chọn một tệp hợp lệ từ máy tính.";
+            return;
+        }
+
+        var fileInfo = new FileInfo(localPath);
+        UploadLocalPath = localPath;
+        UploadFileName = fileInfo.Name;
+        _uploadFileSizeBytes = fileInfo.Length;
+        UploadValidationError = "";
+    }
+
+    private void ExecuteConfirmUpload()
+    {
+        if (string.IsNullOrWhiteSpace(UploadLocalPath) || !File.Exists(UploadLocalPath))
+        {
+            UploadValidationError = "Vui lòng chọn tệp từ nút Chọn tệp trước khi tải lên.";
+            return;
+        }
+
+        var fileName = string.IsNullOrWhiteSpace(UploadFileName)
+            ? Path.GetFileName(UploadLocalPath)
+            : UploadFileName;
+        var existing = Items.FirstOrDefault(i =>
+            !i.IsFolder && string.Equals(i.Name, fileName, StringComparison.OrdinalIgnoreCase));
+        var baseVersion = existing?.Raw.CurrentVersion ?? 0;
+        var targetFolder = string.IsNullOrWhiteSpace(CurrentPath) ? "/" : CurrentPath;
+
+        IsUploadDialogOpen = false;
+        UploadRequested?.Invoke(fileName, targetFolder, _uploadFileSizeBytes, baseVersion, UploadLocalPath);
+        ShowNotification($"Đã bắt đầu tải lên '{fileName}' vào {UploadDestinationDisplay}.", isError: false);
+    }
+
+    private UiFileItem CreateUiFileItem(ItemInfo item)
+    {
+        string? ownerDisplay = null;
+        if (_currentUser != null &&
+            (string.Equals(item.OwnerId, _currentUser.Id, StringComparison.Ordinal)
+             || string.Equals(item.OwnerId, _currentUser.Username, StringComparison.OrdinalIgnoreCase)))
+        {
+            ownerDisplay = $"{_currentUser.Username} (Bạn)";
+        }
+
+        return new UiFileItem(item, ownerDisplay);
+    }
+
+    private bool IsWorkspaceRoot(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path == "/")
+        {
+            return true;
+        }
+
+        if (_isSystemAdmin)
+        {
+            return false;
+        }
+
+        var normalized = path.TrimEnd('/');
+        if (string.Equals(normalized, PersonalWorkspacePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 2 &&
+            (string.Equals(segments[0], "home", StringComparison.OrdinalIgnoreCase)
+             || string.Equals(segments[0], "users", StringComparison.OrdinalIgnoreCase)
+             || string.Equals(segments[0], "groups", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
     private void RebuildBreadcrumbs(string path)
     {
         Breadcrumbs.Clear();
-        Breadcrumbs.Add(new UiBreadcrumbItem("🏠 Root", "/", path == "/"));
+        var normalized = string.IsNullOrWhiteSpace(path) ? "/" : path.TrimEnd('/');
+        if (string.IsNullOrEmpty(normalized)) normalized = "/";
 
-        if (string.IsNullOrEmpty(path) || path == "/") return;
+        if (!_isSystemAdmin && normalized.StartsWith(PersonalWorkspacePath, StringComparison.OrdinalIgnoreCase) && PersonalWorkspacePath != "/")
+        {
+            var isRoot = string.Equals(normalized, PersonalWorkspacePath, StringComparison.OrdinalIgnoreCase);
+            Breadcrumbs.Add(new UiBreadcrumbItem("Không gian của tôi (~)", PersonalWorkspacePath, isRoot));
+            if (isRoot) return;
 
-        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var rest = normalized[PersonalWorkspacePath.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var curPersonal = PersonalWorkspacePath;
+            for (int i = 0; i < rest.Length; i++)
+            {
+                curPersonal += "/" + rest[i];
+                Breadcrumbs.Add(new UiBreadcrumbItem(rest[i], curPersonal, i == rest.Length - 1));
+            }
+            return;
+        }
+
+        var rootLabel = _isSystemAdmin ? "Hệ thống tệp gốc (/)" : "Không gian của tôi (~)";
+        Breadcrumbs.Add(new UiBreadcrumbItem(rootLabel, "/", normalized == "/"));
+
+        if (normalized == "/") return;
+
+        var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
         var cur = "";
         for (int i = 0; i < parts.Length; i++)
         {
@@ -589,9 +845,8 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     private async Task NavigateUpAsync()
     {
-        if (string.IsNullOrEmpty(CurrentPath) || CurrentPath == "/")
+        if (!CanNavigateUp)
         {
-            await LoadDirectoryAsync("/");
             return;
         }
 

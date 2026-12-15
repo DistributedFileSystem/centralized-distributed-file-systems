@@ -9,10 +9,14 @@ public sealed class UserShellViewModel : ViewModelBase
 {
     private readonly IDfsClient _client;
     private readonly Action _onLogout;
+    private readonly Action? _onSwitchToAdminShell;
     private string _activeTab = "files";
     private object _currentPage;
 
     public UserRef CurrentUser { get; }
+    public bool IsSystemAdmin { get; }
+    public string RoleBadgeText { get; }
+    public bool CanSwitchToAdmin { get; }
 
     public string ActiveTab
     {
@@ -45,15 +49,27 @@ public sealed class UserShellViewModel : ViewModelBase
 
     public ICommand NavigateFilesCommand { get; }
     public ICommand NavigateTransfersCommand { get; }
+    public ICommand SwitchToAdminCommand { get; }
     public ICommand LogoutCommand { get; }
 
-    public UserShellViewModel(IDfsClient client, UserRef user, Action onLogout)
+    public UserShellViewModel(
+        IDfsClient client,
+        UserRef user,
+        Action onLogout,
+        bool isSystemAdmin = false,
+        string roleBadgeText = "USER",
+        bool canSwitchToAdmin = false,
+        Action? onSwitchToAdminShell = null)
     {
         _client = client;
         CurrentUser = user;
         _onLogout = onLogout;
+        IsSystemAdmin = isSystemAdmin;
+        RoleBadgeText = string.IsNullOrWhiteSpace(roleBadgeText) ? "USER" : roleBadgeText;
+        CanSwitchToAdmin = canSwitchToAdmin && onSwitchToAdminShell is not null;
+        _onSwitchToAdminShell = onSwitchToAdminShell;
 
-        FileBrowserVm = new FileBrowserViewModel(_client);
+        FileBrowserVm = new FileBrowserViewModel(_client, user, isSystemAdmin);
         TransferManagerVm = new TransferManagerViewModel(_client);
 
         FileBrowserVm.DownloadRequested = item =>
@@ -67,6 +83,10 @@ public sealed class UserShellViewModel : ViewModelBase
         FileBrowserVm.DownloadToPathRequested = (path, localFileName, size, version, localFilePath) =>
         {
             TransferManagerVm.QueueNewDownload(path, localFileName, size, version, localFilePath);
+        };
+        FileBrowserVm.UploadRequested = (fileName, destinationFolder, sizeBytes, baseVersion, localFilePath) =>
+        {
+            TransferManagerVm.QueueNewUpload(fileName, destinationFolder, sizeBytes, baseVersion, localFilePath);
         };
 
         _currentPage = FileBrowserVm;
@@ -84,8 +104,9 @@ public sealed class UserShellViewModel : ViewModelBase
             CurrentPage = TransferManagerVm;
         });
 
+        SwitchToAdminCommand = new RelayCommand(() => _onSwitchToAdminShell?.Invoke());
         LogoutCommand = new RelayCommand(() => _onLogout());
 
-        _ = FileBrowserVm.LoadDirectoryAsync("/projects");
+        _ = FileBrowserVm.LoadInitialWorkspaceAsync();
     }
 }

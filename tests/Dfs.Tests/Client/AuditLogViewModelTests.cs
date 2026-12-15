@@ -397,14 +397,11 @@ public sealed class AuditLogViewModelTests
     }
 
     [Theory]
-    [InlineData(0, true, false, false, true)]   // Admin + auto -> AdminShell
-    [InlineData(2, true, false, false, true)]   // Admin + admin -> AdminShell
-    [InlineData(0, false, true, false, true)]   // Auditor + auto -> AdminShell (Audit view)
-    [InlineData(2, false, true, false, true)]   // Auditor + admin -> AdminShell (Audit view)
-    [InlineData(0, false, false, false, false)] // Regular user + auto -> UserShell
-    [InlineData(2, false, false, false, false)] // Regular user + admin -> UserShell (blocked from AdminShell)
+    [InlineData(true, false, false, true)]   // Admin -> AdminShell
+    [InlineData(false, true, false, true)]   // Auditor -> AdminShell (Audit view)
+    [InlineData(false, false, true, true)]   // ClusterView only -> AdminShell
+    [InlineData(false, false, false, false)] // Regular user -> UserShell
     public async Task MainViewModel_LoginRouting_EnforcesPermissionsForAdminAuditorAndRegularUser(
-        int modeIndex,
         bool isAdmin,
         bool isAuditor,
         bool hasClusterOnly,
@@ -441,7 +438,6 @@ public sealed class AuditLogViewModelTests
         using var mainVm = new MainViewModel(stub);
         mainVm.LoginVm.Username = "tester";
         mainVm.LoginVm.Password = "pass";
-        mainVm.LoginVm.SelectedModeIndex = modeIndex;
 
         await ((AsyncRelayCommand)mainVm.LoginVm.LoginCommand).ExecuteAsync(null);
 

@@ -231,6 +231,39 @@ public sealed class AdminPanelViewModel : ViewModelBase
         set => SetProperty(ref _isAddMemberDialogOpen, value);
     }
 
+    private string _grantFilter = "all"; // "all" | "group" | "user"
+
+    public string GrantFilter
+    {
+        get => _grantFilter;
+        set
+        {
+            if (SetProperty(ref _grantFilter, value))
+            {
+                OnPropertyChanged(nameof(FilteredGrants));
+                OnPropertyChanged(nameof(IsFilteredGrantsEmpty));
+                OnPropertyChanged(nameof(AllGrantFilterBackground));
+                OnPropertyChanged(nameof(GroupGrantFilterBackground));
+                OnPropertyChanged(nameof(UserGrantFilterBackground));
+            }
+        }
+    }
+
+    public string AllGrantFilterBackground => _grantFilter == "all" ? "#E0F2FE" : "Transparent";
+    public string GroupGrantFilterBackground => _grantFilter == "group" ? "#E0F2FE" : "Transparent";
+    public string UserGrantFilterBackground => _grantFilter == "user" ? "#E0F2FE" : "Transparent";
+
+    public IEnumerable<UiGrantItem> FilteredGrants => _grantFilter switch
+    {
+        "group" => Grants.Where(g => g.SubjectType == SubjectType.Group || g.Subject.StartsWith("Group:", StringComparison.OrdinalIgnoreCase)),
+        "user" => Grants.Where(g => g.SubjectType == SubjectType.User || g.Subject.StartsWith("User:", StringComparison.OrdinalIgnoreCase)),
+        _ => Grants
+    };
+
+    public bool IsFilteredGrantsEmpty => !FilteredGrants.Any();
+
+    public ObservableCollection<string> AvailableGrantFolders { get; } = [];
+
     public UiGroupItem? SelectedGroup
     {
         get => _selectedGroup;
@@ -239,11 +272,24 @@ public sealed class AdminPanelViewModel : ViewModelBase
             if (SetProperty(ref _selectedGroup, value))
             {
                 OnPropertyChanged(nameof(HasSelectedGroup));
+                OnPropertyChanged(nameof(SelectedGroupGrants));
+                OnPropertyChanged(nameof(HasSelectedGroupGrants));
+                OnPropertyChanged(nameof(IsSelectedGroupGrantsEmpty));
             }
         }
     }
 
     public bool HasSelectedGroup => _selectedGroup != null;
+
+    public IEnumerable<UiGrantItem> SelectedGroupGrants => _selectedGroup == null
+        ? []
+        : Grants.Where(g =>
+            (g.SubjectType == SubjectType.Group && string.Equals(g.SubjectId, _selectedGroup.Id, StringComparison.Ordinal))
+            || string.Equals(g.Subject, $"Group: {_selectedGroup.Id}", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(g.Subject, $"Group: {_selectedGroup.Name}", StringComparison.OrdinalIgnoreCase));
+
+    public bool HasSelectedGroupGrants => SelectedGroupGrants.Any();
+    public bool IsSelectedGroupGrantsEmpty => HasSelectedGroup && !HasSelectedGroupGrants;
 
     public int TotalUsersCount => Users.Count;
     public int ActiveUsersCount => Users.Count(u => !u.Disabled);
@@ -373,6 +419,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ICommand OpenCreateGroupDialogCommand { get; }
     public ICommand ConfirmCreateGroupCommand { get; }
     public ICommand CancelCreateGroupCommand { get; }
+    public ICommand DeleteGroupCommand { get; }
 
     public ICommand OpenAddMemberDialogCommand { get; }
     public ICommand ConfirmAddMemberCommand { get; }
@@ -381,6 +428,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
     // Grant Commands
     public ICommand OpenCreateGrantDialogCommand { get; }
+    public ICommand OpenCreateGrantForGroupCommand { get; }
+    public ICommand SetGrantFilterCommand { get; }
+    public ICommand GoToGroupGrantsTabCommand { get; }
     public ICommand ConfirmCreateGrantCommand { get; }
     public ICommand CancelCreateGrantCommand { get; }
     public ICommand RevokeGrantCommand { get; }
@@ -431,6 +481,14 @@ public sealed class AdminPanelViewModel : ViewModelBase
         });
         ConfirmCreateGroupCommand = new RelayCommand(async () => await ExecuteCreateGroupAsync());
         CancelCreateGroupCommand = new RelayCommand(() => IsCreateGroupDialogOpen = false);
+        DeleteGroupCommand = new RelayCommand(async param =>
+        {
+            var target = param as UiGroupItem ?? SelectedGroup;
+            if (target != null)
+            {
+                await ExecuteDeleteGroupAsync(target);
+            }
+        });
 
         OpenAddMemberDialogCommand = new RelayCommand(param =>
         {
@@ -461,6 +519,26 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
         // Grant
         OpenCreateGrantDialogCommand = new RelayCommand(async () => await OpenCreateGrantDialogAsync());
+        OpenCreateGrantForGroupCommand = new RelayCommand(async param =>
+        {
+            var target = param as UiGroupItem ?? SelectedGroup;
+            if (target != null)
+            {
+                await OpenCreateGrantDialogForGroupAsync(target);
+            }
+        });
+        SetGrantFilterCommand = new RelayCommand(param =>
+        {
+            if (param is string filter)
+            {
+                GrantFilter = filter;
+            }
+        });
+        GoToGroupGrantsTabCommand = new RelayCommand(() =>
+        {
+            GrantFilter = "group";
+            SelectedTabIndex = 2;
+        });
         ConfirmCreateGrantCommand = new RelayCommand(async () => await ExecuteCreateGrantAsync());
         CancelCreateGrantCommand = new RelayCommand(() => IsCreateGrantDialogOpen = false);
 
@@ -565,6 +643,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
             await RoleEditorVm.LoadRolesAsync();
         }
 
+        await LoadAvailableGrantFoldersAsync();
+
         GrantSubjectType = "User";
         RebuildGrantSubjectOptions();
         SelectedGrantRole = RoleEditorVm.Roles.FirstOrDefault(r => r.Id == BuiltInRoles.EditorId)
@@ -572,9 +652,103 @@ public sealed class AdminPanelViewModel : ViewModelBase
         if (SelectedGrantRole == null)
         {
             GrantRoleId = BuiltInRoles.EditorId;
-            GrantPath = "/projects";
+            GrantPath = AvailableGrantFolders.FirstOrDefault() ?? "/projects";
         }
         IsCreateGrantDialogOpen = true;
+    }
+
+    private async Task LoadAvailableGrantFoldersAsync()
+    {
+        try
+        {
+            var rootItems = await _client.ListDirAsync("/");
+            AvailableGrantFolders.Clear();
+            foreach (var folder in rootItems.Where(i => i.Kind == ItemKind.Folder).OrderBy(i => i.Path))
+            {
+                AvailableGrantFolders.Add(folder.Path);
+            }
+        }
+        catch
+        {
+            // Ignore when backend denies or offline fake doesn't list "/"
+        }
+    }
+
+    private async Task OpenCreateGrantDialogForGroupAsync(UiGroupItem group)
+    {
+        if (RoleEditorVm.Roles.Count == 0)
+        {
+            await RoleEditorVm.LoadRolesAsync();
+        }
+
+        SelectedGroup = group;
+        GrantSubjectType = "Group";
+        RebuildGrantSubjectOptions();
+        SelectedGrantSubject = GrantSubjectOptions.FirstOrDefault(o =>
+            string.Equals(o.Id, group.Id, StringComparison.Ordinal))
+            ?? GrantSubjectOptions.FirstOrDefault();
+        if (SelectedGrantSubject is null)
+        {
+            GrantSubjectId = group.Id;
+        }
+
+        SelectedGrantRole = RoleEditorVm.Roles.FirstOrDefault(r => r.Id == BuiltInRoles.EditorId)
+            ?? RoleEditorVm.Roles.FirstOrDefault();
+        if (SelectedGrantRole == null)
+        {
+            GrantRoleId = BuiltInRoles.EditorId;
+            GrantPath = "/projects";
+        }
+
+        IsCreateGrantDialogOpen = true;
+    }
+
+    private async Task ExecuteDeleteGroupAsync(UiGroupItem group)
+    {
+        try
+        {
+            try
+            {
+                await _client.DeleteGroupAsync(group.Id);
+            }
+            catch (NotSupportedException) when (IsDemoFakeClient(_client))
+            {
+                // Offline demo fallback for FakeDfsClient
+            }
+
+            Groups.Remove(group);
+            for (int i = Grants.Count - 1; i >= 0; i--)
+            {
+                var g = Grants[i];
+                if ((g.SubjectType == SubjectType.Group && string.Equals(g.SubjectId, group.Id, StringComparison.Ordinal))
+                    || string.Equals(g.Subject, $"Group: {group.Id}", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(g.Subject, $"Group: {group.Name}", StringComparison.OrdinalIgnoreCase))
+                {
+                    Grants.RemoveAt(i);
+                }
+            }
+
+            foreach (var user in Users)
+            {
+                user.GroupIds.Remove(group.Id);
+                user.GroupIds.Remove(group.Name);
+            }
+
+            if (ReferenceEquals(SelectedGroup, group))
+            {
+                SelectedGroup = Groups.FirstOrDefault();
+            }
+
+            ResolveUserAndGroupDisplayNames();
+            RebuildCreateUserGroupOptions();
+            RebuildGrantSubjectOptions();
+            NotifyListStates();
+            SetStatus($"Đã xóa nhóm '{group.Name}' thành công.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Lỗi xóa nhóm: {ex.Message}", isError: true);
+        }
     }
 
     private async Task ExecuteCreateUserAsync()
@@ -1021,6 +1195,11 @@ public sealed class AdminPanelViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsUsersEmpty));
         OnPropertyChanged(nameof(IsGroupsEmpty));
         OnPropertyChanged(nameof(IsGrantsEmpty));
+        OnPropertyChanged(nameof(FilteredGrants));
+        OnPropertyChanged(nameof(IsFilteredGrantsEmpty));
+        OnPropertyChanged(nameof(SelectedGroupGrants));
+        OnPropertyChanged(nameof(HasSelectedGroupGrants));
+        OnPropertyChanged(nameof(IsSelectedGroupGrantsEmpty));
         OnPropertyChanged(nameof(TotalUsersCount));
         OnPropertyChanged(nameof(ActiveUsersCount));
         OnPropertyChanged(nameof(DisabledUsersCount));

@@ -1,9 +1,7 @@
 using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using Dfs.Client.Core;
 using Dfs.Shared.Client;
 using Dfs.Shared.Messages;
 
@@ -11,24 +9,16 @@ namespace Dfs.Client.Desktop.ViewModels;
 
 public sealed class LoginViewModel : ViewModelBase
 {
-    private static readonly string DefaultStateFilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "CentralizedDfs",
-        "login_state.json");
-
     private IDfsClient _client;
     private readonly Action<LoginResponse, string> _onLoginSuccess;
     private readonly Func<string, IDfsClient>? _resolveClientForEndpoint;
-    private readonly string? _stateFilePath;
 
     private string? _username = "";
     private string? _password = "";
-    private string _endpoint = "127.0.0.1:7000";
-    private bool _rememberMe = true;
+    private string _endpoint;
     private bool _isPasswordRevealed;
     private string _errorMessage = "";
     private bool _isBusy;
-    private int _selectedModeIndex = 0; // 0: Auto, 1: User Client, 2: Admin Panel
 
     public string? Username
     {
@@ -48,12 +38,6 @@ public sealed class LoginViewModel : ViewModelBase
         set => SetProperty(ref _endpoint, value);
     }
 
-    public bool RememberMe
-    {
-        get => _rememberMe;
-        set => SetProperty(ref _rememberMe, value);
-    }
-
     public bool IsPasswordRevealed
     {
         get => _isPasswordRevealed;
@@ -68,7 +52,7 @@ public sealed class LoginViewModel : ViewModelBase
     }
 
     public char PasswordChar => _isPasswordRevealed ? '\0' : '•';
-    public string RevealButtonText => _isPasswordRevealed ? "🙈 Ẩn" : "👁️ Hiện";
+    public string RevealButtonText => _isPasswordRevealed ? "Ẩn" : "Hiện";
 
     public string ErrorMessage
     {
@@ -88,19 +72,6 @@ public sealed class LoginViewModel : ViewModelBase
         set => SetProperty(ref _isBusy, value);
     }
 
-    public int SelectedModeIndex
-    {
-        get => _selectedModeIndex;
-        set => SetProperty(ref _selectedModeIndex, value);
-    }
-
-    public IReadOnlyList<string> AvailableModes { get; } = new[]
-    {
-        "🔄 Tự động (Theo quyền tài khoản)",
-        "📁 User Client (Giao diện Người dùng)",
-        "🛡️ Admin Panel (Giao diện Quản trị viên)"
-    };
-
     public ICommand LoginCommand { get; }
     public ICommand TogglePasswordRevealCommand { get; }
     public ICommand DismissErrorCommand { get; }
@@ -113,15 +84,16 @@ public sealed class LoginViewModel : ViewModelBase
     public LoginViewModel(
         IDfsClient client,
         Action<LoginResponse, string> onLoginSuccess,
-        Func<string, IDfsClient>? resolveClientForEndpoint = null,
-        string? stateFilePath = null)
+        Func<string, IDfsClient>? resolveClientForEndpoint = null)
     {
         _client = client;
         _onLoginSuccess = onLoginSuccess;
         _resolveClientForEndpoint = resolveClientForEndpoint;
-        _stateFilePath = stateFilePath is null
-            ? DefaultStateFilePath
-            : (string.IsNullOrWhiteSpace(stateFilePath) ? null : stateFilePath);
+
+        var configuredEndpoints = DfsClientOptions.FromEnvironment().MetadataEndpoints;
+        _endpoint = configuredEndpoints.Count > 0
+            ? string.Join(",", configuredEndpoints)
+            : DfsClientOptions.DefaultEndpoint;
 
         if (IsDemoFakeClient(_client))
         {
@@ -129,92 +101,17 @@ public sealed class LoginViewModel : ViewModelBase
             _password = "demo";
         }
 
-        LoadSavedState();
-
-        LoginCommand = new AsyncRelayCommand(async () =>
-        {
-            var mode = SelectedModeIndex switch
-            {
-                1 => "user",
-                2 => "admin",
-                _ => "auto"
-            };
-            await ExecuteLoginAsync(mode);
-        });
-
+        LoginCommand = new AsyncRelayCommand(() => ExecuteLoginAsync("auto"));
         TogglePasswordRevealCommand = new RelayCommand(() => IsPasswordRevealed = !IsPasswordRevealed);
         DismissErrorCommand = new RelayCommand(() => ErrorMessage = "");
     }
 
     public void ResetForLogout()
     {
+        Username = "";
         Password = "";
         IsPasswordRevealed = false;
         ErrorMessage = "";
-        if (!RememberMe)
-        {
-            Username = "";
-        }
-    }
-
-    private void LoadSavedState()
-    {
-        if (string.IsNullOrEmpty(_stateFilePath))
-            return;
-
-        try
-        {
-            if (File.Exists(_stateFilePath))
-            {
-                var json = File.ReadAllText(_stateFilePath);
-                using var doc = JsonDocument.Parse(json);
-                if (doc.RootElement.TryGetProperty("rememberMe", out var rm) && rm.GetBoolean())
-                {
-                    _rememberMe = true;
-                    if (doc.RootElement.TryGetProperty("username", out var u))
-                        _username = u.GetString() ?? "";
-                    if (doc.RootElement.TryGetProperty("endpoint", out var ep))
-                        _endpoint = ep.GetString() ?? "127.0.0.1:7000";
-                }
-            }
-        }
-        catch
-        {
-            // Bỏ qua lỗi nạp file
-        }
-    }
-
-    private void SaveLoginState()
-    {
-        if (string.IsNullOrEmpty(_stateFilePath))
-            return;
-
-        try
-        {
-            var dir = Path.GetDirectoryName(_stateFilePath);
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-                Directory.CreateDirectory(dir);
-
-            if (RememberMe)
-            {
-                var json = JsonSerializer.Serialize(new
-                {
-                    username = Username?.Trim() ?? "",
-                    rememberMe = true,
-                    endpoint = Endpoint?.Trim() ?? "127.0.0.1:7000"
-                }, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(_stateFilePath, json);
-            }
-            else
-            {
-                if (File.Exists(_stateFilePath))
-                    File.Delete(_stateFilePath);
-            }
-        }
-        catch
-        {
-            // Bỏ qua lỗi ghi file
-        }
     }
 
     private async Task ExecuteLoginAsync(string targetMode)
@@ -245,7 +142,6 @@ public sealed class LoginViewModel : ViewModelBase
             var targetEndpoint = Endpoint.Trim();
             _client = _resolveClientForEndpoint?.Invoke(targetEndpoint) ?? _client;
             var response = await _client.LoginAsync(Username.Trim(), Password);
-            SaveLoginState();
             _onLoginSuccess(response, targetMode);
         }
         catch (DfsException ex)

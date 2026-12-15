@@ -9,6 +9,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
 {
     private readonly IDfsClient _client;
     private readonly Action _onLogout;
+    private readonly Action? _onSwitchToUserShell;
     private object _currentPage;
     private string _activeSection = "users";
 
@@ -17,6 +18,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
     public bool CanViewCluster { get; }
     public bool CanViewRepair => CanViewCluster || HasAdminPanelAccess;
     public bool CanViewAudit { get; }
+    public bool CanSwitchToUserShell => _onSwitchToUserShell is not null;
     public string RoleBadgeText => HasAdminPanelAccess
         ? "SYSTEM ADMIN"
         : (CanViewAudit || CanViewCluster ? "AUDITOR" : "USER");
@@ -65,6 +67,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
     public ICommand NavigateClusterCommand { get; }
     public ICommand NavigateRepairCommand { get; }
     public ICommand NavigateAuditLogCommand { get; }
+    public ICommand SwitchToUserShellCommand { get; }
     public ICommand LogoutCommand { get; }
 
     public AdminShellViewModel(
@@ -74,11 +77,13 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
         bool canManageRoles = true,
         bool canViewAudit = true,
         bool canViewCluster = true,
-        bool hasAdminPanelAccess = true)
+        bool hasAdminPanelAccess = true,
+        Action? onSwitchToUserShell = null)
     {
         _client = client;
         CurrentUser = user;
         _onLogout = onLogout;
+        _onSwitchToUserShell = onSwitchToUserShell;
         HasAdminPanelAccess = hasAdminPanelAccess;
         CanViewCluster = canViewCluster;
         CanViewAudit = canViewAudit;
@@ -163,6 +168,8 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
             CurrentPage = AuditLogVm;
             await AuditLogVm.LoadAuditAsync();
         });
+
+        SwitchToUserShellCommand = new RelayCommand(() => _onSwitchToUserShell?.Invoke());
 
         LogoutCommand = new RelayCommand(() =>
         {

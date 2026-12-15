@@ -9,29 +9,42 @@
              x:Class="Dfs.Client.Desktop.Views.AdminPanelView"
              x:DataType="vm:AdminPanelViewModel">
 
+    <UserControl.Styles>
+        <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="#F3E8FF" />
+        </Style>
+        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#F8FAFC" />
+        </Style>
+        <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#EDE9FE" />
+        </Style>
+    </UserControl.Styles>
+
     <Grid RowDefinitions="Auto,Auto,*" Background="#FFFFFF" Margin="24">
         <!-- 1. Header & Global Sync Action -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
-            <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="Bảng điều khiển Quản trị hệ thống (Admin Control Panel)"
-                           FontSize="20"
-                           FontWeight="Bold"
-                           Foreground="#0F172A" />
-                <TextBlock Text="Quản lý vòng đời Người dùng (Users), Nhóm làm việc (Groups) và Chính sách phân quyền phân cấp (RBAC)"
-                           FontSize="12"
-                           Foreground="#64748B" />
-            </StackPanel>
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16" VerticalAlignment="Center">
+            <TextBlock Grid.Column="0"
+                       Text="Quản trị hệ thống"
+                       FontSize="20"
+                       FontWeight="Bold"
+                       Foreground="#0F172A"
+                       VerticalAlignment="Center" />
 
             <Button Grid.Column="1"
-                    Content="🔄 Đồng bộ dữ liệu"
                     Command="{Binding RefreshCommand}"
-                    Padding="14,8"
+                    Padding="12,8"
                     CornerRadius="6"
                     Background="#F8FAFC"
                     BorderBrush="#CBD5E1"
                     BorderThickness="1"
                     FontSize="12"
-                    FontWeight="SemiBold" />
+                    FontWeight="SemiBold">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconRefresh}" Width="13" Height="13" Foreground="#334155" />
+                    <TextBlock Text="Đồng bộ dữ liệu" Foreground="#334155" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
         </Grid>
 
         <!-- 2. Status Notification Banner -->
@@ -44,7 +57,7 @@
                 Margin="0,0,0,14"
                 IsVisible="{Binding HasStatusMessage}">
             <Grid ColumnDefinitions="Auto,*,Auto">
-                <TextBlock Grid.Column="0" Text="ℹ️" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                <PathIcon Grid.Column="0" Data="{StaticResource IconInfo}" Width="14" Height="14" Foreground="{Binding StatusForeground}" Margin="0,0,8,0" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="1"
                            Text="{Binding StatusMessage}"
                            Foreground="{Binding StatusForeground}"
@@ -53,12 +66,12 @@
                            TextWrapping="Wrap"
                            VerticalAlignment="Center" />
                 <Button Grid.Column="2"
-                        Content="✕"
                         Command="{Binding DismissStatusCommand}"
                         Background="Transparent"
                         BorderThickness="0"
-                        Foreground="{Binding StatusForeground}"
-                        Padding="6,2" />
+                        Padding="6,2">
+                    <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" Foreground="{Binding StatusForeground}" />
+                </Button>
             </Grid>
         </Border>
 
@@ -77,7 +90,7 @@
                             Margin="0,0,0,12">
                         <Grid ColumnDefinitions="Auto,*,260" VerticalAlignment="Center">
                             <Button Grid.Column="0"
-                                    Content="➕ Tạo tài khoản mới"
+                                    Content="Tạo tài khoản mới"
                                     Command="{Binding OpenCreateUserDialogCommand}"
                                     Padding="14,7"
                                     Background="#0284C7"
@@ -86,16 +99,9 @@
                                     CornerRadius="6"
                                     FontSize="12" />
 
-                            <TextBlock Grid.Column="1"
-                                       Text="Mật khẩu người dùng được băm an toàn với PBKDF2-SHA256 kèm salt ngẫu nhiên."
-                                       FontSize="11"
-                                       Foreground="#64748B"
-                                       VerticalAlignment="Center"
-                                       Margin="16,0,0,0" />
-
                             <TextBox Grid.Column="2"
                                      Text="{Binding SearchUserQuery, Mode=TwoWay}"
-                                     PlaceholderText="🔍 Tìm theo username..."
+                                     PlaceholderText="Tìm theo tên đăng nhập..."
                                      Height="34"
                                      CornerRadius="6"
                                      BorderBrush="#CBD5E1"
@@ -161,7 +167,7 @@
 
                                         <!-- Col 4: Action Buttons -->
                                         <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <Button Content="🔑 Đổi pass"
+                                            <Button Content="Đổi mật khẩu"
                                                     Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).OpenResetPasswordDialogCommand}"
                                                     CommandParameter="{Binding}"
                                                     Padding="8,4"
@@ -220,7 +226,7 @@
                             Margin="0,0,0,12">
                         <Grid ColumnDefinitions="Auto,*,260" VerticalAlignment="Center">
                             <Button Grid.Column="0"
-                                    Content="➕ Tạo nhóm mới"
+                                    Content="Tạo nhóm mới"
                                     Command="{Binding OpenCreateGroupDialogCommand}"
                                     Padding="14,7"
                                     Background="#7C3AED"
@@ -229,16 +235,9 @@
                                     CornerRadius="6"
                                     FontSize="12" />
 
-                            <TextBlock Grid.Column="1"
-                                       Text="Bố cục Master-Detail: Chọn một nhóm ở cột trái để quản lý và phân bổ thành viên ở cột phải."
-                                       FontSize="11"
-                                       Foreground="#64748B"
-                                       VerticalAlignment="Center"
-                                       Margin="16,0,0,0" />
-
                             <TextBox Grid.Column="2"
                                      Text="{Binding SearchGroupQuery, Mode=TwoWay}"
-                                     PlaceholderText="🔍 Tìm tên nhóm..."
+                                     PlaceholderText="Tìm tên nhóm..."
                                      Height="34"
                                      CornerRadius="6"
                                      BorderBrush="#CBD5E1"
@@ -247,13 +246,13 @@
                         </Grid>
                     </Border>
 
-                    <!-- Master-Detail 2-Column Layout -->
+                    <!-- Master-Detail 2-Column Layout (Google Drive Shared Drive style) -->
                     <Grid Grid.Row="1" ColumnDefinitions="340,16,*">
-                        
-                        <!-- COLUMN 1 (LEFT - MASTER): Groups Cards List -->
+
+                        <!-- COLUMN 1 (LEFT - MASTER): Groups List -->
                         <Grid Grid.Column="0" RowDefinitions="Auto,*">
                             <Border Grid.Row="0" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6,6,0,0" Padding="14,10">
-                                <TextBlock Text="DANH SÁCH NHÓM LÀM VIỆC" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                                <TextBlock Text="DANH SÁCH NHÓM" FontWeight="Bold" FontSize="11" Foreground="#475569" />
                             </Border>
 
                             <Panel Grid.Row="1">
@@ -265,23 +264,36 @@
                                          Background="#FFFFFF">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate x:DataType="m:UiGroupItem">
-                                            <Border Padding="10,8" Margin="0,2" CornerRadius="6">
-                                                <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
-                                                        <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" Foreground="#0F172A" />
-                                                        <TextBlock Text="{Binding Id}" FontFamily="Consolas, monospace" FontSize="11" Foreground="#94A3B8" />
+                                            <Border Padding="8,8" Margin="0,2" CornerRadius="6">
+                                                <Grid ColumnDefinitions="Auto,*,Auto,Auto" VerticalAlignment="Center">
+                                                    <Border Grid.Column="0" Width="32" Height="32" CornerRadius="8" Background="#EDE9FE" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                        <PathIcon Data="{StaticResource IconUsers}" Width="15" Height="15" Foreground="#7C3AED" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                                        <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding MemberCountText}" FontSize="11" Foreground="#64748B" />
                                                     </StackPanel>
 
-                                                    <Border Grid.Column="1" Background="#EDE9FE" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding MemberCountText}" Foreground="#6D28D9" FontWeight="Bold" FontSize="11" />
-                                                    </Border>
+                                                    <Button Grid.Column="3"
+                                                            Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).DeleteGroupCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="Xóa nhóm"
+                                                            Padding="6"
+                                                            Margin="6,0,0,0"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            CornerRadius="4"
+                                                            VerticalAlignment="Center">
+                                                        <PathIcon Data="{StaticResource IconTrash}" Width="13" Height="13" Foreground="#E11D48" />
+                                                    </Button>
                                                 </Grid>
                                             </Border>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
 
-                                <TextBlock Text="Không có nhóm nào phù hợp."
+                                <TextBlock Text="Chưa có nhóm nào."
                                            IsVisible="{Binding IsGroupsEmpty}"
                                            FontSize="12"
                                            Foreground="#64748B"
@@ -290,53 +302,84 @@
                             </Panel>
                         </Grid>
 
-                        <!-- COLUMN 2 (RIGHT - DETAIL): Members in Selected Group -->
+                        <!-- COLUMN 2 (RIGHT - DETAIL): Google Drive Style Members + Folder Permissions -->
                         <Border Grid.Column="2"
                                 Background="#FFFFFF"
                                 BorderBrush="#CBD5E1"
                                 BorderThickness="1"
                                 CornerRadius="6"
                                 Padding="18">
-                            <Grid RowDefinitions="Auto,Auto,*">
-                                <!-- Group Details Header Card -->
+                            <Grid RowDefinitions="Auto,*">
+                                <!-- Group Header & Quick Actions -->
                                 <Border Grid.Row="0"
-                                        Background="#FAF5FF"
-                                        BorderBrush="#E9D5FF"
+                                        Background="#F8FAFC"
+                                        BorderBrush="#E2E8F0"
                                         BorderThickness="1"
-                                        CornerRadius="6"
+                                        CornerRadius="8"
                                         Padding="14,12"
-                                        Margin="0,0,0,14">
+                                        Margin="0,0,0,14"
+                                        IsVisible="{Binding HasSelectedGroup}">
                                     <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                                        <StackPanel Grid.Column="0" Spacing="4">
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <TextBlock Text="Thành viên của nhóm:" FontWeight="Bold" FontSize="14" Foreground="#581C87" />
-                                                <TextBlock Text="{Binding SelectedGroup.Name}" FontWeight="Bold" FontSize="14" Foreground="#7C3AED" />
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                            <Border Width="36" Height="36" CornerRadius="8" Background="#EDE9FE" VerticalAlignment="Center">
+                                                <PathIcon Data="{StaticResource IconUsers}" Width="17" Height="17" Foreground="#7C3AED" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Center" Spacing="1">
+                                                <TextBlock Text="{Binding SelectedGroup.Name}" FontWeight="Bold" FontSize="15" Foreground="#0F172A" />
+                                                <TextBlock Text="{Binding SelectedGroup.MemberCountText}" FontSize="11" Foreground="#64748B" />
                                             </StackPanel>
-                                            <TextBlock Text="Các thành viên này sẽ tự động thừa hưởng toàn bộ quyền hạn (Grants) được cấp cho nhóm."
-                                                       FontSize="11"
-                                                       Foreground="#6B21A8" />
                                         </StackPanel>
 
-                                        <Button Grid.Column="1"
-                                                Content="➕ Thêm thành viên"
-                                                Command="{Binding OpenAddMemberDialogCommand}"
-                                                CommandParameter="{Binding SelectedGroup}"
-                                                IsEnabled="{Binding HasSelectedGroup}"
-                                                Padding="12,6"
-                                                Background="#7C3AED"
-                                                Foreground="#FFFFFF"
-                                                FontSize="12"
-                                                FontWeight="Bold"
-                                                CornerRadius="4" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Button Command="{Binding OpenAddMemberDialogCommand}"
+                                                    CommandParameter="{Binding SelectedGroup}"
+                                                    IsEnabled="{Binding HasSelectedGroup}"
+                                                    Padding="12,7"
+                                                    Background="#7C3AED"
+                                                    Foreground="#FFFFFF"
+                                                    FontSize="12"
+                                                    FontWeight="SemiBold"
+                                                    CornerRadius="6">
+                                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                    <PathIcon Data="{StaticResource IconUser}" Width="13" Height="13" Foreground="#FFFFFF" />
+                                                    <TextBlock Text="Thêm thành viên" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+
+                                            <Button Command="{Binding GoToGroupGrantsTabCommand}"
+                                                    ToolTip.Tip="Chuyển sang mục Phân quyền để cấp hoặc thu hồi quyền cho nhóm"
+                                                    Padding="12,7"
+                                                    Background="#F8FAFC"
+                                                    BorderBrush="#CBD5E1"
+                                                    BorderThickness="1"
+                                                    Foreground="#334155"
+                                                    FontSize="12"
+                                                    FontWeight="SemiBold"
+                                                    CornerRadius="6">
+                                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                    <PathIcon Data="{StaticResource IconShield}" Width="13" Height="13" Foreground="#0284C7" />
+                                                    <TextBlock Text="Phân quyền nhóm" Foreground="#334155" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
                                     </Grid>
                                 </Border>
 
-                                <Separator Grid.Row="1" Background="#E2E8F0" Margin="0,0,0,10" />
+                                <!-- Empty State when no group selected -->
+                                <Border Grid.Row="1" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasSelectedGroup}">
+                                    <TextBlock Text="Chọn một nhóm ở danh sách bên trái để quản lý thành viên."
+                                               FontSize="13"
+                                               Foreground="#94A3B8" />
+                                </Border>
 
-                                <!-- Members List of Selected Group -->
-                                <ScrollViewer Grid.Row="2">
-                                    <StackPanel Spacing="6">
-                                        <!-- When a group is selected and has members -->
+                                <!-- Detail Content: Members Only (Grants managed in Phân quyền tab) -->
+                                <ScrollViewer Grid.Row="1" IsVisible="{Binding HasSelectedGroup}">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Text="Thành viên trong nhóm"
+                                                   FontWeight="Bold"
+                                                   FontSize="13"
+                                                   Foreground="#1E293B" />
+
                                         <ItemsControl ItemsSource="{Binding SelectedGroup.MemberItems}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="m:UiAdminOption">
@@ -345,12 +388,15 @@
                                                             BorderThickness="1"
                                                             CornerRadius="6"
                                                             Padding="12,8"
-                                                            Margin="0,2">
-                                                        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                                                            <TextBlock Grid.Column="0" Text="{Binding DisplayLabel}" ToolTip.Tip="{Binding Id}" FontWeight="SemiBold" FontSize="13" Foreground="#1E293B" VerticalAlignment="Center" />
+                                                            Margin="0,0,0,6">
+                                                        <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                                                            <Border Grid.Column="0" Width="28" Height="28" CornerRadius="14" Background="#E0F2FE" Margin="0,0,10,0">
+                                                                <PathIcon Data="{StaticResource IconUser}" Width="13" Height="13" Foreground="#0284C7" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                            <TextBlock Grid.Column="1" Text="{Binding DisplayLabel}" ToolTip.Tip="{Binding Id}" FontWeight="SemiBold" FontSize="13" Foreground="#1E293B" VerticalAlignment="Center" />
 
-                                                            <Button Grid.Column="1"
-                                                                    Content="🗑️ Xóa khỏi nhóm"
+                                                            <Button Grid.Column="2"
+                                                                    Content="Xóa khỏi nhóm"
                                                                     Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).RemoveMemberCommand}"
                                                                     CommandParameter="{Binding}"
                                                                     Padding="10,4"
@@ -365,14 +411,6 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-
-                                        <!-- Empty State Prompt when no group selected -->
-                                        <Border Padding="20" HorizontalAlignment="Center" IsVisible="{Binding !HasSelectedGroup}">
-                                            <TextBlock Text="← Vui lòng chọn một nhóm ở danh sách bên trái để quản lý thành viên."
-                                                       FontSize="12"
-                                                       Foreground="#94A3B8"
-                                                       FontStyle="Italic" />
-                                        </Border>
                                     </StackPanel>
                                 </ScrollViewer>
                             </Grid>
@@ -392,9 +430,9 @@
                             CornerRadius="6"
                             Padding="14,10"
                             Margin="0,0,0,12">
-                        <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                        <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
                             <Button Grid.Column="0"
-                                    Content="➕ Cấp quyền mới (Grant)"
+                                    Content="Cấp quyền mới"
                                     Command="{Binding OpenCreateGrantDialogCommand}"
                                     Padding="14,7"
                                     Background="#0284C7"
@@ -403,12 +441,39 @@
                                     CornerRadius="6"
                                     FontSize="12" />
 
-                            <TextBlock Grid.Column="1"
-                                       Text="Chính sách RBAC: Quyền cấp trên thư mục cha (ví dụ '/projects') sẽ tự động kế thừa xuống các thư mục con."
-                                       FontSize="11"
-                                       Foreground="#64748B"
-                                       VerticalAlignment="Center"
-                                       Margin="16,0,0,0" />
+                            <Border Grid.Column="2"
+                                    Background="#FFFFFF"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="3">
+                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                    <Button Content="Tất cả"
+                                            Command="{Binding SetGrantFilterCommand}"
+                                            CommandParameter="all"
+                                            Background="{Binding AllGrantFilterBackground}"
+                                            Padding="10,4"
+                                            CornerRadius="4"
+                                            FontSize="12"
+                                            FontWeight="SemiBold" />
+                                    <Button Content="Theo Nhóm"
+                                            Command="{Binding SetGrantFilterCommand}"
+                                            CommandParameter="group"
+                                            Background="{Binding GroupGrantFilterBackground}"
+                                            Padding="10,4"
+                                            CornerRadius="4"
+                                            FontSize="12"
+                                            FontWeight="SemiBold" />
+                                    <Button Content="Theo Người dùng"
+                                            Command="{Binding SetGrantFilterCommand}"
+                                            CommandParameter="user"
+                                            Background="{Binding UserGrantFilterBackground}"
+                                            Padding="10,4"
+                                            CornerRadius="4"
+                                            FontSize="12"
+                                            FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Border>
                         </Grid>
                     </Border>
 
@@ -431,7 +496,7 @@
 
                     <!-- Grants List -->
                     <Panel Grid.Row="2">
-                        <ListBox ItemsSource="{Binding Grants}"
+                        <ListBox ItemsSource="{Binding FilteredGrants}"
                                  BorderBrush="#CBD5E1"
                                  BorderThickness="1,0,1,1"
                                  CornerRadius="0,0,6,6"
@@ -463,8 +528,8 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
 
-                        <TextBlock Text="Chưa có quyền (Grant) nào được cấp."
-                                   IsVisible="{Binding IsGrantsEmpty}"
+                        <TextBlock Text="Chưa có quyền nào phù hợp."
+                                   IsVisible="{Binding IsFilteredGrantsEmpty}"
                                    FontSize="13"
                                    Foreground="#64748B"
                                    HorizontalAlignment="Center"
@@ -496,7 +561,7 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="➕ Tạo tài khoản người dùng mới" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
+                    <TextBlock Text="Tạo tài khoản người dùng mới" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
 
                     <StackPanel Spacing="4">
                         <TextBlock Text="Tên đăng nhập:" FontSize="12" FontWeight="SemiBold" />
@@ -545,7 +610,7 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="🔑 Đặt lại mật khẩu" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
+                    <TextBlock Text="Đặt lại mật khẩu" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
                     <TextBlock Text="{Binding SelectedUserForReset.Username, StringFormat='Nhập mật khẩu mới cho tài khoản: {0}'}" FontSize="12" Foreground="#64748B" />
 
                     <StackPanel Spacing="4">
@@ -575,7 +640,7 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="➕ Tạo nhóm làm việc mới" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
+                    <TextBlock Text="Tạo nhóm mới" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
 
                     <StackPanel Spacing="4">
                         <TextBlock Text="Tên nhóm mới:" FontSize="12" FontWeight="SemiBold" />
@@ -604,7 +669,7 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="➕ Thêm thành viên vào nhóm" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
+                    <TextBlock Text="Thêm thành viên vào nhóm" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
                     <TextBlock Text="{Binding SelectedGroup.Name, StringFormat='Nhóm mục tiêu: {0}'}" FontSize="12" Foreground="#7C3AED" FontWeight="SemiBold" />
 
                     <StackPanel Spacing="4">
@@ -691,15 +756,26 @@
                         </ComboBox>
                     </StackPanel>
 
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="{Binding GrantPathHint}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <StackPanel Spacing="4" IsVisible="{Binding IsGrantPathEnabled}">
+                        <TextBlock Text="Đường dẫn thư mục/tệp áp dụng (phải đã tồn tại, khác '/'):" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBox Text="{Binding GrantPath, Mode=TwoWay}"
-                                 IsEnabled="{Binding IsGrantPathEnabled}"
                                  PlaceholderText="/projects"
                                  Height="36"
                                  CornerRadius="6"
                                  FontFamily="Consolas, monospace" />
                     </StackPanel>
+
+                    <Border Background="#F8FAFC"
+                            BorderBrush="#E2E8F0"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10,8"
+                            IsVisible="{Binding !IsGrantPathEnabled}">
+                        <TextBlock Text="Vai trò hệ thống áp dụng trên toàn hệ thống (không cần đường dẫn thư mục)."
+                                   FontSize="12"
+                                   Foreground="#64748B"
+                                   TextWrapping="Wrap" />
+                    </Border>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
                         <Button Content="Hủy" Command="{Binding CancelCreateGrantCommand}" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />

@@ -9,89 +9,46 @@
              x:Class="Dfs.Client.Desktop.Views.TransferManagerView"
              x:DataType="vm:TransferManagerViewModel">
 
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" Background="#FFFFFF" Margin="16,14,16,12">
-        <!-- 1. Header & Actions Toolbar (Adaptive layout) -->
+    <Grid RowDefinitions="Auto,Auto,Auto,*" Background="#FFFFFF" Margin="20,16,20,14">
+        <!-- 1. Clean Header & Actions Toolbar -->
         <Grid Grid.Row="0" Margin="0,0,0,14">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" MinWidth="180" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,12,0" VerticalAlignment="Center">
-                <TextBlock Text="🚀 Hàng đợi truyền tải (Transfer Manager)"
-                           FontSize="18"
-                           FontWeight="Bold"
-                           Foreground="#1E293B"
-                           TextWrapping="Wrap" />
-                <TextBlock Text="Theo dõi tiến độ Upload / Download đa khối song song trực tiếp với các Data Server"
-                           FontSize="11"
-                           Foreground="#64748B"
-                           TextWrapping="Wrap" />
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Border Width="34" Height="34" CornerRadius="8" Background="#EFF6FF" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconTransfer}" Width="16" Height="16" Foreground="#0284C7" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="Quản lý truyền tải"
+                               FontSize="18"
+                               FontWeight="Bold"
+                               Foreground="#1E293B" />
+                    <TextBlock Text="Theo dõi trạng thái tải lên và tải xuống tệp của bạn"
+                               FontSize="12"
+                               Foreground="#64748B" />
+                </StackPanel>
             </StackPanel>
 
-            <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Content="⬆ Tải lên tệp mới..."
-                        Command="{Binding OpenUploadDialogCommand}"
-                        Padding="12,6"
-                        Margin="0,2,8,2"
-                        CornerRadius="6"
-                        Background="#0284C7"
-                        Foreground="#FFFFFF"
-                        FontWeight="SemiBold"
-                        FontSize="12" />
-
-                <Button Content="🧹 Xóa hoàn tất"
-                        Command="{Binding ClearCompletedCommand}"
-                        Padding="12,6"
-                        Margin="0,2,0,2"
-                        CornerRadius="6"
-                        Background="#F8FAFC"
-                        BorderBrush="#E2E8F0"
-                        BorderThickness="1"
-                        FontSize="12" />
-            </WrapPanel>
+            <Button Grid.Column="1"
+                    Command="{Binding ClearCompletedCommand}"
+                    Padding="12,7"
+                    CornerRadius="6"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    FontSize="12"
+                    VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconTrash}" Width="12" Height="12" Foreground="#475569" />
+                    <TextBlock Text="Xóa hoàn tất" Foreground="#334155" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
         </Grid>
 
-        <!-- 2. Top Metrics Summary Bar (Adaptive WrapPanel - theo wireframe 03-transfers.md) -->
+        <!-- 2. Unavailable Alert Banner -->
         <Border Grid.Row="1"
-                Background="#F8FAFC"
-                BorderBrush="#E2E8F0"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="12,10"
-                Margin="0,0,0,12">
-            <WrapPanel Orientation="Horizontal">
-                <Border MinWidth="120" Margin="4,2,16,2">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="TỐC ĐỘ TỔNG" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
-                        <TextBlock Text="{Binding TotalSpeedText}" FontSize="16" FontWeight="Bold" Foreground="#0284C7" />
-                    </StackPanel>
-                </Border>
-
-                <Border MinWidth="120" Margin="4,2,16,2">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="ĐANG HOẠT ĐỘNG" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
-                        <TextBlock Text="{Binding ActiveCountText}" FontSize="16" FontWeight="Bold" Foreground="#0284C7" />
-                    </StackPanel>
-                </Border>
-
-                <Border MinWidth="150" Margin="4,2,16,2">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="GIAO THỨC" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
-                        <TextBlock Text="Raw TCP (Chunks 4MB)" FontSize="13" FontWeight="SemiBold" Foreground="#334155" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </Border>
-
-                <Border MinWidth="130" Margin="4,2,4,2">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="TÍNH TOÀN VẸN" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
-                        <TextBlock Text="SHA-256 Verified" FontSize="13" FontWeight="SemiBold" Foreground="#059669" />
-                    </StackPanel>
-                </Border>
-            </WrapPanel>
-        </Border>
-
-        <!-- 3. Unavailable Alert Banner -->
-        <Border Grid.Row="2"
                 Background="#FEF2F2"
                 BorderBrush="#FCA5A5"
                 BorderThickness="1"
@@ -101,25 +58,26 @@
                 IsVisible="{Binding HasUnavailableAlert}">
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Text="🚨" FontSize="15" />
+                    <PathIcon Data="{StaticResource IconAlert}" Width="14" Height="14" Foreground="#991B1B" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding UnavailableAlert}"
                                Foreground="#991B1B"
                                FontWeight="SemiBold"
                                FontSize="12"
-                               TextWrapping="Wrap" />
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
                 </StackPanel>
                 <Button Grid.Column="1"
-                        Content="✕"
                         Command="{Binding DismissAlertCommand}"
                         Background="Transparent"
                         BorderThickness="0"
-                        Foreground="#991B1B"
-                        Padding="6,2" />
+                        Padding="6,2">
+                    <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" Foreground="#991B1B" />
+                </Button>
             </Grid>
         </Border>
 
-        <!-- 4. Filter Tabs (Adaptive WrapPanel) -->
-        <Border Grid.Row="3"
+        <!-- 3. Filter Tabs -->
+        <Border Grid.Row="2"
                 Background="#F1F5F9"
                 BorderBrush="#E2E8F0"
                 BorderThickness="1"
@@ -159,19 +117,22 @@
             </WrapPanel>
         </Border>
 
-        <!-- 5. Transfer Cards List -->
-        <Grid Grid.Row="4">
+        <!-- 4. Transfer Cards List -->
+        <Grid Grid.Row="3">
             <Border Padding="30"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     IsVisible="{Binding !Transfers.Count}">
-                <StackPanel HorizontalAlignment="Center" Spacing="6">
-                    <TextBlock Text="Chưa có tác vụ truyền tải nào"
-                               FontWeight="Bold"
-                               FontSize="14"
-                               Foreground="#64748B"
+                <StackPanel HorizontalAlignment="Center" Spacing="10">
+                    <Border Width="52" Height="52" CornerRadius="26" Background="#F1F5F9" HorizontalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconTransfer}" Width="22" Height="22" Foreground="#94A3B8" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="Chưa có hoạt động truyền tải nào"
+                               FontWeight="SemiBold"
+                               FontSize="15"
+                               Foreground="#475569"
                                HorizontalAlignment="Center" />
-                    <TextBlock Text="Các tác vụ Tải lên (Upload) hoặc Tải xuống (Download) từ Trình duyệt tệp sẽ xuất hiện tại đây."
+                    <TextBlock Text="Khi bạn tải lên hoặc tải xuống tệp trong mục 'Tệp của tôi', tiến độ sẽ hiển thị tại đây."
                                FontSize="12"
                                Foreground="#94A3B8"
                                TextWrapping="Wrap"
@@ -216,21 +177,9 @@
                                                    VerticalAlignment="Center"
                                                    Margin="0,0,8,0" />
 
-                                        <!-- Speed + ETA + Action Buttons (right aligned) -->
+                                        <!-- Action Buttons (right aligned) -->
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Speed}"
-                                                       FontWeight="Bold"
-                                                       FontSize="12"
-                                                       Foreground="#0284C7"
-                                                       VerticalAlignment="Center" />
-
-                                            <TextBlock Text="{Binding EtaText, StringFormat='Còn: {0}'}"
-                                                       FontSize="11"
-                                                       Foreground="#64748B"
-                                                       VerticalAlignment="Center" />
-
-                                            <Button Content="✕ Hủy"
-                                                    Command="{Binding $parent[UserControl].((vm:TransferManagerViewModel)DataContext).CancelTransferCommand}"
+                                            <Button Command="{Binding $parent[UserControl].((vm:TransferManagerViewModel)DataContext).CancelTransferCommand}"
                                                     CommandParameter="{Binding}"
                                                     IsVisible="{Binding CanCancel}"
                                                     Padding="8,4"
@@ -240,10 +189,14 @@
                                                     BorderThickness="1"
                                                     Foreground="#E11D48"
                                                     FontWeight="SemiBold"
-                                                    FontSize="11" />
+                                                    FontSize="11">
+                                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                    <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" Foreground="#E11D48" />
+                                                    <TextBlock Text="Hủy" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
 
-                                            <Button Content="↻ Thử lại"
-                                                    Command="{Binding $parent[UserControl].((vm:TransferManagerViewModel)DataContext).RetryTransferCommand}"
+                                            <Button Command="{Binding $parent[UserControl].((vm:TransferManagerViewModel)DataContext).RetryTransferCommand}"
                                                     CommandParameter="{Binding}"
                                                     IsVisible="{Binding CanRetry}"
                                                     Padding="8,4"
@@ -253,7 +206,12 @@
                                                     BorderThickness="1"
                                                     Foreground="#059669"
                                                     FontWeight="SemiBold"
-                                                    FontSize="11" />
+                                                    FontSize="11">
+                                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                    <PathIcon Data="{StaticResource IconRefresh}" Width="11" Height="11" Foreground="#059669" />
+                                                    <TextBlock Text="Thử lại" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
                                         </StackPanel>
                                     </Grid>
 
@@ -292,54 +250,12 @@
                                                    TextAlignment="Right" />
                                     </Grid>
 
-                                    <!-- Row 4: Status Details & Target Servers (adaptive WrapPanel) -->
-                                    <WrapPanel Orientation="Horizontal" Margin="0,1,0,0">
-                                        <TextBlock Text="{Binding Status}"
-                                                   FontSize="11"
-                                                   FontWeight="Medium"
-                                                   Foreground="#334155" />
-                                        <TextBlock Text=" • " Foreground="#CBD5E1" Margin="2,0" />
-                                        <TextBlock Text="{Binding TargetServers}"
-                                                   FontSize="11"
-                                                   Foreground="#64748B"
-                                                   TextWrapping="Wrap" />
-                                    </WrapPanel>
-
-                                    <!-- Row 5: Chunk breakdown expander (wireframe 03-transfers.md) -->
-                                    <Expander Header="Chi tiết phân tán các Chunk 4 MB tới 5 Data Server..."
-                                              FontSize="11"
-                                              Foreground="#0284C7"
-                                              Margin="0,2,0,0">
-                                        <ItemsControl ItemsSource="{Binding Chunks}" Margin="4,4">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate x:DataType="m:UiChunkItem">
-                                                    <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="0,3">
-                                                        <TextBlock Grid.Column="0"
-                                                                   Text="{Binding ChunkIndex, StringFormat='Chunk {0}:'}"
-                                                                   FontWeight="Bold"
-                                                                   FontSize="11"
-                                                                   Margin="0,0,8,0" />
-                                                        <TextBlock Grid.Column="1"
-                                                                   Text="{Binding ChunkSize}"
-                                                                   FontSize="11"
-                                                                   Foreground="#64748B"
-                                                                   Margin="0,0,10,0" />
-                                                        <TextBlock Grid.Column="2"
-                                                                   Text="{Binding DataServer, StringFormat='→ {0}'}"
-                                                                   FontSize="11"
-                                                                   Foreground="#1E293B"
-                                                                   TextTrimming="CharacterEllipsis"
-                                                                   Margin="0,0,8,0" />
-                                                        <TextBlock Grid.Column="3"
-                                                                   Text="{Binding Status}"
-                                                                   FontWeight="SemiBold"
-                                                                   FontSize="11"
-                                                                   Foreground="#059669" />
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </Expander>
+                                    <!-- Row 4: Clean User Status -->
+                                    <TextBlock Text="{Binding Status}"
+                                               FontSize="11"
+                                               FontWeight="Medium"
+                                               Foreground="#475569"
+                                               Margin="0,1,0,0" />
                                 </StackPanel>
                             </Border>
                         </DataTemplate>
@@ -348,8 +264,8 @@
             </ScrollViewer>
         </Grid>
 
-        <!-- MODAL OVERLAY: New Upload Dialog (Adaptive MaxWidth) -->
-        <Border Grid.RowSpan="5"
+        <!-- MODAL OVERLAY: Upload Dialog (Read-only local path, no BaseVersion) -->
+        <Border Grid.RowSpan="4"
                 Background="#80000000"
                 IsVisible="{Binding IsUploadDialogOpen}"
                 HorizontalAlignment="Stretch"
@@ -363,26 +279,26 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="⬆ Tải tệp tin mới lên hệ thống DFS"
-                               FontSize="16"
-                               FontWeight="Bold"
-                               Foreground="#1E293B" />
-                    <TextBlock Text="Hệ thống sẽ tự động băm SHA-256 và phân mảnh 4 MB tới 5 Data Server trong mạng LAN."
-                               FontSize="12"
-                               Foreground="#64748B"
-                               TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconUpload}" Width="16" Height="16" Foreground="#0284C7" />
+                        <TextBlock Text="Tải lên tệp mới"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   Foreground="#1E293B" />
+                    </StackPanel>
 
                     <StackPanel Spacing="4">
-                        <TextBlock Text="Đường dẫn tệp cục bộ (Local File):" FontSize="12" FontWeight="SemiBold" />
+                        <TextBlock Text="Tệp từ máy tính:" FontSize="12" FontWeight="SemiBold" />
                         <Grid ColumnDefinitions="*,8,Auto">
                             <TextBox Grid.Column="0"
-                                     Text="{Binding NewUploadLocalPath, Mode=TwoWay}"
-                                     PlaceholderText="Ví dụ: C:\Users\user\Documents\report.pdf"
+                                     Text="{Binding NewUploadLocalPath}"
+                                     IsReadOnly="True"
+                                     Focusable="False"
+                                     PlaceholderText="Nhấn 'Chọn tệp...' để chọn tệp"
                                      Height="36"
                                      CornerRadius="6"
-                                     FontFamily="Consolas, monospace" />
+                                     Background="#F8FAFC" />
                             <Button Grid.Column="2"
-                                    Content="📂 Browse..."
                                     Click="OnBrowseUploadFileClick"
                                     Height="36"
                                     Padding="12,6"
@@ -391,7 +307,12 @@
                                     BorderBrush="#CBD5E1"
                                     BorderThickness="1"
                                     FontSize="12"
-                                    FontWeight="SemiBold" />
+                                    FontWeight="SemiBold">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <PathIcon Data="{StaticResource IconFolder}" Width="13" Height="13" Foreground="#334155" />
+                                    <TextBlock Text="Chọn tệp..." VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                         </Grid>
                         <TextBlock Text="{Binding NewUploadValidationError}"
                                    IsVisible="{Binding HasNewUploadValidationError}"
@@ -400,38 +321,13 @@
                                    TextWrapping="Wrap" />
                     </StackPanel>
 
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="Tên tệp tin tải lên:" FontSize="12" FontWeight="SemiBold" />
-                        <TextBox Text="{Binding NewUploadFileName, Mode=TwoWay}"
-                                 PlaceholderText="Ví dụ: research_paper.pdf"
-                                 Height="36"
-                                 CornerRadius="6" />
-                    </StackPanel>
-
-                    <Grid ColumnDefinitions="*,12,110">
-                        <StackPanel Grid.Column="0" Spacing="4">
-                            <TextBlock Text="Đường dẫn thư mục đích trên DFS:" FontSize="12" FontWeight="SemiBold" />
-                            <TextBox Text="{Binding NewUploadPath, Mode=TwoWay}"
-                                     PlaceholderText="/projects/dfs"
-                                     Height="36"
-                                     CornerRadius="6"
-                                     FontFamily="Consolas, monospace" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2" Spacing="4">
-                            <TextBlock Text="BaseVersion:" FontSize="12" FontWeight="SemiBold" />
-                            <TextBox Text="{Binding NewUploadBaseVersion, Mode=TwoWay}"
-                                     Height="36"
-                                     CornerRadius="6" />
-                        </StackPanel>
-                    </Grid>
-
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
                         <Button Content="Hủy"
                                 Command="{Binding CancelUploadDialogCommand}"
                                 Padding="14,6"
                                 Background="#F1F5F9"
                                 CornerRadius="4" />
-                        <Button Content="Bắt đầu tải lên"
+                        <Button Content="Tải lên"
                                 Command="{Binding ConfirmUploadCommand}"
                                 Padding="14,6"
                                 Background="#0284C7"
@@ -444,7 +340,7 @@
         </Border>
 
         <!-- MODAL OVERLAY: Conflict Resolution Dialog -->
-        <views:ConflictDialogView Grid.RowSpan="5"
+        <views:ConflictDialogView Grid.RowSpan="4"
                                   DataContext="{Binding ConflictDialogVm}" />
     </Grid>
 </UserControl>

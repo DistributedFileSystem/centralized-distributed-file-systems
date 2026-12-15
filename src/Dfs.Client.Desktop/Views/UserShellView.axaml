@@ -8,6 +8,21 @@
              x:Class="Dfs.Client.Desktop.Views.UserShellView"
              x:DataType="vm:UserShellViewModel">
 
+    <UserControl.Styles>
+        <Style Selector="Button.sidebar-nav:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#1E293B" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="Button.sidebar-nav:pressed /template/ ContentPresenter">
+            <Setter Property="Background" Value="#334155" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="Button.sidebar-logout:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#334155" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+    </UserControl.Styles>
+
     <UserControl.DataTemplates>
         <DataTemplate DataType="{x:Type vm:FileBrowserViewModel}">
             <views:FileBrowserView />
@@ -29,14 +44,14 @@
                     <StackPanel Spacing="6">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <Border Width="38" Height="38" CornerRadius="8" Background="#0284C7" VerticalAlignment="Center">
-                                <TextBlock Text="📁" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <PathIcon Data="{StaticResource IconFolder}" Width="18" Height="18" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="DFS User Client"
+                                <TextBlock Text="DFS Drive"
                                            FontSize="16"
                                            FontWeight="Bold"
                                            Foreground="#F8FAFC" />
-                                <TextBlock Text="Không gian tệp tin cá nhân"
+                                <TextBlock Text="Lưu trữ tệp cá nhân"
                                            FontSize="11"
                                            Foreground="#38BDF8"
                                            FontWeight="SemiBold" />
@@ -47,35 +62,43 @@
 
                 <!-- User Navigation Buttons List -->
                 <StackPanel Grid.Row="1" Spacing="6" Margin="12,14">
-                    <Button Content="📁  Tệp tin của tôi"
+                    <Button Classes="sidebar-nav"
                             Command="{Binding NavigateFilesCommand}"
                             Background="{Binding FilesButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
-                            Padding="16,11"
+                            Padding="14,11"
                             CornerRadius="6"
                             Foreground="#F8FAFC"
                             FontSize="13"
                             FontWeight="SemiBold"
-                            Cursor="Hand" />
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconFolder}" Width="15" Height="15" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                            <TextBlock Text="Tệp của tôi" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
 
-                    <Button Command="{Binding NavigateTransfersCommand}"
+                    <Button Classes="sidebar-nav"
+                            Command="{Binding NavigateTransfersCommand}"
                             Background="{Binding TransfersButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Stretch"
-                            Padding="16,11"
+                            Padding="14,11"
                             CornerRadius="6"
                             Foreground="#F8FAFC"
                             FontSize="13"
                             FontWeight="SemiBold"
                             Cursor="Hand">
                         <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                            <TextBlock Grid.Column="0"
-                                       Text="🚀  Hàng đợi truyền tải"
-                                       Foreground="#F8FAFC"
-                                       FontSize="13"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <PathIcon Data="{StaticResource IconTransfer}" Width="15" Height="15" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                                <TextBlock Text="Quản lý truyền tải"
+                                           Foreground="#F8FAFC"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
                             <Border Grid.Column="1"
                                     IsVisible="{Binding TransferManagerVm.HasActiveTransfers}"
                                     Background="#38BDF8"
@@ -88,6 +111,26 @@
                                            Foreground="#0F172A" />
                             </Border>
                         </Grid>
+                    </Button>
+
+                    <Separator Background="#1E293B" Margin="4,8" IsVisible="{Binding CanSwitchToAdmin}" />
+
+                    <Button Classes="sidebar-nav"
+                            Command="{Binding SwitchToAdminCommand}"
+                            IsVisible="{Binding CanSwitchToAdmin}"
+                            Background="Transparent"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="14,11"
+                            CornerRadius="6"
+                            Foreground="#C084FC"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconShield}" Width="15" Height="15" Foreground="#C084FC" VerticalAlignment="Center" />
+                            <TextBlock Text="Bảng quản trị (Admin)" Foreground="#C084FC" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Button>
                 </StackPanel>
 
@@ -104,10 +147,11 @@
                                 CornerRadius="18"
                                 Background="#0284C7"
                                 Margin="0,0,10,0">
-                            <TextBlock Text="👤"
-                                       FontSize="16"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center" />
+                            <PathIcon Data="{StaticResource IconUser}"
+                                      Width="16" Height="16"
+                                      Foreground="#FFFFFF"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center" />
                         </Border>
 
                         <!-- Username & Role -->
@@ -118,7 +162,7 @@
                                        Foreground="#F8FAFC"
                                        TextTrimming="CharacterEllipsis" />
                             <Border Background="#1E293B" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left">
-                                <TextBlock Text="USER CLIENT"
+                                <TextBlock Text="{Binding RoleBadgeText}"
                                            FontSize="10"
                                            Foreground="#38BDF8"
                                            FontWeight="SemiBold" />
@@ -127,7 +171,7 @@
 
                         <!-- Logout Button -->
                         <Button Grid.Column="2"
-                                Content="🚪 Thoát"
+                                Classes="sidebar-logout"
                                 Command="{Binding LogoutCommand}"
                                 Padding="8,5"
                                 FontSize="11"
@@ -135,7 +179,12 @@
                                 Background="#1E293B"
                                 Foreground="#F8FAFC"
                                 BorderThickness="0"
-                                VerticalAlignment="Center" />
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <PathIcon Data="{StaticResource IconLogout}" Width="12" Height="12" Foreground="#F8FAFC" />
+                                <TextBlock Text="Thoát" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                     </Grid>
                 </Border>
             </Grid>

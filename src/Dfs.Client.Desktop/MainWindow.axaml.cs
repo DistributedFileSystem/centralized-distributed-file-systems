@@ -25,22 +25,21 @@ public partial class MainWindow : Window
 
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-        if (!ctrl) return;
 
-        System.Windows.Input.ICommand? cmd = (shift, e.Key) switch
+        System.Windows.Input.ICommand? cmd = (ctrl, shift, e.Key) switch
         {
-            (false, Key.D1) => b2.NavigateFilesCommand,
-            (false, Key.D2) => b2.NavigateSharedCommand,
-            (false, Key.D3) => b2.NavigateTransfersCommand,
-            (false, Key.D4) => b2.NavigateOrgsCommand,
-            (false, Key.D5) => b2.NavigateUsersCommand,
-            (false, Key.D6) => b2.NavigateGroupsCommand,
-            (false, Key.D7) => b2.NavigateGrantsCommand,
-            (false, Key.D8) => b2.NavigateRolesCommand,
-            (false, Key.D9) => b2.NavigateClusterCommand,
-            (false, Key.D0) => b2.NavigateAuditCommand,
-            (true, Key.U) => b2.SwitchToClassicUiCommand,
-            (true, Key.Q) => b2.LogoutCommand,
+            (true, false, Key.D1) or (false, false, Key.F1) => b2.NavigateFilesCommand,
+            (true, false, Key.D2) or (false, false, Key.F2) => b2.NavigateSharedCommand,
+            (true, false, Key.D3) or (false, false, Key.F3) => b2.NavigateTransfersCommand,
+            (true, false, Key.D4) or (false, false, Key.F4) => b2.NavigateOrgsCommand,
+            (true, false, Key.D5) or (false, false, Key.F5) => b2.NavigateUsersCommand,
+            (true, false, Key.D6) or (false, false, Key.F6) => b2.NavigateGroupsCommand,
+            (true, false, Key.D7) or (false, false, Key.F7) => b2.NavigateGrantsCommand,
+            (true, false, Key.D8) or (false, false, Key.F8) => b2.NavigateRolesCommand,
+            (true, false, Key.D9) or (false, false, Key.F9) => b2.NavigateClusterCommand,
+            (true, false, Key.D0) or (false, false, Key.F10) => b2.NavigateAuditCommand,
+            (true, true, Key.U) or (false, false, Key.F11) => b2.SwitchToClassicUiCommand,
+            (true, true, Key.Q) or (false, false, Key.F12) => b2.LogoutCommand,
             _ => null
         };
 

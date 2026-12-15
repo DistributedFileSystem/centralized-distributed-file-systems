@@ -1,6 +1,7 @@
 # Hộp thoại Lịch sử phiên bản (Version History Dialog)
 
-> Thuộc giai đoạn **Stage 1 (MVP)** – Yêu cầu: **FR-06**, quyết định kiến trúc: **ADR-0002**, liên kết với nhiệm vụ **[M3-06]**.
+> Thuộc giai đoạn **Stage 1 & Stage 2 (Final v2.0.0)** – Yêu cầu: **FR-06**, quyết định kiến trúc: **ADR-0002**, liên kết với **[M3-06 #38]**.  
+> **Mã nguồn triển khai:** `src/Dfs.Client.Desktop/Views/VersionHistoryView.axaml`, `src/Dfs.Client.Desktop/ViewModels/VersionHistoryViewModel.cs` *(đã hoàn thiện tại PR `#108`, `#120`)*.
 
 ---
 

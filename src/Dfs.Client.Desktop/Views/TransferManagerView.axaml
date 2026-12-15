@@ -277,6 +277,7 @@
                                     <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center" Margin="0,2,0,0">
                                         <ProgressBar Grid.Column="0"
                                                      Value="{Binding Progress}"
+                                                     Foreground="{Binding ProgressBarColor}"
                                                      Minimum="0"
                                                      Maximum="100"
                                                      Height="8"

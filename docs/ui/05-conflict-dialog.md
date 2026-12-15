@@ -1,6 +1,7 @@
 # Hộp thoại Xử lý xung đột phiên bản (Conflict Resolution Dialog)
 
-> Thuộc giai đoạn **Stage 1 (MVP)** – Yêu cầu: **FR-07**, quyết định kiến trúc: **ADR-0002**, liên kết với nhiệm vụ **[M3-08]** (do Quân `@dvquan0516` code, Nguyên `@khanhnguyn2709` kiểm thử chéo theo **[M3-07]**).
+> Thuộc giai đoạn **Stage 1 & Stage 2 (Final v2.0.0)** – Yêu cầu: **FR-07**, quyết định kiến trúc: **ADR-0002**, liên kết với **[M3-08 #39]** (do Quân `@dvquan0516` triển khai tại PR `#115`, `#116`, Nguyên `@khanhnguyn2709` kiểm thử chéo theo **[M3-07]**).  
+> **Mã nguồn triển khai:** `src/Dfs.Client.Desktop/Views/ConflictDialogView.axaml`, `src/Dfs.Client.Desktop/ViewModels/ConflictDialogViewModel.cs`, `src/Dfs.Client.Desktop/Services/DfsConflictResolutionService.cs`.
 
 ---
 

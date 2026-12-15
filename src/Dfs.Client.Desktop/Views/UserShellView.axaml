@@ -49,23 +49,46 @@
                 <StackPanel Grid.Row="1" Spacing="6" Margin="12,14">
                     <Button Content="📁  Tệp tin của tôi"
                             Command="{Binding NavigateFilesCommand}"
+                            Background="{Binding FilesButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
                             Padding="16,11"
                             CornerRadius="6"
                             Foreground="#F8FAFC"
                             FontSize="13"
-                            FontWeight="SemiBold" />
+                            FontWeight="SemiBold"
+                            Cursor="Hand" />
 
-                    <Button Content="🚀  Hàng đợi truyền tải"
-                            Command="{Binding NavigateTransfersCommand}"
+                    <Button Command="{Binding NavigateTransfersCommand}"
+                            Background="{Binding TransfersButtonBackground}"
                             HorizontalAlignment="Stretch"
-                            HorizontalContentAlignment="Left"
+                            HorizontalContentAlignment="Stretch"
                             Padding="16,11"
                             CornerRadius="6"
                             Foreground="#F8FAFC"
                             FontSize="13"
-                            FontWeight="SemiBold" />
+                            FontWeight="SemiBold"
+                            Cursor="Hand">
+                        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                            <TextBlock Grid.Column="0"
+                                       Text="🚀  Hàng đợi truyền tải"
+                                       Foreground="#F8FAFC"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                            <Border Grid.Column="1"
+                                    IsVisible="{Binding TransferManagerVm.HasActiveTransfers}"
+                                    Background="#38BDF8"
+                                    CornerRadius="10"
+                                    Padding="7,1"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="{Binding TransferManagerVm.ActiveCountText}"
+                                           FontSize="11"
+                                           FontWeight="Bold"
+                                           Foreground="#0F172A" />
+                            </Border>
+                        </Grid>
+                    </Button>
                 </StackPanel>
 
                 <!-- Bottom User Profile Card -->

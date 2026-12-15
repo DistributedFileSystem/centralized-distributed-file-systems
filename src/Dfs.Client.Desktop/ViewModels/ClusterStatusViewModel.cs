@@ -134,9 +134,30 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
         ? $"Cụm Raft {MetadataNodes.Count} Metadata Nodes (Quorum {(MetadataNodes.Count / 2) + 1}/{MetadataNodes.Count})"
         : "Chế độ Stage 1 (1 Metadata Server)";
 
-    // Backend MetadataNodeInfo currently reports configured peers without per-node liveness/health state,
-    // so quorum-loss warning stays false until per-node reachability is provided.
-    public bool HasQuorumWarning => false;
+    public string ChunksSubtitle => HasMetadataNodes
+        ? "Phân tán đa bản sao (Stage 2)"
+        : "1 bản sao / chunk (Stage 1)";
+
+    public bool HasQuorumWarning
+    {
+        get
+        {
+            if (MetadataNodes.Count <= 1)
+            {
+                return false;
+            }
+
+            var quorum = (MetadataNodes.Count / 2) + 1;
+            var downCount = MetadataNodes.Count(n => n.IsDown);
+            if (downCount > MetadataNodes.Count - quorum)
+            {
+                return true;
+            }
+
+            var allKnown = MetadataNodes.All(n => n.Health != MetadataNodeHealth.Unknown);
+            return allKnown && MetadataNodes.Count(n => n.IsAlive) < quorum;
+        }
+    }
 
     public bool HasNoServers => !IsLoading && !HasError && DataServers.Count == 0;
 
@@ -449,6 +470,8 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(HasMetadataNodes));
         OnPropertyChanged(nameof(MetadataClusterSummaryText));
         OnPropertyChanged(nameof(MetadataSectionSubtitle));
+        OnPropertyChanged(nameof(ChunksSubtitle));
+        OnPropertyChanged(nameof(HasQuorumWarning));
 
         TotalServersCount = items.Count;
         AliveServersCount = items.Count(i => i.IsAlive);

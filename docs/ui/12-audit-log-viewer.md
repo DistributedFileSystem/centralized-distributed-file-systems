@@ -1,6 +1,7 @@
 # Màn hình Nhật ký Kiểm toán (Audit Log Viewer)
 
-> Thuộc giai đoạn **Stage 2 (Security & Auditing)** – Yêu cầu: **FR-08, FR-09**, liên kết với nhiệm vụ **[S2-06]** (do Nguyên `@khanhnguyn2709` code, sử dụng API `ListAudit` từ **[M3-04]** của Nhất `@duynhat1504`).
+> Thuộc giai đoạn **Stage 2 (Security & Auditing – Final v2.0.0)** – Yêu cầu: **FR-08, FR-09**, liên kết với **[S2-06 #63]** (do Nguyên `@khanhnguyn2709` triển khai tại PR `#148`, sử dụng API `ListAudit` từ **[M3-04]** của Nhất `@duynhat1504`).  
+> **Mã nguồn triển khai:** `src/Dfs.Client.Desktop/Views/AuditLogView.axaml`, `src/Dfs.Client.Desktop/ViewModels/AuditLogViewModel.cs`, `src/Dfs.Client.Desktop/Models/AuditLogModels.cs`.
 
 ---
 
@@ -50,12 +51,20 @@ Cung cấp giao diện tra cứu lịch sử mọi thao tác thay đổi dữ li
      - `UserId` (`string`): Định danh người dùng thực hiện yêu cầu.
      - `Action` (`string`): Tên hành động (ví dụ: `Login`, `CreateUpload`, `CommitUpload`, `DeleteItem`, `CreateGrant`, `RevokeGrant`, `CreateRole`,...).
      - `Target` (`string`): Đường dẫn tệp/thư mục hoặc đối tượng bị tác động.
-     - `Allowed` (`bool`): `true` $\rightarrow$ Badge xanh lá **`ALLOWED`** (`#DCFCE7` / `#166534`); `false` $\rightarrow$ Badge đỏ **`DENIED`** (`#FEE2E2` / `#991B1B`).
+     - `Allowed` (`bool`): `true` → Badge xanh lá **`ALLOWED`** (`#DCFCE7` / `#166534`); `false` → Badge đỏ **`DENIED`** (`#FEE2E2` / `#991B1B`).
 2. **Phân quyền truy cập màn hình (`RBAC` - `docs/rbac.md`):**
    - Tài khoản phải có quyền `Permission.AuditView` (`audit.view`) mới thấy tab **Nhật ký Audit** (ví dụ `Admin` hoặc `Auditor` — lưu ý `Auditor` chỉ có `cluster.view` + `audit.view`, nên khi `Auditor` đăng nhập vào `AdminShell`, các tab `Người dùng`, `Nhóm`, `Grants`, `Vai trò` sẽ tự động ẩn).
    - Nếu gọi `ListAuditAsync` khi không đủ quyền, hiển thị thông báo lỗi `Forbidden` rõ ràng.
-3. **Bộ lọc phía Server & Client + Empty State:**
-   - `from`, `to`, `userId`, `limit` (mặc định `100`, tối đa `1000` theo `protocol.md`) truyền trực tiếp qua tham số của `ListAuditAsync(...)`.
+3. **Bộ lọc phía Server & Client + Calendar Date Picker + Empty State:**
+   - `from`, `to` (chọn trực quan bằng `CalendarDatePicker`), `userId` (phân giải hiển thị username từ `ListUsersAsync`), `limit` (mặc định `100`, tối đa `1000` theo `protocol.md`) truyền trực tiếp qua tham số của `ListAuditAsync(...)`.
    - Bộ lọc trạng thái (`Tất cả` / `Allowed` / `Denied`) lọc nhanh in-memory trên danh sách kết quả nhận về để phản hồi tức thì.
    - Khi không có bản ghi nào khớp bộ lọc, hiển thị Empty State thân thiện kèm nút **Xóa bộ lọc**.
    - Phục vụ trực tiếp kiểm thử **`T-07`** (`docs/test-plan.md`): khi `Guest` thử upload vào `/projects`, bị từ chối `Forbidden` và xuất hiện dòng `ALLOWED = false` (`DENIED`) ngay đầu bảng.
+
+---
+
+## 4. Liên kết tài liệu
+- Sơ đồ luồng: [screen-flow.md](screen-flow.md)
+- Bảng điều khiển quản trị: [06-admin-panel.md](06-admin-panel.md)
+- Kế hoạch kiểm thử: [docs/test-plan.md](../test-plan.md)
+- Đặc tả giao thức: [docs/protocol.md](../protocol.md)

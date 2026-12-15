@@ -1,6 +1,7 @@
 # Màn hình Quản lý Vai trò & Quyền hạn (Role Editor View)
 
-> Thuộc giai đoạn **Stage 2 (Raft + RBAC Custom Roles)** – Yêu cầu: **FR-08, FR-09**, liên kết với nhiệm vụ **[S1-10]** (do Nguyên `@khanhnguyn2709` code, gọi API từ backend **[S1-06]** của Nhất `@duynhat1504`).
+> Thuộc giai đoạn **Stage 2 (Raft + RBAC Custom Roles – Final v2.0.0)** – Yêu cầu: **FR-08, FR-09**, liên kết với **[S1-10 #55]** (do Nguyên `@khanhnguyn2709` triển khai tại PR `#146`, gọi API từ backend **[S1-06]** của Nhất `@duynhat1504`).  
+> **Mã nguồn triển khai:** `src/Dfs.Client.Desktop/Views/RoleEditorView.axaml`, `src/Dfs.Client.Desktop/ViewModels/RoleEditorViewModel.cs`.
 
 ---
 
@@ -32,7 +33,7 @@ Tích hợp vào **Admin Panel** ([06-admin-panel.md](06-admin-panel.md)) như m
 |  | > Custom_Auditor      (System)   |  |   [ ] cluster.manage (Thao tác quản trị cụm lưu trữ)          |
 |  |   Project_Reviewer    (Item)     |  |   [v] audit.view     (Xem nhật ký kiểm toán Audit Log)        |
 |  +----------------------------------+  |                                                                |
-|                                        |  [i] Theo docs/rbac.md: Vai trò phạm vi System chỉ chứa các    |
+|                                        |  [i] Quy tắc phạm vi: Vai trò phạm vi System chỉ chứa các      |
 |                                        |      quyền System (vai trò Item chỉ hiển thị 8 quyền Item).    |
 |                                        |                                                                |
 |  [i] Vai trò Built-in (Admin, Auditor, |  [ Khôi phục chọn ban đầu ]        [ Lưu thay đổi quyền ]      |
@@ -45,9 +46,10 @@ Tích hợp vào **Admin Panel** ([06-admin-panel.md](06-admin-panel.md)) như m
 ## 3. Ánh xạ Contract & Quy tắc nghiệp vụ (`Dfs.Shared` & `protocol.md`)
 
 1. **API sử dụng (`IDfsClient`):**
-   - `ListRolesAsync()` $\rightarrow$ trả về `IReadOnlyList<RoleInfo>` (`Id`, `Name`, `Scope`, `BuiltIn`, `Permissions`).
-   - `CreateRoleAsync(name, scope, permissions)` $\rightarrow$ yêu cầu quyền `Permission.RoleManage` (`role.manage`).
-   - `UpdateRoleAsync(roleId, permissions)` $\rightarrow$ cập nhật danh sách quyền của vai trò.
+   - `ListRolesAsync()` → trả về `IReadOnlyList<RoleInfo>` (`Id`, `Name`, `Scope`, `BuiltIn`, `Permissions`).
+   - `CreateRoleAsync(name, scope, permissions)` → yêu cầu quyền `Permission.RoleManage` (`role.manage`).
+   - `UpdateRoleAsync(roleId, permissions)` → cập nhật danh sách quyền của vai trò.
+   - `DeleteRoleAsync(roleId)` → xóa vai trò tùy chỉnh (chỉ cho phép khi `BuiltIn == false`).
 2. **Ràng buộc hiển thị Built-in vs Custom Role & Tách biệt Scope (`docs/rbac.md`):**
    - 5 vai trò mặc định trong `BuiltInRoles` (`Admin`, `Auditor`, `Owner`, `Editor`, `Viewer`) có `BuiltIn == true`:
      - Hiển thị icon `[Lock]` / badge **`Mặc định`**.
@@ -61,5 +63,12 @@ Tích hợp vào **Admin Panel** ([06-admin-panel.md](06-admin-panel.md)) như m
    - **System scope:** `user.manage`, `group.manage`, `role.manage`, `cluster.view`, `cluster.manage`, `audit.view`.
    - **Item scope:** `item.list`, `file.read`, `file.write`, `item.create`, `item.rename`, `item.delete`, `item.share`, `version.manage`.
 4. **Tạo vai trò mới (Modal Dialog):**
-   - Nhập tên vai trò (không rỗng, không trùng tên hiện có), chọn `RoleScope` (`System` hoặc `Item`), tick danh sách quyền mong muốn $\rightarrow$ gọi `CreateRoleAsync`, tự động chọn vai trò vừa tạo trong danh sách.
+   - Nhập tên vai trò (không rỗng, không trùng tên hiện có), chọn `RoleScope` (`System` hoặc `Item`), tick danh sách quyền mong muốn → gọi `CreateRoleAsync`, tự động chọn vai trò vừa tạo trong danh sách.
    - Sau khi tạo xong, vai trò mới lập tức xuất hiện trong dropdown chọn Role ở tab **Cấp quyền (Grants)**.
+
+---
+
+## 4. Liên kết tài liệu
+- Sơ đồ luồng: [screen-flow.md](screen-flow.md)
+- Bảng điều khiển quản trị: [06-admin-panel.md](06-admin-panel.md)
+- Mô hình phân quyền RBAC: [docs/rbac.md](../rbac.md)

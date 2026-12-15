@@ -145,8 +145,22 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public bool NotificationIsError
     {
         get => _notificationIsError;
-        set => SetProperty(ref _notificationIsError, value);
+        set
+        {
+            if (SetProperty(ref _notificationIsError, value))
+            {
+                OnPropertyChanged(nameof(NotificationBackground));
+                OnPropertyChanged(nameof(NotificationBorderBrush));
+                OnPropertyChanged(nameof(NotificationForeground));
+                OnPropertyChanged(nameof(NotificationIcon));
+            }
+        }
     }
+
+    public string NotificationBackground => _notificationIsError ? "#FEF2F2" : "#ECFDF5";
+    public string NotificationBorderBrush => _notificationIsError ? "#FECACA" : "#A7F3D0";
+    public string NotificationForeground => _notificationIsError ? "#991B1B" : "#065F46";
+    public string NotificationIcon => _notificationIsError ? "⚠️" : "ℹ️";
 
     public bool HasNotification => !string.IsNullOrEmpty(_notificationMessage);
 
@@ -277,9 +291,12 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
         // Initialize TreeView Root
         var root = new UiDirectoryNode("/", "/") { IsExpanded = true };
-        var projects = new UiDirectoryNode("projects", "/projects") { IsExpanded = true };
-        projects.Children.Add(new UiDirectoryNode("dfs", "/projects/dfs"));
-        root.Children.Add(projects);
+        if (IsDemoFakeClient(_client))
+        {
+            var projects = new UiDirectoryNode("projects", "/projects") { IsExpanded = true };
+            projects.Children.Add(new UiDirectoryNode("dfs", "/projects/dfs"));
+            root.Children.Add(projects);
+        }
         RootNodes.Add(root);
 
         RebuildBreadcrumbs(CurrentPath);
@@ -338,8 +355,9 @@ public sealed class FileBrowserViewModel : ViewModelBase
         ConfirmCreateFolderCommand = new RelayCommand(async () => await ExecuteCreateFolderAsync());
         CancelCreateFolderCommand = new RelayCommand(() => IsCreateFolderDialogOpen = false);
 
-        OpenRenameDialogCommand = new RelayCommand(() =>
+        OpenRenameDialogCommand = new RelayCommand(param =>
         {
+            if (param is UiFileItem target) SelectedItem = target;
             if (SelectedItem == null) return;
             RenameNewName = SelectedItem.Name;
             IsRenameDialogOpen = true;
@@ -347,8 +365,9 @@ public sealed class FileBrowserViewModel : ViewModelBase
         ConfirmRenameCommand = new RelayCommand(async () => await ExecuteRenameAsync());
         CancelRenameCommand = new RelayCommand(() => IsRenameDialogOpen = false);
 
-        OpenDeleteDialogCommand = new RelayCommand(() =>
+        OpenDeleteDialogCommand = new RelayCommand(param =>
         {
+            if (param is UiFileItem target) SelectedItem = target;
             if (SelectedItem == null) return;
             DeletePromptMessage = $"Bạn có chắc chắn muốn xóa mục '{SelectedItem.Name}' ({(SelectedItem.IsFolder ? "Thư mục" : "Tệp tin")}) vĩnh viễn không?";
             IsDeleteDialogOpen = true;
@@ -356,17 +375,19 @@ public sealed class FileBrowserViewModel : ViewModelBase
         ConfirmDeleteCommand = new RelayCommand(async () => await ExecuteDeleteAsync());
         CancelDeleteCommand = new RelayCommand(() => IsDeleteDialogOpen = false);
 
-        OpenMoveDialogCommand = new RelayCommand(() =>
+        OpenMoveDialogCommand = new RelayCommand(param =>
         {
+            if (param is UiFileItem target) SelectedItem = target;
             if (SelectedItem == null) return;
-            MoveTargetPath = "/projects";
+            MoveTargetPath = string.IsNullOrWhiteSpace(CurrentPath) ? "/" : CurrentPath;
             IsMoveDialogOpen = true;
         });
         ConfirmMoveCommand = new RelayCommand(async () => await ExecuteMoveAsync());
         CancelMoveCommand = new RelayCommand(() => IsMoveDialogOpen = false);
 
-        OpenPropertiesDialogCommand = new RelayCommand(() =>
+        OpenPropertiesDialogCommand = new RelayCommand(param =>
         {
+            if (param is UiFileItem target) SelectedItem = target;
             if (SelectedItem != null) IsPropertiesDialogOpen = true;
         });
         ClosePropertiesDialogCommand = new RelayCommand(() => IsPropertiesDialogOpen = false);
@@ -856,4 +877,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
         IsReplicationStatusDialogOpen = false;
         vm?.Dispose();
     }
+
+    private static bool IsDemoFakeClient(IDfsClient client) =>
+        client.GetType().FullName?.StartsWith("Dfs.Fakes.", StringComparison.Ordinal) == true;
 }

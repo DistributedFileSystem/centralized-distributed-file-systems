@@ -1,6 +1,7 @@
 # Màn hình Trạng thái Nhân bản Theo Tệp (Replication Status View)
 
-> Thuộc giai đoạn **Stage 2 (Replication Factor = 3)** – Yêu cầu: **FR-23, FR-24**, liên kết với nhiệm vụ **[S2-08]** (do Quân `@dvquan0516` code, dựa trên thiết kế **[S1-09]** của Nguyên `@khanhnguyn2709`).
+> Thuộc giai đoạn **Stage 2 (Replication Factor = 3 – Final v2.0.0)** – Yêu cầu: **FR-23, FR-24**, liên kết với **[S2-08 #65]** (do Quân `@dvquan0516` triển khai tại PR `#152`, dựa trên thiết kế **[S1-09]** của Nguyên `@khanhnguyn2709`).  
+> **Mã nguồn triển khai:** `src/Dfs.Client.Desktop/Views/ReplicationStatusView.axaml`, `src/Dfs.Client.Desktop/ViewModels/ReplicationStatusViewModel.cs`, `src/Dfs.Client.Desktop/Models/ReplicationStatusModels.cs`.
 
 ---
 
@@ -48,8 +49,8 @@ Hiển thị chi tiết phân bố các bản sao (replicas) của từng **Chun
 ## 3. Điểm kích hoạt & Thành phần giao diện
 
 1. **Điểm mở màn hình:**
-   - Từ **File Browser** ([02-file-browser.md](02-file-browser.md)): Nhấp chuột phải vào một tệp tin $\rightarrow$ chọn **"🧬 Trạng thái bản sao..."** (hoặc mở tab con trong hộp thoại *Thuộc tính chi tiết*).
-   - Từ **Cluster Status**: Nhấp vào cảnh báo chunk thiếu bản sao để xem danh sách tệp bị ảnh hưởng.
+   - Từ **File Browser** ([02-file-browser.md](02-file-browser.md)): Bấm nút **"🧬 Bản sao"** trên thanh công cụ hoặc nhấp chuột phải vào tệp tin → chọn **"🧬 Trạng thái bản sao..."**.
+   - Dữ liệu lấy trực tiếp từ `IDfsClient.GetFileReplicationStatusAsync(path)`.
 2. **Các trạng thái sức khỏe từng Chunk (Replica Status Badges):**
    - `HEALTHY` (Xanh lá `#DCFCE7` / `#166534`): Có đủ `>= 3` bản sao nằm trên các node `Alive` ở các host/laptop khác nhau.
    - `DEGRADED` / `UNDER-REPLICATED` (Vàng cam `#FEF3C7` / `#92400E`): Còn `1` hoặc `2` bản sao `Alive` (vẫn đọc được qua Read Fallback `S2-02`, nhưng cần sửa chữa).
@@ -58,3 +59,11 @@ Hiển thị chi tiết phân bố các bản sao (replicas) của từng **Chun
 3. **Thông tin chi tiết mỗi bản sao & Read Fallback (`FR-24`):**
    - Hiển thị `NodeId`, `Address`, trạng thái node (`ALIVE` / `DEAD`), và dấu xác nhận đặt trên **host/laptop khác nhau** (không trùng `hostId`).
    - Với các chunk ở trạng thái `DEGRADED` (`1–2` bản sao `Alive`), ghi chú rõ khả năng **đọc liên tục (Read Fallback)**: client tự động chuyển sang bản sao khỏe tiếp theo nếu Data Server đầu tiên mất kết nối hoặc sai SHA-256.
+
+---
+
+## 4. Liên kết tài liệu
+- Sơ đồ luồng: [screen-flow.md](screen-flow.md)
+- Trình duyệt tập tin: [02-file-browser.md](02-file-browser.md)
+- Tiến độ tự phục hồi: [10-repair-progress.md](10-repair-progress.md)
+- Đặc tả giao thức: [docs/protocol.md](../protocol.md)

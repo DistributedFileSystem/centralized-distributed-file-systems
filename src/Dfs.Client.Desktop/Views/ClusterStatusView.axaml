@@ -207,7 +207,7 @@
                 <StackPanel Spacing="6">
                     <TextBlock Text="TỔNG SỐ KHỐI (CHUNKS)" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
                     <TextBlock Text="{Binding TotalChunksText}" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
-                    <TextBlock Text="1 bản sao / chunk (Stage 1)" FontSize="11" Foreground="#64748B" />
+                    <TextBlock Text="{Binding ChunksSubtitle}" FontSize="11" Foreground="#64748B" />
                 </StackPanel>
             </Border>
 

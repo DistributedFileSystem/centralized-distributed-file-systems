@@ -1,6 +1,7 @@
 # Màn hình Đăng nhập (Login View)
 
-> Thuộc giai đoạn **Stage 1 (MVP)** – Yêu cầu: **FR-01**, liên kết với nhiệm vụ **[M2-11]**.
+> Thuộc giai đoạn **Stage 1 & Stage 2 (Final v2.0.0)** – Yêu cầu: **FR-01**, liên kết với **[M2-11]**, **[S3-06 #71]**, **[S3-07 #72]**.  
+> **Mã nguồn triển khai:** `src/Dfs.Client.Desktop/Views/LoginView.axaml`, `src/Dfs.Client.Desktop/ViewModels/LoginViewModel.cs`.
 
 ---
 
@@ -13,7 +14,7 @@ Cung cấp giao diện xác thực người dùng an toàn, đơn giản và tr�
 
 ```
 +-----------------------------------------------------------------------+
-|  Centralized Distributed File System (DFS) - v1.0.0          [-] [o] [x]|
+|  Centralized Distributed File System (DFS) - v2.0.0          [-] [o] [x]|
 +-----------------------------------------------------------------------+
 |                                                                       |
 |                                                                       |
@@ -69,10 +70,10 @@ Cung cấp giao diện xác thực người dùng an toàn, đơn giản và tr�
 |---|---|---|---|
 | `LogoHeader` | `Image` + `TextBlock` | Text: "ĐĂNG NHẬP HỆ THỐNG", 18pt Bold | Nhận diện thương hiệu đồ án |
 | `ErrorBanner` | `Border` (Nền đỏ `#F8D7DA`) | Ban đầu `IsVisible=False` | Hiển thị thông báo khi có lỗi phát sinh |
-| `TxtUsername` | `TextBox` | Placeholder: "Nhập username..." | Tên tài khoản người dùng |
+| `TxtUsername` | `TextBox` | Placeholder: "Nhập tên đăng nhập..." | Tên tài khoản người dùng |
 | `TxtPassword` | `TextBox` (`PasswordChar='•'`) | Nút toggle `👁️ Hiện / 🙈 Ẩn` | Mật khẩu xác thực (băm PBKDF2 ở server) |
 | `CboTargetMode` | `ComboBox` | Mặc định: "🔄 Tự động (Theo quyền tài khoản)" | Tùy chọn giao diện đích: Tự động, User Client, Admin Panel |
-| `TxtEndpoint` | `TextBox` | Mặc định: `127.0.0.1:7000` (LAN: `192.168.10.11:7000`) | Địa chỉ IP và cổng của Metadata Server |
+| `TxtEndpoint` | `TextBox` | Mặc định: `127.0.0.1:7000` (hỗ trợ nhiều node cách nhau dấu phẩy) | Danh sách Metadata Server endpoints (`METADATA_ENDPOINTS`) cho Raft failover |
 | `ChkRemember` | `CheckBox` | Mặc định: `True` | Lưu username và endpoint vào `login_state.json` trên máy |
 | `BtnLogin` | `Button` (Primary Style) | Text: "ĐĂNG NHẬP", phím tắt `Enter` | Gửi yêu cầu xác thực tới máy chủ Metadata |
 | `LoadingIndicator` | `ProgressBar` (Indeterminate) | Ban đầu `IsVisible=False` | Hiển thị hiệu ứng khi gửi yêu cầu `Login` |
@@ -112,7 +113,8 @@ Cung cấp giao diện xác thực người dùng an toàn, đơn giản và tr�
 ## 5. Quy tắc xác thực dữ liệu đầu vào (Input Validation)
 - `Username`: Không được để trống, độ dài từ 3 đến 50 ký tự, không chứa ký tự đặc biệt ngoài dấu chấm (`.`), gạch dưới (`_`) và gạch ngang (`-`).
 - `Password`: Không được để trống.
-- `Endpoint`: Phải đúng định dạng `IP:Port` (ví dụ `192.168.1.100:7000` hoặc `localhost:7000`).
+- `Endpoint`: Định dạng `IP:Port` hoặc nhiều endpoint phân cách bằng dấu phẩy (ví dụ `192.168.10.11:7000,192.168.10.12:7000,192.168.10.13:7000`).
+- **Xóa trạng thái khi Đăng xuất (`ResetForLogout`):** Khi người dùng bấm `🚪 Thoát`, `Password` được xóa trắng, `IsPasswordRevealed` đặt về `false`, `ErrorMessage` được xóa; nếu `RememberMe` không được chọn thì `Username` cũng được xóa trắng.
 
 ---
 

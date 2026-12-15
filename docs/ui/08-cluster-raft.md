@@ -1,6 +1,7 @@
 # Màn hình Cụm Raft & Trạng thái Metadata Nodes (Stage 2 Cluster View)
 
-> Thuộc giai đoạn **Stage 2 (HA: Raft)** – Yêu cầu: **FR-21, FR-22, FR-26**, liên kết với nhiệm vụ **[S1-11]** (do Quân `@dvquan0516` code, dựa trên thiết kế **[S1-09]** của Nguyên `@khanhnguyn2709`).
+> Thuộc giai đoạn **Stage 2 (HA: Raft – Final v2.0.0)** – Yêu cầu: **FR-21, FR-22, FR-26**, liên kết với **[S1-11 #56]** (do Quân `@dvquan0516` triển khai tại PR `#131`, `#139`, dựa trên thiết kế **[S1-09]** của Nguyên `@khanhnguyn2709`).  
+> **Mã nguồn triển khai:** `src/Dfs.Client.Desktop/Views/ClusterStatusView.axaml`, `src/Dfs.Client.Desktop/ViewModels/ClusterStatusViewModel.cs`.
 
 ---
 
@@ -71,5 +72,13 @@ Mở rộng màn hình Giám sát cụm Stage 1 ([07-cluster-status.md](07-clust
 ---
 
 ## 4. Kịch bản kiểm thử liên quan (`S1-12` Failover)
-- Tắt Metadata node đang làm `LEADER` $\rightarrow$ Trong vòng vài giây, một trong hai `FOLLOWER` còn lại chuyển sang badge `LEADER` với `Term` tăng lên, dữ liệu đã commit vẫn nguyên vẹn.
-- Bật lại node cũ $\rightarrow$ Node cũ quay lại với vai trò `FOLLOWER` và đồng bộ `CommitIndex` bắt kịp Leader mới.
+- Tắt Metadata node đang làm `LEADER` → Trong vòng vài giây, một trong hai `FOLLOWER` còn lại chuyển sang badge `LEADER` với `Term` tăng lên, dữ liệu đã commit vẫn nguyên vẹn.
+- Bật lại node cũ → Node cũ quay lại với vai trò `FOLLOWER` và đồng bộ `CommitIndex` bắt kịp Leader mới.
+
+---
+
+## 5. Liên kết tài liệu
+- Sơ đồ luồng: [screen-flow.md](screen-flow.md)
+- Phiên bản Stage 1: [07-cluster-status.md](07-cluster-status.md)
+- Tiến độ tự phục hồi: [10-repair-progress.md](10-repair-progress.md)
+- Quy trình triển khai HA: [docs/deployment.md](../deployment.md)

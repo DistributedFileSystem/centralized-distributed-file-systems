@@ -250,11 +250,11 @@ public class AdminPanelViewModelTests
     }
 
     [Fact]
-    public async Task AdminPanelViewModel_LoadDataAsync_OnRealError_ClearsFallbackSamples()
+    public async Task AdminPanelViewModel_LoadDataAsync_OnRealError_DoesNotShowFallbackSamples()
     {
         var stub = new AdminStubClient(_client) { ThrowOnListUsers = true };
         var vm = new AdminPanelViewModel(stub);
-        Assert.NotEmpty(vm.Users);
+        Assert.Empty(vm.Users);
 
         await vm.LoadDataAsync();
 
@@ -266,23 +266,43 @@ public class AdminPanelViewModelTests
     }
 
     [Fact]
-    public async Task AdminPanelViewModel_LoadDataAsync_PartialFailure_ClearsRemainingFallbackData()
+    public async Task AdminPanelViewModel_LoadDataAsync_PartialFailure_LeavesFailedCollectionsEmpty()
     {
         var stub = new AdminStubClient(_client) { ThrowOnListGroups = true };
         var vm = new AdminPanelViewModel(stub);
-        Assert.NotEmpty(vm.Groups);
-        Assert.NotEmpty(vm.Grants);
+        Assert.Empty(vm.Groups);
+        Assert.Empty(vm.Grants);
 
         await vm.LoadDataAsync();
 
         Assert.True(vm.StatusIsError);
-        // Real users loaded, but remaining fallback groups and grants are cleared
+        // Real users loaded, failed groups/grants stay empty without fake fallback data
         Assert.Equal(2, vm.Users.Count);
         Assert.Empty(vm.Groups);
         Assert.Empty(vm.Grants);
         Assert.Null(vm.SelectedGroup);
         Assert.True(vm.IsGroupsEmpty);
         Assert.True(vm.IsGrantsEmpty);
+    }
+
+    [Fact]
+    public async Task AdminPanelViewModel_RevokeGrant_RejectsInheritedGrant()
+    {
+        var vm = new AdminPanelViewModel(_client);
+        var inheritedGrant = new UiGrantItem(
+            "gr-inh",
+            "Viewer",
+            "Group: Guests",
+            "/projects/dfs",
+            inherit: true,
+            source: "Kế thừa từ /projects");
+        vm.Grants.Add(inheritedGrant);
+
+        vm.RevokeGrantCommand.Execute(inheritedGrant);
+        await Task.Delay(30);
+
+        Assert.Contains(inheritedGrant, vm.Grants);
+        Assert.True(vm.StatusIsError);
     }
 
     [Fact]

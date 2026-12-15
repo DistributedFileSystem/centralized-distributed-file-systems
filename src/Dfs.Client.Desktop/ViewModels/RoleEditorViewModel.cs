@@ -335,7 +335,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
             OnPropertyChanged(nameof(FilteredRoles));
             SelectRoleAfterLoad(previousSelectedId);
         }
-        catch (NotSupportedException)
+        catch (NotSupportedException) when (IsDemoFakeClient(_client))
         {
             LoadFallbackRoles(previousSelectedId);
         }
@@ -377,7 +377,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
             {
                 updated = await _client.UpdateRoleAsync(roleId, selectedPermissions);
             }
-            catch (NotSupportedException)
+            catch (NotSupportedException) when (IsDemoFakeClient(_client))
             {
                 // Offline demo fallback for FakeDfsClient
                 updated = SelectedRole.Raw with { Permissions = new ValueList<string>(selectedPermissions) };
@@ -433,7 +433,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
             {
                 created = await _client.CreateRoleAsync(trimmedName, _newRoleScope, chosenPermissions);
             }
-            catch (NotSupportedException)
+            catch (NotSupportedException) when (IsDemoFakeClient(_client))
             {
                 created = new RoleInfo(
                     $"r-custom-{Guid.NewGuid():N}"[..12],
@@ -667,4 +667,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
         StatusIsError = isError;
         StatusMessage = message;
     }
+
+    private static bool IsDemoFakeClient(IDfsClient client) =>
+        client.GetType().FullName?.StartsWith("Dfs.Fakes.", StringComparison.Ordinal) == true;
 }

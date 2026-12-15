@@ -1,6 +1,7 @@
 # Quản lý truyền tải Tải lên / Tải xuống (Transfer Manager View)
 
-> Thuộc giai đoạn **Stage 1 (MVP)** – Yêu cầu: **FR-04, FR-05**, liên kết với nhiệm vụ **[M2-12]**.
+> Thuộc giai đoạn **Stage 1 & Stage 2 (Final v2.0.0)** – Yêu cầu: **FR-04, FR-05**, liên kết với **[M2-12]**, **[S2-07 #64]**, **[S3-07 #72]**.  
+> **Mã nguồn triển khai:** `src/Dfs.Client.Desktop/Views/TransferManagerView.axaml`, `src/Dfs.Client.Desktop/ViewModels/TransferManagerViewModel.cs`.
 
 ---
 
@@ -119,6 +120,11 @@ stateDiagram-v2
 - **Hủy tác vụ Upload giữa chừng:**
   - Client gửi tín hiệu hủy (`CancellationToken`), đóng toàn bộ các kết nối socket TCP đang mở với Data Server.
   - Gọi `AbortUpload(uploadId)` báo Metadata Server hủy bỏ phiên upload (các chunk ghi dở sẽ được Garbage Collection thu hồi sau).
+
+- **Đồng bộ bản cuối (v2.0.0):**
+  - Tải xuống từ File Browser hoặc Version History mở hộp thoại chọn nơi lưu (`SaveFilePickerAsync`) và ghi trực tiếp tệp vật lý xuống đĩa cục bộ (`LocalFilePath`).
+  - Tính toán tốc độ thực tế (`SpeedText`) và thời gian ước tính còn lại (`EtaText`, định dạng `hh:mm:ss`) theo luồng truyền thật; đồng bộ badge số tác vụ đang hoạt động (`HasActiveTransfers` / `ActiveCountText`) lên sidebar `UserShellView`.
+  - Khi `UploadFileAsync` nhận `ErrorCode.Conflict`, tự động mở [Hộp thoại Xử lý xung đột](05-conflict-dialog.md).
 
 ---
 

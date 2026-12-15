@@ -21,8 +21,8 @@ public sealed class LoginViewModel : ViewModelBase
     private readonly Func<string, IDfsClient>? _resolveClientForEndpoint;
     private readonly string? _stateFilePath;
 
-    private string? _username = "demo";
-    private string? _password = "demo";
+    private string? _username = "";
+    private string? _password = "";
     private string _endpoint = "127.0.0.1:7000";
     private bool _rememberMe = true;
     private bool _isPasswordRevealed;
@@ -123,6 +123,12 @@ public sealed class LoginViewModel : ViewModelBase
             ? DefaultStateFilePath
             : (string.IsNullOrWhiteSpace(stateFilePath) ? null : stateFilePath);
 
+        if (IsDemoFakeClient(_client))
+        {
+            _username = "demo";
+            _password = "demo";
+        }
+
         LoadSavedState();
 
         LoginCommand = new AsyncRelayCommand(async () =>
@@ -140,6 +146,17 @@ public sealed class LoginViewModel : ViewModelBase
         DismissErrorCommand = new RelayCommand(() => ErrorMessage = "");
     }
 
+    public void ResetForLogout()
+    {
+        Password = "";
+        IsPasswordRevealed = false;
+        ErrorMessage = "";
+        if (!RememberMe)
+        {
+            Username = "";
+        }
+    }
+
     private void LoadSavedState()
     {
         if (string.IsNullOrEmpty(_stateFilePath))
@@ -155,7 +172,7 @@ public sealed class LoginViewModel : ViewModelBase
                 {
                     _rememberMe = true;
                     if (doc.RootElement.TryGetProperty("username", out var u))
-                        _username = u.GetString() ?? "demo";
+                        _username = u.GetString() ?? "";
                     if (doc.RootElement.TryGetProperty("endpoint", out var ep))
                         _endpoint = ep.GetString() ?? "127.0.0.1:7000";
                 }
@@ -235,8 +252,9 @@ public sealed class LoginViewModel : ViewModelBase
         {
             ErrorMessage = ex.Code switch
             {
-                ErrorCode.Unauthorized => "Tên đăng nhập hoặc mật khẩu không chính xác (Thử demo/demo).",
+                ErrorCode.Unauthorized => "Tên đăng nhập hoặc mật khẩu không chính xác.",
                 ErrorCode.Forbidden => "Tài khoản của bạn đã bị Quản trị viên vô hiệu hóa.",
+                ErrorCode.VersionMismatch => "Phiên bản giao thức của ứng dụng không tương thích với máy chủ Metadata.",
                 ErrorCode.Unavailable => $"Máy chủ Metadata tại {_endpoint} hiện không khả dụng. Vui lòng kiểm tra lại dịch vụ.",
                 _ => $"Lỗi xác thực: {ex.Message} ({ex.Code})"
             };
@@ -250,4 +268,7 @@ public sealed class LoginViewModel : ViewModelBase
             IsBusy = false;
         }
     }
+
+    private static bool IsDemoFakeClient(IDfsClient client) =>
+        client.GetType().FullName?.StartsWith("Dfs.Fakes.", StringComparison.Ordinal) == true;
 }

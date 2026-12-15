@@ -107,6 +107,24 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Configure host-reachable Data Server address for Compose replication
+        shell: bash
+        run: |
+          set -euo pipefail
+          host_ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i=="src") { print $(i+1); exit }}')"
+          if [ -z "$host_ip" ]; then
+            host_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+          fi
+          if [ -z "$host_ip" ] && ip -4 -o addr show docker0 >/dev/null 2>&1; then
+            host_ip="$(ip -4 -o addr show docker0 | awk '{print $4}' | cut -d/ -f1 | head -n1)"
+          fi
+          if [ -z "$host_ip" ]; then
+            echo "ERROR: Could not determine non-loopback host IPv4 address for DATA_ADVERTISE_HOST" >&2
+            exit 1
+          fi
+          echo "BIND_HOST=0.0.0.0" >> "$GITHUB_ENV"
+          echo "DATA_ADVERTISE_HOST=${host_ip}" >> "$GITHUB_ENV"
+          echo "Configured BIND_HOST=0.0.0.0 and DATA_ADVERTISE_HOST=${host_ip}"
       - name: Start HA Compose cluster
         run: docker compose -f deploy/docker-compose.ha.yml --env-file deploy/env/local.example.env --profile metadata --profile data up -d --build
       - name: Wait for HA cluster readiness
@@ -190,6 +208,24 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Configure host-reachable Data Server address for Compose replication
+        shell: bash
+        run: |
+          set -euo pipefail
+          host_ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i=="src") { print $(i+1); exit }}')"
+          if [ -z "$host_ip" ]; then
+            host_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+          fi
+          if [ -z "$host_ip" ] && ip -4 -o addr show docker0 >/dev/null 2>&1; then
+            host_ip="$(ip -4 -o addr show docker0 | awk '{print $4}' | cut -d/ -f1 | head -n1)"
+          fi
+          if [ -z "$host_ip" ]; then
+            echo "ERROR: Could not determine non-loopback host IPv4 address for DATA_ADVERTISE_HOST" >&2
+            exit 1
+          fi
+          echo "BIND_HOST=0.0.0.0" >> "$GITHUB_ENV"
+          echo "DATA_ADVERTISE_HOST=${host_ip}" >> "$GITHUB_ENV"
+          echo "Configured BIND_HOST=0.0.0.0 and DATA_ADVERTISE_HOST=${host_ip}"
       - name: Start HA Compose cluster
         run: docker compose -f deploy/docker-compose.ha.yml --env-file deploy/env/local.example.env --profile metadata --profile data up -d --build
       - name: Wait for HA cluster readiness
@@ -218,16 +254,20 @@ jobs:
           done
 
           for port in 7000 7010 7020 7001 7002 7003 7004 7005; do
+            probe_host="127.0.0.1"
+            if [ "$port" -ge 7001 ] && [ "$port" -le 7005 ] && [ -n "${DATA_ADVERTISE_HOST:-}" ]; then
+              probe_host="${DATA_ADVERTISE_HOST}"
+            fi
             tcp_ok=0
             for attempt in 1 2 3 4 5; do
-              if timeout 5 bash -c "</dev/tcp/127.0.0.1/${port}"; then
+              if timeout 5 bash -c "</dev/tcp/${probe_host}/${port}"; then
                 tcp_ok=1
                 break
               fi
               sleep 1
             done
             if [ "$tcp_ok" != "1" ]; then
-              echo "TCP port 127.0.0.1:${port} did not accept connections" >&2
+              echo "TCP port ${probe_host}:${port} did not accept connections" >&2
               exit 1
             fi
           done
@@ -255,9 +295,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          ci_bind_host="${BIND_HOST:-}"
+          ci_data_advertise_host="${DATA_ADVERTISE_HOST:-}"
           set -a
           source deploy/env/local.example.env
           set +a
+          if [ -n "$ci_bind_host" ]; then
+            export BIND_HOST="$ci_bind_host"
+          fi
+          if [ -n "$ci_data_advertise_host" ]; then
+            export DATA_ADVERTISE_HOST="$ci_data_advertise_host"
+          fi
           bash deploy/scripts/ci-dataserver-failover.sh
       - name: Collect Compose logs on failure
         if: failure()

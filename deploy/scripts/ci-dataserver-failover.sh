@@ -494,6 +494,54 @@ if action == "wait_initial":
         time.sleep(1.0)
     raise RuntimeError(f"Timed out waiting for leader + {EXPECTED_DATA_SERVERS} Alive Data Servers: {last_state}")
 
+elif action == "verify_client_data_endpoints":
+    timeout_sec = int(os.environ["HEARTBEAT_TIMEOUT_SEC"])
+    deadline = time.monotonic() + timeout_sec
+    last_error = None
+    verified = []
+    while time.monotonic() < deadline:
+        try:
+            _, sock, session = connect_leader_and_login(timeout=5.0)
+            try:
+                status = fetch_cluster_status(sock, session)
+            finally:
+                sock.close()
+            alive = [ds for ds in (status.get("dataServers") or []) if ds.get("status") == "Alive"]
+            if len(alive) < EXPECTED_DATA_SERVERS:
+                last_error = f"Expected {EXPECTED_DATA_SERVERS} Alive Data Servers, got {len(alive)}"
+                time.sleep(1.0)
+                continue
+
+            verified = []
+            for ds in alive:
+                addr = ds.get("address", "")
+                if not addr:
+                    raise RuntimeError(f"Data Server {ds.get('nodeId')} has empty address")
+                with connect_and_hello(addr, timeout=5.0):
+                    pass
+                verified.append({"nodeId": ds["nodeId"], "address": addr})
+            print(json.dumps({"verifiedEndpoints": verified}))
+            sys.exit(0)
+        except Exception as exc:
+            last_error = str(exc)
+        time.sleep(1.0)
+    raise RuntimeError(f"Data Server endpoints did not pass client Hello readiness check: {last_error}")
+
+elif action == "verify_single_client_endpoint":
+    target_addr = sys.argv[2]
+    timeout_sec = int(os.environ["REJOIN_TIMEOUT_SEC"])
+    deadline = time.monotonic() + timeout_sec
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            with connect_and_hello(target_addr, timeout=5.0):
+                print(json.dumps({"verifiedEndpoint": target_addr}))
+                sys.exit(0)
+        except Exception as exc:
+            last_error = str(exc)
+        time.sleep(1.0)
+    raise RuntimeError(f"Data Server endpoint {target_addr} failed client Hello readiness check: {last_error}")
+
 elif action == "upload_initial":
     path = sys.argv[2]
     data = (b"DFS-S2-01-INITIAL-DATA-BLOCK-" * 4096)
@@ -634,6 +682,90 @@ echo "[1/6] Waiting for Raft leader + ${EXPECTED_DATA_SERVERS} Alive Data Server
 INITIAL_CLUSTER_JSON="$(dfs_py wait_initial)"
 echo "$INITIAL_CLUSTER_JSON"
 
+verify_peer_replication_endpoints() {
+  local endpoints_json="$1"
+  local only_target_node_id="${2:-}"
+  local only_target_addr="${3:-}"
+
+  if [ -n "$DATA_STOP_CMD" ]; then
+    return 0
+  fi
+
+  local pairs
+  pairs="$(python3 - "$endpoints_json" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+for ds in data.get("dataServers") or []:
+    print(f"{ds['nodeId']}|{ds['address']}")
+PY
+)"
+
+  local -a node_ids=()
+  local -a node_addrs=()
+  while IFS='|' read -r nid addr; do
+    [ -n "$nid" ] || continue
+    validate_node_id "$nid"
+    validate_address "$addr"
+    node_ids+=("$nid")
+    node_addrs+=("$addr")
+  done <<< "$pairs"
+
+  local i j src_id src_container dst_id dst_addr
+  for i in "${!node_ids[@]}"; do
+    src_id="${node_ids[$i]}"
+    src_container="$(node_id_to_container "$src_id")"
+    validate_container_name "$src_container"
+
+    local -a targets=()
+    for j in "${!node_ids[@]}"; do
+      if [ "$i" -eq "$j" ]; then
+        continue
+      fi
+      dst_id="${node_ids[$j]}"
+      dst_addr="${node_addrs[$j]}"
+      if [ -n "$only_target_node_id" ] && [ "$dst_id" != "$only_target_node_id" ] && [ "$src_id" != "$only_target_node_id" ]; then
+        continue
+      fi
+      if [ -n "$only_target_addr" ] && [ "$dst_addr" != "$only_target_addr" ] && [ "$src_id" != "$only_target_node_id" ]; then
+        continue
+      fi
+      targets+=("$dst_addr")
+    done
+
+    if [ "${#targets[@]}" -eq 0 ]; then
+      continue
+    fi
+
+    local deadline=$((SECONDS + HEARTBEAT_TIMEOUT_SEC))
+    local ok=0
+    local last_err=""
+    while [ "$SECONDS" -lt "$deadline" ]; do
+      if last_err="$(docker exec "$src_container" bash -c '
+        set -euo pipefail
+        for addr in "$@"; do
+          host="${addr%:*}"
+          port="${addr##*:}"
+          timeout 3 bash -c "exec 3<>/dev/tcp/${host}/${port}"
+        done
+      ' _ "${targets[@]}" 2>&1)"; then
+        ok=1
+        break
+      fi
+      sleep 1
+    done
+
+    if [ "$ok" -ne 1 ]; then
+      echo "ERROR: Replication endpoint readiness check failed from ${src_container} (${src_id}) to [${targets[*]}]: ${last_err}" >&2
+      echo "Hint: When running Data Servers in Docker Compose with REPLICATION_FACTOR>1, BIND_HOST must be 0.0.0.0 and DATA_ADVERTISE_HOST must be a host-routable IP (not 127.0.0.1)." >&2
+      return 1
+    fi
+  done
+}
+
+echo "[1b/6] Verifying client Hello & container-to-container replication endpoint reachability..."
+dfs_py verify_client_data_endpoints
+verify_peer_replication_endpoints "$INITIAL_CLUSTER_JSON"
+
 INITIAL_PATH="/ci-ds-failover-initial.bin"
 echo "[2/6] Uploading & verifying initial file ${INITIAL_PATH}..."
 UPLOAD_JSON="$(dfs_py upload_initial "$INITIAL_PATH")"
@@ -657,6 +789,8 @@ echo "$DEGRADED_JSON"
 
 echo "[6/6] Restarting ${TARGET_NODE_ID} (${TARGET_ADDRESS}) and verifying rejoin + original file integrity..."
 start_data_server "$TARGET_NODE_ID" "$TARGET_ADDRESS"
+dfs_py verify_single_client_endpoint "$TARGET_ADDRESS"
+verify_peer_replication_endpoints "$INITIAL_CLUSTER_JSON" "$TARGET_NODE_ID" "$TARGET_ADDRESS"
 REJOIN_JSON="$(dfs_py wait_rejoin_and_verify "$TARGET_NODE_ID" "$INITIAL_PATH" "$INITIAL_SHA256")"
 echo "$REJOIN_JSON"
 

@@ -11,6 +11,7 @@ namespace Dfs.Tests.Consensus;
 /// TDD tests for S1-03 (Issue #48): SQLite snapshot creation, Raft log compaction,
 /// InstallSnapshot catch-up for new/wiped nodes, and corrupt snapshot rejection.
 /// </summary>
+[Collection("RaftCluster")]
 public sealed class RaftSnapshotCompactionTests : IAsyncDisposable
 {
     private const string RootId = "root";
@@ -366,8 +367,8 @@ public sealed class RaftSnapshotCompactionTests : IAsyncDisposable
                 ClientAddress: peers[i].ClientAddress,
                 Peers: peers,
                 WalDirectory: walDir,
-                LowerElectionTimeoutMs: 150,
-                UpperElectionTimeoutMs: 300,
+                LowerElectionTimeoutMs: 1000,
+                UpperElectionTimeoutMs: 2000,
                 HeartbeatThreshold: 0.5,
                 SnapshotDirectory: snapshotDir,
                 SnapshotIntervalOps: snapshotIntervalOps);
@@ -390,8 +391,10 @@ public sealed class RaftSnapshotCompactionTests : IAsyncDisposable
         await WaitUntilAsync(() =>
         {
             leader = candidates.FirstOrDefault(n => n.Store.IsLeader);
-            return Task.FromResult(leader is not null);
-        }, timeout, "Surviving nodes failed to elect a leader.");
+            return Task.FromResult(
+                leader is not null &&
+                candidates.All(n => n.Store.LeaderAddress == leader.ClientAddress));
+        }, timeout, "Surviving nodes failed to elect and converge on a leader.");
 
         return leader!;
     }
@@ -518,8 +521,10 @@ public sealed class RaftSnapshotCompactionTests : IAsyncDisposable
             await WaitUntilAsync(() =>
             {
                 leader = Nodes.FirstOrDefault(n => n.Store.IsLeader);
-                return Task.FromResult(leader is not null);
-            }, timeout, "Cluster failed to elect a leader.");
+                return Task.FromResult(
+                    leader is not null &&
+                    Nodes.All(n => n.Store.LeaderAddress == leader.ClientAddress));
+            }, timeout, "Cluster failed to elect and converge on a leader.");
 
             return leader!;
         }

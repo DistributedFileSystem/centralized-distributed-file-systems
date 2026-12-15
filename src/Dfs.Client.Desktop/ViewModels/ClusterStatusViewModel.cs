@@ -21,6 +21,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
     private readonly IDfsClient _client;
     private readonly SemaphoreSlim _loadGate = new(1, 1);
     private readonly CancellationTokenSource _disposeCts = new();
+    private readonly Action? _onOpenRepairProgress;
 
     private SessionScope? _currentSession;
     private long _sessionGeneration;
@@ -257,10 +258,13 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
     public ICommand RefreshCommand { get; }
     public ICommand DismissErrorCommand { get; }
     public ICommand DismissLeaderChangeCommand { get; }
+    public ICommand OpenRepairProgressCommand { get; }
+    public bool CanOpenRepairProgress => _onOpenRepairProgress is not null;
 
-    public ClusterStatusViewModel(IDfsClient client)
+    public ClusterStatusViewModel(IDfsClient client, Action? onOpenRepairProgress = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
+        _onOpenRepairProgress = onOpenRepairProgress;
 
         RefreshCommand = new RelayCommand(async () =>
         {
@@ -283,6 +287,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
         });
         DismissErrorCommand = new RelayCommand(() => ErrorMessage = "");
         DismissLeaderChangeCommand = new RelayCommand(() => LeaderChangeMessage = "");
+        OpenRepairProgressCommand = new RelayCommand(() => _onOpenRepairProgress?.Invoke());
     }
 
     public async Task ActivateAsync()

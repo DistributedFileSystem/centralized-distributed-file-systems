@@ -15,6 +15,9 @@
         <DataTemplate DataType="{x:Type vm:ClusterStatusViewModel}">
             <views:ClusterStatusView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:RepairProgressViewModel}">
+            <views:RepairProgressView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:AuditLogViewModel}">
             <views:AuditLogView />
         </DataTemplate>
@@ -106,6 +109,19 @@
                             Command="{Binding NavigateClusterCommand}"
                             IsVisible="{Binding CanViewCluster}"
                             Background="{Binding ClusterButtonBackground}"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="16,11"
+                            CornerRadius="6"
+                            Foreground="#F8FAFC"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Cursor="Hand" />
+
+                    <Button Content="Tiến độ phục hồi (Repair)"
+                            Command="{Binding NavigateRepairCommand}"
+                            IsVisible="{Binding CanViewRepair}"
+                            Background="{Binding RepairButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
                             Padding="16,11"

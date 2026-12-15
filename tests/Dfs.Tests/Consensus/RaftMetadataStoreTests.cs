@@ -25,6 +25,7 @@ namespace Dfs.Tests.Consensus;
 /// <summary>
 /// Unit and 3-node loopback integration tests for S1-02 (ADR-0005 + Raft adapter behind <see cref="IMetadataStore"/>).
 /// </summary>
+[Collection("RaftCluster")]
 public sealed class RaftMetadataStoreTests : IAsyncDisposable
 {
     private const string RootId = "root";

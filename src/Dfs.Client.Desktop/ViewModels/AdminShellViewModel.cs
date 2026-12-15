@@ -5,7 +5,7 @@ using Dfs.Shared.Messages;
 
 namespace Dfs.Client.Desktop.ViewModels;
 
-public sealed class AdminShellViewModel : ViewModelBase
+public sealed class AdminShellViewModel : ViewModelBase, IDisposable
 {
     private readonly IDfsClient _client;
     private readonly Action _onLogout;
@@ -15,6 +15,7 @@ public sealed class AdminShellViewModel : ViewModelBase
     public UserRef CurrentUser { get; }
     public bool HasAdminPanelAccess { get; }
     public bool CanViewCluster { get; }
+    public bool CanViewRepair => CanViewCluster || HasAdminPanelAccess;
     public bool CanViewAudit { get; }
     public string RoleBadgeText => HasAdminPanelAccess
         ? "SYSTEM ADMIN"
@@ -22,6 +23,7 @@ public sealed class AdminShellViewModel : ViewModelBase
 
     public AdminPanelViewModel AdminPanelVm { get; }
     public ClusterStatusViewModel ClusterStatusVm { get; }
+    public RepairProgressViewModel RepairProgressVm { get; }
     public AuditLogViewModel AuditLogVm { get; }
 
     public object CurrentPage
@@ -42,6 +44,7 @@ public sealed class AdminShellViewModel : ViewModelBase
                 OnPropertyChanged(nameof(GrantsButtonBackground));
                 OnPropertyChanged(nameof(RolesButtonBackground));
                 OnPropertyChanged(nameof(ClusterButtonBackground));
+                OnPropertyChanged(nameof(RepairButtonBackground));
                 OnPropertyChanged(nameof(AuditLogButtonBackground));
             }
         }
@@ -52,6 +55,7 @@ public sealed class AdminShellViewModel : ViewModelBase
     public string GrantsButtonBackground => _activeSection == "grants" ? "#7C3AED" : "Transparent";
     public string RolesButtonBackground => _activeSection == "roles" ? "#7C3AED" : "Transparent";
     public string ClusterButtonBackground => _activeSection == "cluster" ? "#7C3AED" : "Transparent";
+    public string RepairButtonBackground => _activeSection == "repair" ? "#7C3AED" : "Transparent";
     public string AuditLogButtonBackground => _activeSection == "audit" ? "#7C3AED" : "Transparent";
 
     public ICommand NavigateUsersCommand { get; }
@@ -59,6 +63,7 @@ public sealed class AdminShellViewModel : ViewModelBase
     public ICommand NavigateGrantsCommand { get; }
     public ICommand NavigateRolesCommand { get; }
     public ICommand NavigateClusterCommand { get; }
+    public ICommand NavigateRepairCommand { get; }
     public ICommand NavigateAuditLogCommand { get; }
     public ICommand LogoutCommand { get; }
 
@@ -79,7 +84,8 @@ public sealed class AdminShellViewModel : ViewModelBase
         CanViewAudit = canViewAudit;
 
         AdminPanelVm = new AdminPanelViewModel(_client, canManageRoles);
-        ClusterStatusVm = new ClusterStatusViewModel(_client);
+        RepairProgressVm = new RepairProgressViewModel(_client);
+        ClusterStatusVm = new ClusterStatusViewModel(_client, () => NavigateRepairCommand!.Execute(null));
         AuditLogVm = new AuditLogViewModel(_client);
         _currentPage = AdminPanelVm;
 
@@ -87,6 +93,7 @@ public sealed class AdminShellViewModel : ViewModelBase
         {
             if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
+            RepairProgressVm.Deactivate();
             ActiveSection = "users";
             CurrentPage = AdminPanelVm;
             AdminPanelVm.SelectedTabIndex = 0;
@@ -97,6 +104,7 @@ public sealed class AdminShellViewModel : ViewModelBase
         {
             if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
+            RepairProgressVm.Deactivate();
             ActiveSection = "groups";
             CurrentPage = AdminPanelVm;
             AdminPanelVm.SelectedTabIndex = 1;
@@ -107,6 +115,7 @@ public sealed class AdminShellViewModel : ViewModelBase
         {
             if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
+            RepairProgressVm.Deactivate();
             ActiveSection = "grants";
             CurrentPage = AdminPanelVm;
             AdminPanelVm.SelectedTabIndex = 2;
@@ -117,6 +126,7 @@ public sealed class AdminShellViewModel : ViewModelBase
         {
             if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
+            RepairProgressVm.Deactivate();
             ActiveSection = "roles";
             CurrentPage = AdminPanelVm;
             AdminPanelVm.SelectedTabIndex = 3;
@@ -129,15 +139,26 @@ public sealed class AdminShellViewModel : ViewModelBase
         NavigateClusterCommand = new RelayCommand(async () =>
         {
             if (!CanViewCluster) return;
+            RepairProgressVm.Deactivate();
             ActiveSection = "cluster";
             CurrentPage = ClusterStatusVm;
             await ClusterStatusVm.ActivateAsync();
+        });
+
+        NavigateRepairCommand = new RelayCommand(async () =>
+        {
+            if (!CanViewRepair) return;
+            ClusterStatusVm.Deactivate();
+            ActiveSection = "repair";
+            CurrentPage = RepairProgressVm;
+            await RepairProgressVm.ActivateAsync();
         });
 
         NavigateAuditLogCommand = new RelayCommand(async () =>
         {
             if (!CanViewAudit) return;
             ClusterStatusVm.Deactivate();
+            RepairProgressVm.Deactivate();
             ActiveSection = "audit";
             CurrentPage = AuditLogVm;
             await AuditLogVm.LoadAuditAsync();
@@ -145,7 +166,7 @@ public sealed class AdminShellViewModel : ViewModelBase
 
         LogoutCommand = new RelayCommand(() =>
         {
-            ClusterStatusVm.Dispose();
+            Dispose();
             _onLogout();
         });
 
@@ -165,5 +186,11 @@ public sealed class AdminShellViewModel : ViewModelBase
             _currentPage = ClusterStatusVm;
             _ = ClusterStatusVm.ActivateAsync();
         }
+    }
+
+    public void Dispose()
+    {
+        ClusterStatusVm.Dispose();
+        RepairProgressVm.Dispose();
     }
 }

@@ -176,6 +176,24 @@ class TestS201DataServerFailoverScript(unittest.TestCase):
             "ci-dataserver-failover.sh must verify new upload/download on remaining 4 Alive Data Servers in 1-replica mode",
         )
 
+    def test_failover_script_verifies_replication_endpoint_readiness_before_upload(self) -> None:
+        content = self._read_script()
+        self.assertIn(
+            "verify_client_data_endpoints",
+            content,
+            "ci-dataserver-failover.sh must verify client Hello connectivity to all Data Server endpoints",
+        )
+        self.assertIn(
+            "verify_peer_replication_endpoints",
+            content,
+            "ci-dataserver-failover.sh must verify container-to-container replication endpoint reachability",
+        )
+        self.assertLess(
+            content.index("verify_peer_replication_endpoints \"$INITIAL_CLUSTER_JSON\""),
+            content.index("dfs_py upload_initial"),
+            "Replication endpoint readiness check must run before upload_initial",
+        )
+
 
 class TestS201BuildWorkflow(unittest.TestCase):
     """AC-2: .github/workflows/build.yml adds dataserver-failover-tests while preserving existing jobs."""
@@ -224,6 +242,22 @@ class TestS201BuildWorkflow(unittest.TestCase):
         self.assertTrue(
             explicit_data or loop_data,
             "dataserver-failover-tests must wait for all 5 data containers (dfs-data-1..5)",
+        )
+
+        self.assertRegex(
+            job_block,
+            r"BIND_HOST=0\.0\.0\.0",
+            "dataserver-failover-tests must bind ports on 0.0.0.0 so Data Server containers can reach peer replication endpoints",
+        )
+        self.assertIn(
+            "DATA_ADVERTISE_HOST=",
+            job_block,
+            "dataserver-failover-tests must set a host-routable DATA_ADVERTISE_HOST instead of 127.0.0.1",
+        )
+        self.assertLess(
+            job_block.index("DATA_ADVERTISE_HOST="),
+            job_block.index("docker compose -f deploy/docker-compose.ha.yml"),
+            "DATA_ADVERTISE_HOST must be configured before starting Compose",
         )
 
         self.assertIn(

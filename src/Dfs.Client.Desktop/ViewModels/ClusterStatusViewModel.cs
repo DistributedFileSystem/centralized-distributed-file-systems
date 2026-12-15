@@ -135,8 +135,8 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
         : "Chế độ Stage 1 (1 Metadata Server)";
 
     public string ChunksSubtitle => HasMetadataNodes
-        ? "Phân tán đa bản sao (Stage 2)"
-        : "1 bản sao / chunk (Stage 1)";
+        ? "Tổng bản sao chunk (Stage 2 · RF x3)"
+        : "Tổng khối dữ liệu (Stage 1)";
 
     public bool HasQuorumWarning
     {
@@ -259,7 +259,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
     public string StorageBarColor => ClusterUsagePercent >= 90.0 ? "#DC2626" : ClusterUsagePercent >= 80.0 ? "#D97706" : "#0284C7";
 
     public string StorageSummaryText => _totalCapacityBytes > 0
-        ? $"{UiDataServerItem.FormatStorageBytes(_totalFreeBytes)} khả dụng / {UiDataServerItem.FormatStorageBytes(_totalCapacityBytes)} tổng"
+        ? $"{UiDataServerItem.FormatStorageBytes(_totalFreeBytes)} / {UiDataServerItem.FormatStorageBytes(_totalCapacityBytes)} trống"
         : "--";
 
     public int TotalChunksCount

@@ -19,7 +19,8 @@ public enum RepairFilterMode
     UnderReplicated,
     Unavailable,
     OverReplicated,
-    Restored
+    Restored,
+    Healthy
 }
 
 public sealed record RepairSessionProgress(
@@ -71,6 +72,19 @@ public sealed class UiRepairChunkItem
         ReplicationHealth.OverReplicated => "OVER-REPLICATED",
         _ => Health.ToString().ToUpperInvariant()
     };
+
+    public string DisplayHealthLabel => Health switch
+    {
+        ReplicationHealth.Healthy => "KHỎE MẠNH",
+        ReplicationHealth.UnderReplicated => "THIẾU BẢN SAO",
+        ReplicationHealth.Unavailable => "KHÔNG KHẢ DỤNG",
+        ReplicationHealth.OverReplicated => "BẢN SAO THỪA",
+        _ => Health.ToString().ToUpperInvariant()
+    };
+
+    public bool HasAliveReplicas => AliveReplicaNodeIds.Count > 0;
+    public bool HasDeadOrUnregisteredReplicas => DeadOrUnregisteredNodeIds.Count > 0;
+    public bool HasNoReplicas => AliveReplicaNodeIds.Count == 0 && DeadOrUnregisteredNodeIds.Count == 0;
 
     public string HealthBadgeBackground => Health switch
     {

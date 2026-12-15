@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -18,6 +19,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
     private readonly IDfsClient _client;
     private readonly UserRef? _currentUser;
     private readonly bool _isSystemAdmin;
+    private readonly Action? _onReturnToAdminPanel;
     private string _currentPath = "/";
     private UiFileItem? _selectedItem;
     private string _statusText = "";
@@ -47,6 +49,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     private bool _isMoveDialogOpen;
     private string _moveTargetPath = "";
+    private UiAdminOption? _selectedMoveDestination;
 
     private bool _isPropertiesDialogOpen;
     private bool _isVersionHistoryDialogOpen;
@@ -59,6 +62,10 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public ObservableCollection<UiBreadcrumbItem> Breadcrumbs { get; } = [];
 
     public bool IsSystemAdmin => _isSystemAdmin;
+    public bool CanReturnToAdminPanel => _onReturnToAdminPanel is not null;
+    public string WorkspaceRoleBadgeText => _isSystemAdmin ? "System Admin (Toàn quyền)" : "Owner (Toàn quyền)";
+    public string WorkspaceRoleBadgeBackground => _isSystemAdmin ? "#FEE2E2" : "#DCFCE7";
+    public string WorkspaceRoleBadgeForeground => _isSystemAdmin ? "#991B1B" : "#15803D";
     public string PersonalWorkspacePath => _currentUser != null && !string.IsNullOrWhiteSpace(_currentUser.Username)
         ? $"/home/{_currentUser.Username}"
         : "/";
@@ -283,10 +290,33 @@ public sealed class FileBrowserViewModel : ViewModelBase
         set => SetProperty(ref _isMoveDialogOpen, value);
     }
 
+    public ObservableCollection<UiAdminOption> MoveDestinationFolders { get; } = [];
+
+    public UiAdminOption? SelectedMoveDestination
+    {
+        get => _selectedMoveDestination;
+        set
+        {
+            if (SetProperty(ref _selectedMoveDestination, value))
+            {
+                MoveTargetPath = value?.Id ?? "";
+                OnPropertyChanged(nameof(CanConfirmMove));
+            }
+        }
+    }
+
+    public bool CanConfirmMove => !string.IsNullOrWhiteSpace(MoveTargetPath);
+
     public string MoveTargetPath
     {
         get => _moveTargetPath;
-        set => SetProperty(ref _moveTargetPath, value);
+        set
+        {
+            if (SetProperty(ref _moveTargetPath, value))
+            {
+                OnPropertyChanged(nameof(CanConfirmMove));
+            }
+        }
     }
 
     public bool IsPropertiesDialogOpen
@@ -324,6 +354,8 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public ICommand NavigateUpCommand { get; }
     public ICommand OpenItemCommand { get; }
     public ICommand SelectTreeNodeCommand { get; }
+    public ICommand DeleteTreeNodeCommand { get; }
+    public ICommand ReturnToAdminPanelCommand { get; }
     public ICommand DismissNotificationCommand { get; }
     public ICommand NavigateBreadcrumbCommand { get; }
     public ICommand TogglePathEditModeCommand { get; }
@@ -366,16 +398,21 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public Func<string, Task<string?>>? PickSaveFilePathAsync { get; set; }
     public Func<string, Task<SaveFilePickResult>>? PickSaveFileAsync { get; set; }
 
-    public FileBrowserViewModel(IDfsClient client, UserRef? currentUser = null, bool isSystemAdmin = false)
+    public FileBrowserViewModel(
+        IDfsClient client,
+        UserRef? currentUser = null,
+        bool isSystemAdmin = false,
+        Action? onReturnToAdminPanel = null)
     {
         _client = client;
         _currentUser = currentUser;
         _isSystemAdmin = isSystemAdmin;
+        _onReturnToAdminPanel = onReturnToAdminPanel;
 
         // Initialize Workspace Tree Roots (KHÔNG GIAN LÀM VIỆC — Linux Home Model)
         if (_isSystemAdmin)
         {
-            var systemRoot = new UiDirectoryNode("Hệ thống tệp gốc (/ — Root)", "/") { IsExpanded = true };
+            var systemRoot = new UiDirectoryNode("Hệ thống tệp gốc", "/") { IsExpanded = true };
             RootNodes.Add(systemRoot);
         }
         else if (IsDemoFakeClient(_client))
@@ -417,7 +454,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 }
                 else
                 {
-                    await ExecuteDownloadAsync(item);
+                    await OpenFilePreviewAsync(item);
                 }
             }
         });
@@ -438,6 +475,24 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 await LoadDirectoryAsync(node.FullPath);
             }
         });
+
+        DeleteTreeNodeCommand = new RelayCommand(param =>
+        {
+            if (param is not UiDirectoryNode node || IsWorkspaceRoot(node.FullPath))
+            {
+                return;
+            }
+
+            var matchingItem = Items.FirstOrDefault(i =>
+                string.Equals(i.Path, node.FullPath, StringComparison.OrdinalIgnoreCase))
+                ?? new UiFileItem(new ItemInfo(node.FullPath, node.FullPath, node.Name, ItemKind.Folder, 0, _currentUser?.Id ?? "", 0, DateTime.UtcNow));
+
+            SelectedItem = matchingItem;
+            DeletePromptMessage = $"Bạn có chắc chắn muốn xóa thư mục '{node.Name}' ({node.FullPath}) vĩnh viễn không?";
+            IsDeleteDialogOpen = true;
+        });
+
+        ReturnToAdminPanelCommand = new RelayCommand(() => _onReturnToAdminPanel?.Invoke());
 
         // Dialogs
         OpenCreateFolderDialogCommand = new RelayCommand(() =>
@@ -483,12 +538,14 @@ public sealed class FileBrowserViewModel : ViewModelBase
         ConfirmDeleteCommand = new RelayCommand(async () => await ExecuteDeleteAsync());
         CancelDeleteCommand = new RelayCommand(() => IsDeleteDialogOpen = false);
 
-        OpenMoveDialogCommand = new RelayCommand(param =>
+        OpenMoveDialogCommand = new RelayCommand(async param =>
         {
             if (param is UiFileItem target) SelectedItem = target;
             if (SelectedItem == null) return;
-            MoveTargetPath = string.IsNullOrWhiteSpace(CurrentPath) ? "/" : CurrentPath;
+            MoveTargetPath = "";
+            SelectedMoveDestination = null;
             IsMoveDialogOpen = true;
+            await LoadMoveDestinationFoldersAsync(SelectedItem);
         });
         ConfirmMoveCommand = new RelayCommand(async () => await ExecuteMoveAsync());
         CancelMoveCommand = new RelayCommand(() => IsMoveDialogOpen = false);
@@ -569,9 +626,17 @@ public sealed class FileBrowserViewModel : ViewModelBase
             }
             catch
             {
+                Items.Clear();
                 RootNodes.Clear();
-                RootNodes.Add(new UiDirectoryNode("~ (Owner)", "/") { IsExpanded = true });
-                await LoadDirectoryAsync("/");
+                RootNodes.Add(new UiDirectoryNode("~ (Owner)", PersonalWorkspacePath) { IsExpanded = true });
+                CurrentPath = PersonalWorkspacePath;
+                ShowNotification(
+                    $"Không gian cá nhân '{PersonalWorkspacePath}' chưa được khởi tạo. Hãy nhờ Quản trị viên tạo thư mục '{PersonalWorkspacePath}' và cấp quyền Owner (hoặc nhập đường dẫn thư mục đã được chia sẻ).",
+                    isError: true);
+                StatusText = "Chưa có không gian làm việc khả dụng.";
+                OnPropertyChanged(nameof(FilteredItems));
+                OnPropertyChanged(nameof(HasItems));
+                OnPropertyChanged(nameof(IsEmpty));
                 return;
             }
         }
@@ -652,6 +717,107 @@ public sealed class FileBrowserViewModel : ViewModelBase
         UploadFileName = fileInfo.Name;
         _uploadFileSizeBytes = fileInfo.Length;
         UploadValidationError = "";
+    }
+
+    public void UploadDroppedFiles(IEnumerable<string> localPaths)
+    {
+        var uploaded = 0;
+        var targetFolder = string.IsNullOrWhiteSpace(CurrentPath) ? "/" : CurrentPath;
+        foreach (var rawPath in localPaths)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath) || !File.Exists(rawPath))
+            {
+                continue;
+            }
+
+            var fileInfo = new FileInfo(rawPath);
+            var existing = Items.FirstOrDefault(i =>
+                !i.IsFolder && string.Equals(i.Name, fileInfo.Name, StringComparison.OrdinalIgnoreCase));
+            var baseVersion = existing?.Raw.CurrentVersion ?? 0;
+
+            UploadRequested?.Invoke(fileInfo.Name, targetFolder, fileInfo.Length, baseVersion, rawPath);
+            uploaded++;
+        }
+
+        if (uploaded > 0)
+        {
+            ShowNotification(
+                uploaded == 1
+                    ? $"Đã bắt đầu tải lên 1 tệp vào {UploadDestinationDisplay}."
+                    : $"Đã bắt đầu tải lên {uploaded} tệp vào {UploadDestinationDisplay}.",
+                isError: false);
+        }
+    }
+
+    public async Task MoveItemToFolderAsync(UiFileItem targetItem, string destinationFolder)
+    {
+        if (targetItem == null || string.IsNullOrWhiteSpace(destinationFolder))
+        {
+            return;
+        }
+
+        var normalizedDest = destinationFolder.Trim();
+        if (!normalizedDest.StartsWith('/')) normalizedDest = "/" + normalizedDest;
+        if (normalizedDest.Length > 1) normalizedDest = normalizedDest.TrimEnd('/');
+
+        if (string.Equals(targetItem.Path, normalizedDest, StringComparison.OrdinalIgnoreCase)
+            || (targetItem.IsFolder && normalizedDest.StartsWith(targetItem.Path.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase)))
+        {
+            ShowNotification("Không thể di chuyển thư mục vào chính nó.", isError: true);
+            return;
+        }
+
+        var currentParent = Path.GetDirectoryName(targetItem.Path)?.Replace('\\', '/');
+        if (string.IsNullOrEmpty(currentParent)) currentParent = "/";
+        if (string.Equals(currentParent, normalizedDest, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        try
+        {
+            try
+            {
+                await _client.MoveAsync(targetItem.Path, normalizedDest);
+            }
+            catch (NotSupportedException) when (IsDemoFakeClient(_client)) { }
+
+            if (!string.Equals(normalizedDest, CurrentPath, StringComparison.OrdinalIgnoreCase))
+            {
+                Items.Remove(targetItem);
+                if (ReferenceEquals(SelectedItem, targetItem))
+                {
+                    SelectedItem = null;
+                }
+            }
+
+            if (targetItem.IsFolder)
+            {
+                RemoveFolderFromTree(targetItem.Path);
+                var movedPath = normalizedDest == "/" ? $"/{targetItem.Name}" : $"{normalizedDest}/{targetItem.Name}";
+                AddFolderToTree(movedPath, targetItem.Name);
+            }
+
+            ShowNotification($"Đã di chuyển '{targetItem.Name}' sang '{normalizedDest}'.", isError: false);
+            StatusText = $"Đã di chuyển tới: {normalizedDest}";
+            OnPropertyChanged(nameof(FilteredItems));
+            OnPropertyChanged(nameof(HasItems));
+            OnPropertyChanged(nameof(IsEmpty));
+        }
+        catch (DfsException ex)
+        {
+            ShowNotification(ex.Code switch
+            {
+                ErrorCode.NotFound => "Đường dẫn nguồn hoặc đích không tồn tại.",
+                ErrorCode.AlreadyExists => "Tệp hoặc thư mục trùng tên đã tồn tại ở đích đến.",
+                ErrorCode.Forbidden => "Bạn không có quyền di chuyển mục này.",
+                _ => $"Lỗi di chuyển: {ex.Message} ({ex.Code})"
+            }, isError: true);
+        }
+        catch (Exception ex)
+        {
+            ShowNotification($"Lỗi di chuyển: {ex.Message}", isError: true);
+        }
     }
 
     private void ExecuteConfirmUpload()
@@ -740,7 +906,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             return;
         }
 
-        var rootLabel = _isSystemAdmin ? "Hệ thống tệp gốc (/)" : "Không gian của tôi (~)";
+        var rootLabel = _isSystemAdmin ? "Hệ thống tệp gốc" : "Không gian của tôi (~)";
         Breadcrumbs.Add(new UiBreadcrumbItem(rootLabel, "/", normalized == "/"));
 
         if (normalized == "/") return;
@@ -751,6 +917,68 @@ public sealed class FileBrowserViewModel : ViewModelBase
         {
             cur += "/" + parts[i];
             Breadcrumbs.Add(new UiBreadcrumbItem(parts[i], cur, i == parts.Length - 1));
+        }
+    }
+
+    public async Task OpenFilePreviewAsync(UiFileItem item)
+    {
+        if (item == null || item.IsFolder) return;
+
+        if (IsDemoFakeClient(_client))
+        {
+            await ExecuteDownloadAsync(item);
+            return;
+        }
+
+        IsLoading = true;
+        StatusText = $"Đang mở '{item.Name}'...";
+        try
+        {
+            var previewDir = Path.Combine(
+                Path.GetTempPath(),
+                "CentralizedDfsPreview",
+                Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(previewDir);
+
+            var safeName = Path.GetFileName(item.Name);
+            if (string.IsNullOrWhiteSpace(safeName))
+            {
+                safeName = "file.bin";
+            }
+
+            var tempPath = Path.Combine(previewDir, safeName);
+            await using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                await _client.DownloadFileAsync(item.Path, fs, version: 0);
+            }
+
+            Process.Start(new ProcessStartInfo(tempPath)
+            {
+                UseShellExecute = true
+            });
+
+            ShowNotification($"Đang mở '{item.Name}' bằng ứng dụng mặc định.", isError: false);
+            StatusText = $"Đã mở tệp: {item.Name}";
+        }
+        catch (DfsException ex)
+        {
+            ShowNotification(ex.Code switch
+            {
+                ErrorCode.Forbidden => $"Bạn không có quyền xem tệp '{item.Name}'.",
+                ErrorCode.NotFound => $"Không tìm thấy tệp '{item.Name}' trên máy chủ.",
+                ErrorCode.Unavailable => "Máy chủ dữ liệu hiện không khả dụng (Unavailable).",
+                _ => $"Không thể mở tệp '{item.Name}': {ex.Message} ({ex.Code})"
+            }, isError: true);
+            StatusText = "Không thể mở tệp.";
+        }
+        catch (Exception ex)
+        {
+            ShowNotification($"Không thể mở tệp '{item.Name}': {ex.Message}", isError: true);
+            StatusText = "Không thể mở tệp.";
+        }
+        finally
+        {
+            IsLoading = false;
         }
     }
 
@@ -1007,10 +1235,23 @@ public sealed class FileBrowserViewModel : ViewModelBase
             catch (NotSupportedException) { }
 
             Items.Remove(targetItem);
+            if (targetItem.IsFolder)
+            {
+                RemoveFolderFromTree(targetItem.Path);
+                if (string.Equals(CurrentPath, targetItem.Path, StringComparison.OrdinalIgnoreCase)
+                    || CurrentPath.StartsWith(targetItem.Path.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase))
+                {
+                    var parentDir = Path.GetDirectoryName(targetItem.Path)?.Replace('\\', '/');
+                    if (string.IsNullOrEmpty(parentDir)) parentDir = "/";
+                    _ = LoadDirectoryAsync(parentDir);
+                }
+            }
             SelectedItem = null;
             ShowNotification($"Đã xóa '{targetItem.Name}' thành công.", isError: false);
             StatusText = $"Đã xóa mục: {targetItem.Path}";
             OnPropertyChanged(nameof(FilteredItems));
+            OnPropertyChanged(nameof(HasItems));
+            OnPropertyChanged(nameof(IsEmpty));
         }
         catch (DfsException ex)
         {
@@ -1025,6 +1266,69 @@ public sealed class FileBrowserViewModel : ViewModelBase
         {
             ShowNotification($"Lỗi xóa: {ex.Message}", isError: true);
         }
+    }
+
+    private async Task LoadMoveDestinationFoldersAsync(UiFileItem movingItem)
+    {
+        MoveDestinationFolders.Clear();
+        var rootStart = _isSystemAdmin ? "/" : (RootNodes.FirstOrDefault()?.FullPath ?? "/");
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<(string Path, int Depth)>();
+        var discovered = new List<UiAdminOption>();
+
+        void TryAddFolder(string folderPath, string label)
+        {
+            if (movingItem.IsFolder &&
+                (string.Equals(folderPath, movingItem.Path, StringComparison.OrdinalIgnoreCase)
+                 || folderPath.StartsWith(movingItem.Path.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            discovered.Add(new UiAdminOption(folderPath, label));
+        }
+
+        if (visited.Add(rootStart))
+        {
+            TryAddFolder(rootStart, rootStart == "/" ? "Hệ thống tệp gốc (/)" : rootStart);
+            queue.Enqueue((rootStart, 0));
+        }
+
+        const int maxDepth = 3;
+        const int maxFolders = 100;
+
+        while (queue.Count > 0 && discovered.Count < maxFolders)
+        {
+            var (dir, depth) = queue.Dequeue();
+            IReadOnlyList<ItemInfo> children;
+            try
+            {
+                children = await _client.ListDirAsync(dir);
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var child in children.Where(i => i.Kind == ItemKind.Folder).OrderBy(i => i.Path))
+            {
+                if (!visited.Add(child.Path)) continue;
+                TryAddFolder(child.Path, child.Path);
+                if (depth + 1 < maxDepth && discovered.Count < maxFolders)
+                {
+                    queue.Enqueue((child.Path, depth + 1));
+                }
+            }
+        }
+
+        foreach (var opt in discovered)
+        {
+            MoveDestinationFolders.Add(opt);
+        }
+
+        SelectedMoveDestination = MoveDestinationFolders.FirstOrDefault(o =>
+            !string.Equals(o.Id, CurrentPath, StringComparison.OrdinalIgnoreCase))
+            ?? MoveDestinationFolders.FirstOrDefault();
     }
 
     private async Task ExecuteMoveAsync()
@@ -1083,19 +1387,51 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     private void UpdateTreeNodes(string path, IReadOnlyList<ItemInfo> children)
     {
-        var folderChildren = children.Where(c => c.Kind == ItemKind.Folder).ToList();
-        if (folderChildren.Count == 0) return;
-
         var targetNode = FindNode(RootNodes, path);
         if (targetNode == null) return;
 
+        var folderChildren = children.Where(c => c.Kind == ItemKind.Folder).ToList();
+        var activePaths = folderChildren.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        for (int i = targetNode.Children.Count - 1; i >= 0; i--)
+        {
+            if (!activePaths.Contains(targetNode.Children[i].FullPath))
+            {
+                targetNode.Children.RemoveAt(i);
+            }
+        }
+
         foreach (var folder in folderChildren)
         {
-            if (!targetNode.Children.Any(c => c.FullPath == folder.Path))
+            if (!targetNode.Children.Any(c => string.Equals(c.FullPath, folder.Path, StringComparison.OrdinalIgnoreCase)))
             {
                 targetNode.Children.Add(new UiDirectoryNode(folder.Name, folder.Path));
             }
         }
+    }
+
+    private void RemoveFolderFromTree(string fullPath)
+    {
+        RemoveNodeRecursive(RootNodes, fullPath);
+    }
+
+    private static bool RemoveNodeRecursive(ObservableCollection<UiDirectoryNode> nodes, string fullPath)
+    {
+        for (int i = nodes.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(nodes[i].FullPath, fullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                nodes.RemoveAt(i);
+                return true;
+            }
+
+            if (RemoveNodeRecursive(nodes[i].Children, fullPath))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void AddFolderToTree(string fullPath, string name)

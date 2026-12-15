@@ -12,25 +12,24 @@
         <!-- 1. Header -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,14">
             <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="Nhật ký kiểm toán hệ thống (Audit Log Viewer)"
+                <TextBlock Text="Nhật ký kiểm toán hệ thống"
                            FontSize="20"
                            FontWeight="Bold"
                            Foreground="#0F172A" />
-                <TextBlock Text="Theo dõi mọi thao tác thay đổi dữ liệu và các yêu cầu bị từ chối truy cập (Forbidden / Unauthorized)"
+                <TextBlock Text="Tra cứu lịch sử thao tác quản trị, thay đổi tệp/thư mục và các yêu cầu bị từ chối truy cập (Forbidden / Unauthorized)."
                            FontSize="12"
                            Foreground="#64748B" />
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <TextBlock Text="⏳ Đang tải..."
+                <TextBlock Text="Đang tải..."
                            IsVisible="{Binding IsBusy}"
                            FontSize="12"
                            FontWeight="SemiBold"
                            Foreground="#0284C7"
                            VerticalAlignment="Center" />
 
-                <Button Content="🔄 Tải lại"
-                        AutomationProperties.Name="Tải lại nhật ký kiểm toán"
+                <Button AutomationProperties.Name="Tải lại nhật ký kiểm toán"
                         Command="{Binding RefreshCommand}"
                         IsEnabled="{Binding CanInteract}"
                         Padding="14,8"
@@ -40,7 +39,13 @@
                         BorderThickness="1"
                         FontSize="12"
                         FontWeight="SemiBold"
-                        VerticalAlignment="Center" />
+                        VerticalAlignment="Center"
+                        Cursor="Hand">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconRefresh}" Width="13" Height="13" Foreground="#334155" />
+                        <TextBlock Text="Tải lại" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </Grid>
 
@@ -180,8 +185,7 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" Margin="0,0,0,4">
-                        <Button Content="🔍 Áp dụng bộ lọc"
-                                AutomationProperties.Name="Áp dụng bộ lọc nhật ký"
+                        <Button AutomationProperties.Name="Áp dụng bộ lọc nhật ký"
                                 Command="{Binding ApplyFilterCommand}"
                                 IsEnabled="{Binding CanInteract}"
                                 Padding="14,7"
@@ -189,7 +193,13 @@
                                 Foreground="#FFFFFF"
                                 FontWeight="SemiBold"
                                 FontSize="12"
-                                CornerRadius="6" />
+                                CornerRadius="6"
+                                Cursor="Hand">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <PathIcon Data="{StaticResource IconSearch}" Width="13" Height="13" Foreground="#FFFFFF" />
+                                <TextBlock Text="Áp dụng bộ lọc" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
                         <Button Content="↺ Xóa bộ lọc"
                                 AutomationProperties.Name="Xóa bộ lọc nhật ký"
@@ -345,14 +355,13 @@
                             VerticalAlignment="Center"
                             Spacing="8"
                             IsVisible="{Binding IsLoadErrorState}">
-                    <TextBlock Text="⚠️" FontSize="30" HorizontalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconAlert}" Width="28" Height="28" Foreground="#DC2626" HorizontalAlignment="Center" />
                     <TextBlock Text="Không thể tải nhật ký kiểm toán."
                                FontSize="14"
                                FontWeight="SemiBold"
                                Foreground="#991B1B"
                                HorizontalAlignment="Center" />
-                    <Button Content="🔄 Thử lại"
-                            AutomationProperties.Name="Thử tải lại nhật ký kiểm toán"
+                    <Button AutomationProperties.Name="Thử tải lại nhật ký kiểm toán"
                             Command="{Binding RefreshCommand}"
                             Padding="12,6"
                             Background="#FEF2F2"
@@ -360,7 +369,12 @@
                             BorderThickness="1"
                             Foreground="#991B1B"
                             CornerRadius="6"
-                            HorizontalAlignment="Center" />
+                            HorizontalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconRefresh}" Width="12" Height="12" Foreground="#991B1B" />
+                            <TextBlock Text="Thử lại" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
 
                 <!-- Filter Empty State -->
@@ -368,13 +382,13 @@
                             VerticalAlignment="Center"
                             Spacing="8"
                             IsVisible="{Binding IsFilterEmptyState}">
-                    <TextBlock Text="📋" FontSize="30" HorizontalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconAudit}" Width="28" Height="28" Foreground="#64748B" HorizontalAlignment="Center" />
                     <TextBlock Text="Không có bản ghi kiểm toán nào khớp bộ lọc."
                                FontSize="14"
                                FontWeight="SemiBold"
                                Foreground="#475569"
                                HorizontalAlignment="Center" />
-                    <Button Content="↺ Xóa bộ lọc"
+                    <Button Content="Xóa bộ lọc"
                             AutomationProperties.Name="Xóa bộ lọc nhật ký"
                             Command="{Binding ClearFilterCommand}"
                             Padding="12,6"
@@ -389,29 +403,34 @@
                             VerticalAlignment="Center"
                             Spacing="8"
                             IsVisible="{Binding IsNoEntriesEmptyState}">
-                    <TextBlock Text="📋" FontSize="30" HorizontalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconAudit}" Width="28" Height="28" Foreground="#64748B" HorizontalAlignment="Center" />
                     <TextBlock Text="Chưa có bản ghi nhật ký kiểm toán nào."
                                FontSize="14"
                                FontWeight="SemiBold"
                                Foreground="#475569"
                                HorizontalAlignment="Center" />
-                    <Button Content="🔄 Tải lại"
-                            AutomationProperties.Name="Tải lại nhật ký kiểm toán"
+                    <Button AutomationProperties.Name="Tải lại nhật ký kiểm toán"
                             Command="{Binding RefreshCommand}"
                             Padding="12,6"
                             Background="#F1F5F9"
                             Foreground="#334155"
                             CornerRadius="6"
-                            HorizontalAlignment="Center" />
+                            HorizontalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconRefresh}" Width="12" Height="12" Foreground="#334155" />
+                            <TextBlock Text="Tải lại" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Panel>
         </Border>
 
         <!-- 6. Footer Note -->
-        <TextBlock Grid.Row="5"
-                   Text="ℹ️ Chỉ tài khoản có quyền 'audit.view' (Admin / Auditor) mới xem được nhật ký kiểm toán."
-                   FontSize="11"
-                   Foreground="#64748B"
-                   Margin="0,10,0,0" />
+        <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="6" Margin="0,10,0,0" VerticalAlignment="Center">
+            <PathIcon Data="{StaticResource IconInfo}" Width="13" Height="13" Foreground="#64748B" />
+            <TextBlock Text="Chỉ tài khoản có quyền 'audit.view' (Admin / Auditor) mới xem được nhật ký kiểm toán."
+                       FontSize="11"
+                       Foreground="#64748B" />
+        </StackPanel>
     </Grid>
 </UserControl>

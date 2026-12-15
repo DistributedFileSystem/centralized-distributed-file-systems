@@ -69,7 +69,7 @@ public sealed class UserShellViewModel : ViewModelBase
         CanSwitchToAdmin = canSwitchToAdmin && onSwitchToAdminShell is not null;
         _onSwitchToAdminShell = onSwitchToAdminShell;
 
-        FileBrowserVm = new FileBrowserViewModel(_client, user, isSystemAdmin);
+        FileBrowserVm = new FileBrowserViewModel(_client, user, isSystemAdmin, onSwitchToAdminShell);
         TransferManagerVm = new TransferManagerViewModel(_client);
 
         FileBrowserVm.DownloadRequested = item =>

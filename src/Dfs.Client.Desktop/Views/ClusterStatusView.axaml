@@ -12,7 +12,7 @@
         <!-- 1. Header & Refresh Controls -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
             <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="Giám sát hạ tầng cụm lưu trữ (Cluster Status)"
+                <TextBlock Text="Trạng thái cụm lưu trữ"
                            FontSize="20"
                            FontWeight="Bold"
                            Foreground="#0F172A" />
@@ -28,15 +28,19 @@
                           Foreground="#334155"
                           VerticalAlignment="Center" />
 
-                <Button Content="🔄 Làm mới"
-                        Command="{Binding RefreshCommand}"
-                        Padding="14,8"
+                <Button Command="{Binding RefreshCommand}"
+                        Padding="12,8"
                         CornerRadius="6"
                         Background="#F8FAFC"
                         BorderBrush="#CBD5E1"
                         BorderThickness="1"
                         FontSize="12"
-                        FontWeight="SemiBold" />
+                        FontWeight="SemiBold">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconRefresh}" Width="13" Height="13" Foreground="#334155" />
+                        <TextBlock Text="Làm mới" Foreground="#334155" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </Grid>
 
@@ -49,7 +53,7 @@
                     Padding="14,10"
                     IsVisible="{Binding HasError}">
                 <Grid ColumnDefinitions="Auto,*,Auto">
-                    <TextBlock Grid.Column="0" Text="⚠️" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <PathIcon Grid.Column="0" Data="{StaticResource IconAlert}" Width="14" Height="14" Foreground="#991B1B" Margin="0,0,8,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
                                Text="{Binding ErrorMessage}"
                                Foreground="#991B1B"
@@ -58,12 +62,12 @@
                                TextWrapping="Wrap"
                                VerticalAlignment="Center" />
                     <Button Grid.Column="2"
-                            Content="✕"
                             Command="{Binding DismissErrorCommand}"
                             Background="Transparent"
                             BorderThickness="0"
-                            Foreground="#991B1B"
-                            Padding="6,2" />
+                            Padding="6,2">
+                        <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" Foreground="#991B1B" />
+                    </Button>
                 </Grid>
             </Border>
 
@@ -74,7 +78,7 @@
                     Padding="14,10"
                     IsVisible="{Binding HasDeadServers}">
                 <Grid ColumnDefinitions="Auto,*,Auto">
-                    <TextBlock Grid.Column="0" Text="🚨" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <PathIcon Grid.Column="0" Data="{StaticResource IconAlert}" Width="14" Height="14" Foreground="#92400E" Margin="0,0,8,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
                                Text="{Binding DeadServerWarningText}"
                                Foreground="#92400E"
@@ -82,7 +86,6 @@
                                FontSize="12"
                                VerticalAlignment="Center" />
                     <Button Grid.Column="2"
-                            Content="🔧 Xem tiến độ phục hồi"
                             Command="{Binding OpenRepairProgressCommand}"
                             IsVisible="{Binding CanOpenRepairProgress}"
                             Padding="10,5"
@@ -95,7 +98,12 @@
                             FontSize="11"
                             FontWeight="SemiBold"
                             Cursor="Hand"
-                            VerticalAlignment="Center" />
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconWrench}" Width="12" Height="12" Foreground="#92400E" />
+                            <TextBlock Text="Xem tiến độ phục hồi" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                 </Grid>
             </Border>
 
@@ -106,7 +114,7 @@
                     Padding="14,10"
                     IsVisible="{Binding HasLeaderChange}">
                 <Grid ColumnDefinitions="Auto,*,Auto">
-                    <TextBlock Grid.Column="0" Text="ℹ️" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <PathIcon Grid.Column="0" Data="{StaticResource IconInfo}" Width="14" Height="14" Foreground="#1E40AF" Margin="0,0,8,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
                                Text="{Binding LeaderChangeMessage}"
                                Foreground="#1E40AF"
@@ -115,12 +123,12 @@
                                TextWrapping="Wrap"
                                VerticalAlignment="Center" />
                     <Button Grid.Column="2"
-                            Content="✕"
                             Command="{Binding DismissLeaderChangeCommand}"
                             Background="Transparent"
                             BorderThickness="0"
-                            Foreground="#1E40AF"
-                            Padding="6,2" />
+                            Padding="6,2">
+                        <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" Foreground="#1E40AF" />
+                    </Button>
                 </Grid>
             </Border>
 
@@ -131,7 +139,7 @@
                     Padding="14,10"
                     IsVisible="{Binding HasQuorumWarning}">
                 <Grid ColumnDefinitions="Auto,*">
-                    <TextBlock Grid.Column="0" Text="🛑" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <PathIcon Grid.Column="0" Data="{StaticResource IconAlert}" Width="14" Height="14" Foreground="#991B1B" Margin="0,0,8,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
                                Text="Mất Raft Quorum — Hệ thống tạm ngưng tiếp nhận thao tác ghi"
                                Foreground="#991B1B"
@@ -176,7 +184,7 @@
                     Margin="0,0,10,0">
                 <StackPanel Spacing="6">
                     <TextBlock Text="DUNG LƯỢNG LƯU TRỮ" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
-                    <TextBlock Text="{Binding StorageSummaryText}" FontSize="15" FontWeight="Bold" Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding StorageSummaryText}" ToolTip.Tip="{Binding StorageSummaryText}" FontSize="14" FontWeight="Bold" Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
                     <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
                         <ProgressBar Grid.Column="0"
                                      Minimum="0"

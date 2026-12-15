@@ -468,6 +468,49 @@ public sealed class UiGrantItem
     public string SourceText { get; }
     public bool CanRevoke => !SourceText.StartsWith("Kế thừa", StringComparison.OrdinalIgnoreCase);
 
+    public bool IsGroupGrant => SubjectType == Dfs.Shared.Messages.SubjectType.Group
+        || Subject.StartsWith("Group:", StringComparison.OrdinalIgnoreCase);
+    public string SubjectTypeLabel => IsGroupGrant ? "Nhóm" : "Người dùng";
+    public string SubjectTypeBadgeBackground => IsGroupGrant ? "#EDE9FE" : "#E0F2FE";
+    public string SubjectTypeBadgeForeground => IsGroupGrant ? "#6D28D9" : "#0369A1";
+    public string SubjectCleanName
+    {
+        get
+        {
+            var text = SubjectDisplay;
+            if (text.StartsWith("User:", StringComparison.OrdinalIgnoreCase)) text = text[5..].Trim();
+            else if (text.StartsWith("Group:", StringComparison.OrdinalIgnoreCase)) text = text[6..].Trim();
+            var parenIdx = text.LastIndexOf(" (", StringComparison.Ordinal);
+            if (parenIdx > 0 && text.EndsWith(")", StringComparison.Ordinal))
+            {
+                text = text[..parenIdx].Trim();
+            }
+            return text;
+        }
+    }
+
+    public bool IsSystemScope => string.IsNullOrWhiteSpace(TargetPath)
+        || TargetPath.Contains("Hệ thống", StringComparison.OrdinalIgnoreCase);
+    public string TargetDisplay => IsSystemScope ? "Toàn hệ thống" : TargetPath;
+
+    public string RoleBadgeBackground => RoleDisplay.ToLowerInvariant() switch
+    {
+        "admin" => "#F3E8FF",
+        "auditor" => "#FEF3C7",
+        "owner" => "#DCFCE7",
+        "editor" => "#DBEAFE",
+        _ => "#F1F5F9"
+    };
+
+    public string RoleBadgeForeground => RoleDisplay.ToLowerInvariant() switch
+    {
+        "admin" => "#7C3AED",
+        "auditor" => "#B45309",
+        "owner" => "#15803D",
+        "editor" => "#0369A1",
+        _ => "#475569"
+    };
+
     public UiGrantItem(GrantInfo raw, string? roleName = null, string? subjectDisplayName = null)
     {
         Id = raw.Id;

@@ -97,7 +97,7 @@
                             Cursor="Hand">
                         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                             <PathIcon Data="{StaticResource IconShield}" Width="15" Height="15" Foreground="#F8FAFC" />
-                            <TextBlock Text="Phân quyền thư mục" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                            <TextBlock Text="Phân quyền truy cập" Foreground="#F8FAFC" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
 
@@ -189,7 +189,7 @@
                             Cursor="Hand">
                         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                             <PathIcon Data="{StaticResource IconFolder}" Width="15" Height="15" Foreground="#38BDF8" />
-                            <TextBlock Text="Trình duyệt tệp (/)" Foreground="#38BDF8" VerticalAlignment="Center" />
+                            <TextBlock Text="Trình duyệt tệp" Foreground="#38BDF8" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                 </StackPanel>

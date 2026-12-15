@@ -36,6 +36,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
 
     private RepairOverallState _state = RepairOverallState.Healthy;
     private RepairFilterMode _filterMode = RepairFilterMode.All;
+    private string _searchQuery = "";
     private string _errorMessage = "";
     private string _permissionMessage = "";
     private string _statusMessage = "Đang chờ đồng bộ dữ liệu...";
@@ -54,6 +55,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
     private string _deadServersSummaryText = "Chưa có dữ liệu Data Server";
 
     private readonly List<UiRepairChunkItem> _allTrackedChunks = [];
+    private readonly List<UiRepairChunkItem> _allHealthyChunks = [];
 
     // Wave tracking for session progress & degradation waves
     private bool _hasActiveOrCompletedWave;
@@ -91,6 +93,9 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
             if (SetProperty(ref _hasData, value))
             {
                 OnPropertyChanged(nameof(IsEmptyChunks));
+                OnPropertyChanged(nameof(DeadServersBadgeBackground));
+                OnPropertyChanged(nameof(DeadServersBadgeBorder));
+                OnPropertyChanged(nameof(DeadServersBadgeForeground));
             }
         }
     }
@@ -237,7 +242,13 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
     public int HealthyChunksCount
     {
         get => _healthyChunksCount;
-        private set => SetProperty(ref _healthyChunksCount, value);
+        private set
+        {
+            if (SetProperty(ref _healthyChunksCount, value))
+            {
+                OnPropertyChanged(nameof(HealthyFilterText));
+            }
+        }
     }
 
     public int TotalUniqueChunksCount
@@ -295,8 +306,31 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
     public int DeadDataServersCount
     {
         get => _deadDataServersCount;
-        private set => SetProperty(ref _deadDataServersCount, value);
+        private set
+        {
+            if (SetProperty(ref _deadDataServersCount, value))
+            {
+                OnPropertyChanged(nameof(HasDeadDataServers));
+                OnPropertyChanged(nameof(DeadServersBadgeBackground));
+                OnPropertyChanged(nameof(DeadServersBadgeBorder));
+                OnPropertyChanged(nameof(DeadServersBadgeForeground));
+            }
+        }
     }
+
+    public bool HasDeadDataServers => _deadDataServersCount > 0;
+
+    public string DeadServersBadgeBackground => !HasData
+        ? "#F1F5F9"
+        : HasDeadDataServers ? "#FEF2F2" : "#ECFDF5";
+
+    public string DeadServersBadgeBorder => !HasData
+        ? "#CBD5E1"
+        : HasDeadDataServers ? "#FCA5A5" : "#86EFAC";
+
+    public string DeadServersBadgeForeground => !HasData
+        ? "#475569"
+        : HasDeadDataServers ? "#991B1B" : "#166534";
 
     public int AliveDataServersCount
     {
@@ -371,6 +405,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(IsUnavailableFilter));
                 OnPropertyChanged(nameof(IsOverReplicatedFilter));
                 OnPropertyChanged(nameof(IsRestoredFilter));
+                OnPropertyChanged(nameof(IsHealthyFilter));
                 ApplyFilter();
             }
         }
@@ -381,12 +416,29 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
     public bool IsUnavailableFilter => _filterMode == RepairFilterMode.Unavailable;
     public bool IsOverReplicatedFilter => _filterMode == RepairFilterMode.OverReplicated;
     public bool IsRestoredFilter => _filterMode == RepairFilterMode.Restored;
+    public bool IsHealthyFilter => _filterMode == RepairFilterMode.Healthy;
 
-    public string AllFilterText => $"Tất cả ({_allTrackedChunks.Count})";
+    public string SearchQuery
+    {
+        get => _searchQuery;
+        set
+        {
+            if (SetProperty(ref _searchQuery, value ?? ""))
+            {
+                OnPropertyChanged(nameof(HasSearchQuery));
+                ApplyFilter();
+            }
+        }
+    }
+
+    public bool HasSearchQuery => !string.IsNullOrWhiteSpace(_searchQuery);
+
+    public string AllFilterText => $"Cần chú ý ({_allTrackedChunks.Count})";
     public string UnderReplicatedFilterText => $"Thiếu bản sao ({_underReplicatedChunksCount})";
     public string UnavailableFilterText => $"Không khả dụng ({_unavailableChunksCount})";
     public string OverReplicatedFilterText => $"Bản thừa ({_overReplicatedChunksCount})";
     public string RestoredFilterText => $"Đã phục hồi ({_sessionRestoredCount})";
+    public string HealthyFilterText => $"Khỏe mạnh ({_healthyChunksCount})";
 
     public AsyncRelayCommand RefreshCommand { get; }
     public ICommand FilterAllCommand { get; }
@@ -394,6 +446,8 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
     public ICommand FilterUnavailableCommand { get; }
     public ICommand FilterOverReplicatedCommand { get; }
     public ICommand FilterRestoredCommand { get; }
+    public ICommand FilterHealthyCommand { get; }
+    public ICommand ClearSearchCommand { get; }
     public ICommand DismissErrorCommand { get; }
 
     public RepairProgressViewModel(
@@ -416,6 +470,8 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
         FilterUnavailableCommand = new RelayCommand(() => FilterMode = RepairFilterMode.Unavailable);
         FilterOverReplicatedCommand = new RelayCommand(() => FilterMode = RepairFilterMode.OverReplicated);
         FilterRestoredCommand = new RelayCommand(() => FilterMode = RepairFilterMode.Restored);
+        FilterHealthyCommand = new RelayCommand(() => FilterMode = RepairFilterMode.Healthy);
+        ClearSearchCommand = new RelayCommand(() => SearchQuery = "");
         DismissErrorCommand = new RelayCommand(() => ErrorMessage = "");
     }
 
@@ -880,13 +936,10 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
         }
 
         _allTrackedChunks.Clear();
+        _allHealthyChunks.Clear();
         foreach (var agg in chunksById.Values)
         {
             var isRestored = _restoredInWaveIds.Contains(agg.Latest.ChunkId);
-            if (agg.Latest.Status == ReplicationHealth.Healthy && !isRestored)
-            {
-                continue;
-            }
 
             var aliveNodeIds = agg.Latest.Replicas
                 .Where(r => r.ServerRegistered && r.Status == DataServerStatus.Alive)
@@ -901,7 +954,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
                 ? init
                 : agg.Latest.AliveReplicas;
 
-            _allTrackedChunks.Add(new UiRepairChunkItem(
+            var item = new UiRepairChunkItem(
                 agg.Latest.ChunkId,
                 agg.GetFilePathSummary(),
                 agg.GetVersionSummary(),
@@ -912,10 +965,22 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
                 agg.Latest.Status,
                 isRestored,
                 aliveNodeIds,
-                deadNodeIds));
+                deadNodeIds);
+
+            if (agg.Latest.Status == ReplicationHealth.Healthy)
+            {
+                _allHealthyChunks.Add(item);
+                if (!isRestored)
+                {
+                    continue;
+                }
+            }
+
+            _allTrackedChunks.Add(item);
         }
 
         _allTrackedChunks.Sort(CompareChunkItems);
+        _allHealthyChunks.Sort(CompareChunkItems);
 
         HasData = true;
         ErrorMessage = "";
@@ -948,6 +1013,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
     private void ApplyPermissionLimited(string message)
     {
         _allTrackedChunks.Clear();
+        _allHealthyChunks.Clear();
         FilteredChunks.Clear();
         _hasActiveOrCompletedWave = false;
         _waveCompleted = false;
@@ -990,8 +1056,19 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
             RepairFilterMode.Unavailable => _allTrackedChunks.Where(c => c.Health == ReplicationHealth.Unavailable),
             RepairFilterMode.OverReplicated => _allTrackedChunks.Where(c => c.Health == ReplicationHealth.OverReplicated),
             RepairFilterMode.Restored => _allTrackedChunks.Where(c => c.IsRestoredInSession),
+            RepairFilterMode.Healthy => _allHealthyChunks,
             _ => _allTrackedChunks
         };
+
+        var query = _searchQuery.Trim();
+        if (!string.IsNullOrEmpty(query))
+        {
+            items = items.Where(c =>
+                c.ChunkId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                c.FilePath.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                c.AliveReplicaNodeIds.Any(id => id.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
+                c.DeadOrUnregisteredNodeIds.Any(id => id.Contains(query, StringComparison.OrdinalIgnoreCase)));
+        }
 
         foreach (var item in items)
         {

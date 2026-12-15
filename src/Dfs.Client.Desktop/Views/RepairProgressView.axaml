@@ -41,12 +41,33 @@
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" Background="#FFFFFF" Margin="24">
         <!-- 1. Header & Refresh Controls -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
-            <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="Tiến độ tự phục hồi dữ liệu (Repair Progress)"
-                           FontSize="20"
-                           FontWeight="Bold"
-                           Foreground="#0F172A" />
-                <TextBlock Text="{Binding DeadServersSummaryText}"
+            <StackPanel Grid.Column="0" Spacing="5">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="Tiến độ phục hồi dữ liệu"
+                               FontSize="20"
+                               FontWeight="Bold"
+                               Foreground="#0F172A"
+                               VerticalAlignment="Center" />
+                    <Border Background="{Binding DeadServersBadgeBackground}"
+                            BorderBrush="{Binding DeadServersBadgeBorder}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="10,3"
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconServer}"
+                                      Width="12"
+                                      Height="12"
+                                      Foreground="{Binding DeadServersBadgeForeground}" />
+                            <TextBlock Text="{Binding DeadServersSummaryText}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{Binding DeadServersBadgeForeground}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <TextBlock Text="Theo dõi quá trình tự động sao chép bù các bản sao chunk bị thiếu khi có Data Server gặp sự cố."
                            FontSize="12"
                            Foreground="#64748B" />
             </StackPanel>
@@ -58,8 +79,7 @@
                           Foreground="#334155"
                           VerticalAlignment="Center" />
 
-                <Button Content="🔄 Làm mới"
-                        Command="{Binding RefreshCommand}"
+                <Button Command="{Binding RefreshCommand}"
                         Padding="14,8"
                         CornerRadius="6"
                         Background="#F8FAFC"
@@ -67,7 +87,12 @@
                         BorderThickness="1"
                         FontSize="12"
                         FontWeight="SemiBold"
-                        Cursor="Hand" />
+                        Cursor="Hand">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconRefresh}" Width="13" Height="13" Foreground="#334155" />
+                        <TextBlock Text="Làm mới" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </Grid>
 
@@ -118,7 +143,7 @@
                     Padding="14,10"
                     IsVisible="{Binding HasError}">
                 <Grid ColumnDefinitions="Auto,*,Auto">
-                    <TextBlock Grid.Column="0" Text="⚠️" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <PathIcon Grid.Column="0" Data="{StaticResource IconAlert}" Width="15" Height="15" Foreground="#DC2626" Margin="0,0,8,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
                                Text="{Binding ErrorMessage}"
                                Foreground="#991B1B"
@@ -143,7 +168,7 @@
                     Padding="14,10"
                     IsVisible="{Binding HasPermissionLimitation}">
                 <Grid ColumnDefinitions="Auto,*">
-                    <TextBlock Grid.Column="0" Text="🔒" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <PathIcon Grid.Column="0" Data="{StaticResource IconShield}" Width="15" Height="15" Foreground="#D97706" Margin="0,0,8,0" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1"
                                Text="{Binding PermissionMessage}"
                                Foreground="#92400E"
@@ -171,7 +196,7 @@
                                FontSize="18"
                                FontWeight="Bold"
                                Foreground="#0F172A" />
-                    <TextBlock Text="Giảm dần về 0 khi repair xong" FontSize="11" Foreground="#64748B" />
+                    <TextBlock Text="Giảm dần về 0 khi phục hồi xong" FontSize="11" Foreground="#64748B" />
                 </StackPanel>
             </Border>
 
@@ -221,7 +246,7 @@
                     CornerRadius="8"
                     Padding="14,12">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="BẢN SAO THỪA (OVER-REPLICATED)" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                    <TextBlock Text="BẢN SAO THỪA" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
                     <TextBlock Text="{Binding OverReplicatedChunksCount, StringFormat='{}{0:N0} chunks'}"
                                FontSize="18"
                                FontWeight="Bold"
@@ -264,35 +289,62 @@
             </StackPanel>
         </Border>
 
-        <!-- 5. Filter Controls -->
-        <WrapPanel Grid.Row="4" Orientation="Horizontal" Margin="0,0,0,10" VerticalAlignment="Center" IsVisible="{Binding ShowDataContent}">
-            <TextBlock Text="Bộ lọc:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,8,4" />
-            <Button Content="{Binding AllFilterText}"
-                    Command="{Binding FilterAllCommand}"
-                    Classes="filter-btn"
-                    Classes.active="{Binding IsAllFilter}"
-                    Margin="0,0,8,4" />
-            <Button Content="{Binding UnderReplicatedFilterText}"
-                    Command="{Binding FilterUnderReplicatedCommand}"
-                    Classes="filter-btn"
-                    Classes.active="{Binding IsUnderReplicatedFilter}"
-                    Margin="0,0,8,4" />
-            <Button Content="{Binding UnavailableFilterText}"
-                    Command="{Binding FilterUnavailableCommand}"
-                    Classes="filter-btn"
-                    Classes.active="{Binding IsUnavailableFilter}"
-                    Margin="0,0,8,4" />
-            <Button Content="{Binding OverReplicatedFilterText}"
-                    Command="{Binding FilterOverReplicatedCommand}"
-                    Classes="filter-btn"
-                    Classes.active="{Binding IsOverReplicatedFilter}"
-                    Margin="0,0,8,4" />
-            <Button Content="{Binding RestoredFilterText}"
-                    Command="{Binding FilterRestoredCommand}"
-                    Classes="filter-btn"
-                    Classes.active="{Binding IsRestoredFilter}"
-                    Margin="0,0,8,4" />
-        </WrapPanel>
+        <!-- 5. Filter Controls + Quick Search -->
+        <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,0,0,10" IsVisible="{Binding ShowDataContent}">
+            <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="Bộ lọc:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,8,4" />
+                <Button Content="{Binding AllFilterText}"
+                        Command="{Binding FilterAllCommand}"
+                        Classes="filter-btn"
+                        Classes.active="{Binding IsAllFilter}"
+                        Margin="0,0,8,4" />
+                <Button Content="{Binding UnderReplicatedFilterText}"
+                        Command="{Binding FilterUnderReplicatedCommand}"
+                        Classes="filter-btn"
+                        Classes.active="{Binding IsUnderReplicatedFilter}"
+                        Margin="0,0,8,4" />
+                <Button Content="{Binding UnavailableFilterText}"
+                        Command="{Binding FilterUnavailableCommand}"
+                        Classes="filter-btn"
+                        Classes.active="{Binding IsUnavailableFilter}"
+                        Margin="0,0,8,4" />
+                <Button Content="{Binding OverReplicatedFilterText}"
+                        Command="{Binding FilterOverReplicatedCommand}"
+                        Classes="filter-btn"
+                        Classes.active="{Binding IsOverReplicatedFilter}"
+                        Margin="0,0,8,4" />
+                <Button Content="{Binding RestoredFilterText}"
+                        Command="{Binding FilterRestoredCommand}"
+                        Classes="filter-btn"
+                        Classes.active="{Binding IsRestoredFilter}"
+                        Margin="0,0,8,4" />
+                <Button Content="{Binding HealthyFilterText}"
+                        Command="{Binding FilterHealthyCommand}"
+                        Classes="filter-btn"
+                        Classes.active="{Binding IsHealthyFilter}"
+                        Margin="0,0,8,4" />
+            </WrapPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,4">
+                <TextBox Text="{Binding SearchQuery, Mode=TwoWay}"
+                         PlaceholderText="Tìm Chunk ID, tệp, node (vd: ds-1)..."
+                         Width="240"
+                         Height="32"
+                         FontSize="12"
+                         CornerRadius="6" />
+                <Button Command="{Binding ClearSearchCommand}"
+                        IsVisible="{Binding HasSearchQuery}"
+                        Padding="8,5"
+                        Background="#F1F5F9"
+                        BorderBrush="#CBD5E1"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Cursor="Hand"
+                        ToolTip.Tip="Xóa tìm kiếm">
+                    <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" Foreground="#475569" />
+                </Button>
+            </StackPanel>
+        </Grid>
 
         <!-- 6. Table Header -->
         <Border Grid.Row="5"
@@ -306,9 +358,9 @@
                 <TextBlock Grid.Column="0" Text="Chunk ID" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="1" Text="Đường dẫn tệp" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="2" Text="Phiên bản" FontWeight="Bold" FontSize="12" Foreground="#334155" />
-                <TextBlock Grid.Column="3" Text="Alive / Target" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="3" Text="Bản sao sống" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="4" Text="Trạng thái" FontWeight="Bold" FontSize="12" Foreground="#334155" />
-                <TextBlock Grid.Column="5" Text="Replica Node IDs" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="5" Text="Các node lưu trữ" FontWeight="Bold" FontSize="12" Foreground="#334155" />
             </Grid>
         </Border>
 
@@ -328,20 +380,24 @@
                                         BorderThickness="0,0,0,1"
                                         Padding="16,11">
                                     <Grid ColumnDefinitions="1.5*,2.2*,0.9*,1.1*,1.4*,2.5*" VerticalAlignment="Center">
-                                        <!-- Chunk ID -->
-                                        <TextBlock Grid.Column="0"
-                                                   Text="{Binding ChunkId}"
-                                                   FontFamily="Consolas, Cascadia Mono, monospace"
-                                                   FontSize="12"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="#0369A1"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   Margin="0,0,8,0"
-                                                   VerticalAlignment="Center" />
+                                        <!-- Chunk ID + Size -->
+                                        <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,8,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding ChunkId}"
+                                                       ToolTip.Tip="{Binding ChunkId}"
+                                                       FontFamily="Consolas, Cascadia Mono, monospace"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#0369A1"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding FormattedSize}"
+                                                       FontSize="10"
+                                                       Foreground="#64748B" />
+                                        </StackPanel>
 
                                         <!-- File Path -->
                                         <TextBlock Grid.Column="1"
                                                    Text="{Binding FilePath}"
+                                                   ToolTip.Tip="{Binding FilePath}"
                                                    FontSize="12"
                                                    Foreground="#0F172A"
                                                    TextTrimming="CharacterEllipsis"
@@ -371,7 +427,7 @@
                                                     CornerRadius="4"
                                                     Padding="8,3"
                                                     HorizontalAlignment="Left">
-                                                <TextBlock Text="{Binding HealthLabel}"
+                                                <TextBlock Text="{Binding DisplayHealthLabel}"
                                                            FontSize="10"
                                                            FontWeight="Bold"
                                                            Foreground="{Binding HealthBadgeForeground}" />
@@ -390,14 +446,65 @@
                                             </Border>
                                         </StackPanel>
 
-                                        <!-- Replica Node IDs -->
-                                        <TextBlock Grid.Column="5"
-                                                   Text="{Binding ReplicaNodesText}"
-                                                   FontSize="11"
-                                                   FontFamily="Consolas, Cascadia Mono, monospace"
-                                                   Foreground="#334155"
-                                                   TextWrapping="Wrap"
-                                                   VerticalAlignment="Center" />
+                                        <!-- Replica Node Chips (Alive = green, Dead/Missing = red) -->
+                                        <StackPanel Grid.Column="5" Spacing="4" VerticalAlignment="Center">
+                                            <ItemsControl ItemsSource="{Binding AliveReplicaNodeIds}"
+                                                          IsVisible="{Binding HasAliveReplicas}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="#DCFCE7"
+                                                                BorderBrush="#86EFAC"
+                                                                BorderThickness="1"
+                                                                CornerRadius="4"
+                                                                Padding="6,2"
+                                                                Margin="0,0,4,3"
+                                                                ToolTip.Tip="Data Server đang hoạt động (ALIVE)">
+                                                            <TextBlock Text="{Binding}"
+                                                                       FontFamily="Consolas, Cascadia Mono, monospace"
+                                                                       FontSize="10"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="#166534" />
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <ItemsControl ItemsSource="{Binding DeadOrUnregisteredNodeIds}"
+                                                          IsVisible="{Binding HasDeadOrUnregisteredReplicas}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="#FEE2E2"
+                                                                BorderBrush="#FCA5A5"
+                                                                BorderThickness="1"
+                                                                CornerRadius="4"
+                                                                Padding="6,2"
+                                                                Margin="0,0,4,3"
+                                                                ToolTip.Tip="Data Server mất kết nối (DEAD) hoặc chưa đăng ký">
+                                                            <TextBlock Text="{Binding}"
+                                                                       FontFamily="Consolas, Cascadia Mono, monospace"
+                                                                       FontSize="10"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="#991B1B" />
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <TextBlock Text="(Không có replica)"
+                                                       IsVisible="{Binding HasNoReplicas}"
+                                                       FontSize="11"
+                                                       Foreground="#94A3B8" />
+                                        </StackPanel>
                                     </Grid>
                                 </Border>
                             </DataTemplate>
@@ -410,7 +517,7 @@
                             VerticalAlignment="Center"
                             Spacing="8"
                             IsVisible="{Binding IsEmptyChunks}">
-                    <TextBlock Text="✅" FontSize="28" HorizontalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconShield}" Width="28" Height="28" Foreground="#16A34A" HorizontalAlignment="Center" />
                     <TextBlock Text="Không có chunk thiếu bản sao hoặc khớp bộ lọc hiện tại."
                                FontSize="14"
                                FontWeight="SemiBold"
@@ -447,7 +554,7 @@
                 Margin="0,12,0,0">
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0"
-                           Text="Ghi chú: Dữ liệu tổng hợp từ trạng thái nhân bản theo tệp/phiên bản (khử trùng theo Chunk ID). Cảnh báo tạm dừng được suy luận từ các lần làm mới liên tiếp; SDK hiện chưa cung cấp tác vụ CopyChunk chi tiết (Source → Target hoặc % từng chunk)."
+                           Text="Ghi chú: Dữ liệu được tổng hợp từ trạng thái nhân bản từng tệp/phiên bản (khử trùng theo Chunk ID). Cảnh báo tạm dừng được suy luận từ các chu kỳ làm mới liên tiếp; hệ thống hiện hiển thị trạng thái phân bổ chunk thay vì tiến độ từng tác vụ CopyChunk."
                            FontSize="11"
                            Foreground="#64748B"
                            TextWrapping="Wrap"

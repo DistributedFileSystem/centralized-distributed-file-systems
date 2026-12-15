@@ -17,6 +17,7 @@ using Dfs.Shared.Security;
 
 namespace Dfs.Tests.Metadata;
 
+[Collection("RaftCluster")]
 public sealed class ReplicationStatusTests : IAsyncDisposable
 {
     private readonly List<string> _tempDirs = new();

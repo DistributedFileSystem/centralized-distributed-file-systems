@@ -16,7 +16,7 @@
                     </Border>
                     <StackPanel Spacing="6">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="DFS B2 Cloud" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF" />
+                            <TextBlock Text="DFS Vault" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF" />
                             <Border Background="#2A171C" BorderBrush="#E21E26" BorderThickness="1" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
                                 <TextBlock Text="ENTERPRISE" FontSize="10" FontWeight="Bold" Foreground="#FCA5A5" />
                             </Border>
@@ -56,7 +56,7 @@
                 <!-- Bottom Accent -->
                 <StackPanel Grid.Row="2" Spacing="8">
                     <Border Height="2" Background="#E21E26" Width="48" HorizontalAlignment="Left" CornerRadius="1" />
-                    <TextBlock Text="Backblaze B2 Inspired Enterprise Theme · Classic UI preserved"
+                    <TextBlock Text="Enterprise Storage Console · Classic UI preserved"
                                FontSize="11" Foreground="#64748B" />
                 </StackPanel>
             </Grid>
@@ -69,7 +69,7 @@
                 <TextBlock Text="Giao diện:" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,4,0" />
                 <Border Background="#E2E8F0" CornerRadius="8" Padding="3">
                     <StackPanel Orientation="Horizontal" Spacing="2">
-                        <Button Content="Enterprise B2"
+                        <Button Content="Enterprise"
                                 Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SwitchToBackblazeUiCommand}"
                                 Background="#E21E26" Foreground="#FFFFFF"
                                 FontSize="11" FontWeight="SemiBold" Padding="12,5" CornerRadius="6" BorderThickness="0" />
@@ -140,16 +140,8 @@
                         </Grid>
                     </StackPanel>
 
-                    <!-- Metadata Endpoints -->
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="METADATA CLUSTER ENDPOINTS" FontSize="11" FontWeight="Bold" Foreground="#475569" LetterSpacing="0.5" />
-                        <TextBox Text="{Binding Endpoint, Mode=TwoWay}"
-                                 PlaceholderText="192.168.100.232:7000,192.168.100.232:7010,192.168.100.232:7020"
-                                 Height="38" CornerRadius="8" BorderBrush="#CBD5E1" Padding="12,0" FontSize="12" FontFamily="Monospace" />
-                    </StackPanel>
-
-                    <!-- Primary Backblaze Crimson Sign-In Button -->
-                    <Button Content="SIGN IN TO DFS CONSOLE"
+                    <!-- Primary Enterprise Crimson Sign-In Button -->
+                    <Button Content="ĐĂNG NHẬP HỆ THỐNG"
                             Command="{Binding LoginCommand}"
                             IsEnabled="{Binding !IsBusy}"
                             HorizontalAlignment="Stretch"

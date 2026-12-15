@@ -15,7 +15,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private IDfsClient _client;
     private string _currentEndpoint = DfsClientOptions.FromEnvironment().MetadataEndpoints.FirstOrDefault() ?? DfsClientOptions.DefaultEndpoint;
     private object _currentPage;
-    private string _windowTitle = "DFS B2 Cloud - Đăng nhập";
+    private string _windowTitle = "DFS Vault - Đăng nhập";
     private LoginResponse? _activeLogin;
     private bool _useBackblazeUi;
 
@@ -71,7 +71,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _clientFactory = clientFactory;
         _useBackblazeUi = useBackblazeUi;
-        _windowTitle = useBackblazeUi ? "DFS B2 Cloud - Enterprise Sign In" : "Centralized DFS - Đăng nhập";
+        _windowTitle = useBackblazeUi ? "DFS Vault - Đăng nhập" : "Centralized DFS - Đăng nhập";
         LoginVm = new LoginViewModel(_client, OnLoginSuccess, ResolveClientForEndpoint);
         _currentPage = LoginVm;
 
@@ -100,7 +100,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         else
         {
             WindowTitle = useBackblazeUi
-                ? "DFS B2 Cloud - Enterprise Sign In"
+                ? "DFS Vault - Đăng nhập"
                 : "Centralized DFS - Đăng nhập";
         }
     }
@@ -200,7 +200,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             initialSection: initialSection);
 
         CurrentPage = shell;
-        WindowTitle = $"DFS B2 Cloud Console — [{response.User.Username}]";
+        WindowTitle = $"DFS Vault Console — [{response.User.Username}]";
     }
 
     private void OpenAdminShell(LoginResponse response)
@@ -278,6 +278,6 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         LoginVm.ResetForLogout();
         CurrentPage = LoginVm;
-        WindowTitle = UseBackblazeUi ? "DFS B2 Cloud - Enterprise Sign In" : "Centralized DFS - Đăng nhập";
+        WindowTitle = UseBackblazeUi ? "DFS Vault - Đăng nhập" : "Centralized DFS - Đăng nhập";
     }
 }

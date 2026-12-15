@@ -45,6 +45,7 @@ internal sealed class OpLog
         ["RegisterDataServer"] = typeof(RegisterDataServer),
         ["UpdateHeartbeat"] = typeof(UpdateHeartbeat),
         ["RemoveExcessReplica"] = typeof(RemoveExcessReplica),
+        ["AddChunkLocation"] = typeof(AddChunkLocation),
         ["BeginUpload"] = typeof(CommandBeginUpload),
         ["CommitUpload"] = typeof(CommandCommitUpload),
         ["AbortUpload"] = typeof(CommandAbortUpload),

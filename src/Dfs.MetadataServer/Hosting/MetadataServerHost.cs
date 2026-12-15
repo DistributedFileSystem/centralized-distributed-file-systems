@@ -64,6 +64,9 @@ public sealed class MetadataServerHost : IAsyncDisposable
     /// <summary>Background garbage collector sending DeleteChunk requests for orphaned chunks.</summary>
     public ChunkGarbageCollector GarbageCollector { get; }
 
+    /// <summary>Background repair manager restoring under-replicated chunks via CopyChunk.</summary>
+    public RepairManager RepairManager { get; }
+
     /// <summary>Actual TCP port bound by the listener.</summary>
     public int BoundPort { get; private set; }
 
@@ -111,12 +114,22 @@ public sealed class MetadataServerHost : IAsyncDisposable
         }
 
         _authorizer = authorizer ?? new RbacAuthorizer(Store);
+        Func<bool> isLeader = () => Store is not RaftMetadataStore raft || raft.IsLeader;
         GarbageCollector = new ChunkGarbageCollector(
-            isLeader: () => Store is not RaftMetadataStore raft || raft.IsLeader,
+            isLeader: isLeader,
             isChunkLive: IsChunkLive,
             tlsCaCertificatePath: Config.TlsCaCertificatePath);
         _namespaceHandler = new NamespaceHandler(Store, _authorizer, GarbageCollector);
         var tokenSigner = new DataTokenSigner(Config.TokenKey, _timeProvider);
+        RepairManager = new RepairManager(
+            Store,
+            tokenSigner,
+            isLeader,
+            GetUnderReplicatedChunks,
+            _timeProvider,
+            Config.ReplicationFactor,
+            Config.AllowSameHostReplicas,
+            tlsCaCertificatePath: Config.TlsCaCertificatePath);
         _transferHandler = new TransferHandler(Store, tokenSigner, _authorizer, _timeProvider, keepVersions: Config.KeepVersions, garbageCollector: GarbageCollector, replicationFactor: Config.ReplicationFactor, allowSameHostReplicas: Config.AllowSameHostReplicas);
         _sessions = new SessionService(Store, _timeProvider);
     }
@@ -152,6 +165,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
         _acceptLoopTask = Task.Run(() => AcceptLoopAsync(_cts.Token), CancellationToken.None);
         _heartbeatMonitorTask = Task.Run(() => HeartbeatMonitorLoopAsync(_cts.Token), CancellationToken.None);
         GarbageCollector.Start(_cts.Token);
+        RepairManager.Start(_cts.Token);
         if (raftStore is not null)
         {
             _raftSeedTask = Task.Run(() => SeedRaftClusterWhenLeaderAsync(raftStore, _cts.Token), CancellationToken.None);
@@ -233,6 +247,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
         }
 
         await GarbageCollector.StopAsync().ConfigureAwait(false);
+        await RepairManager.StopAsync().ConfigureAwait(false);
 
         if (_raftSeedTask is not null)
         {
@@ -296,6 +311,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
         if (marked > 0)
         {
             Log($"Marked {marked} data server(s) as Dead (heartbeat timeout > 9s).");
+            RepairManager.Signal();
         }
         return marked;
     }
@@ -408,6 +424,15 @@ public sealed class MetadataServerHost : IAsyncDisposable
         if (Store is MetadataStore concreteStore)
             return concreteStore.CanDeleteUnassignedReplica(nodeId, chunkId, Config.ReplicationFactor);
         return _raftStateAdapter?.CanDeleteUnassignedReplica(nodeId, chunkId, Config.ReplicationFactor) == true;
+    }
+
+    private IReadOnlyList<RepairCandidateChunk> GetUnderReplicatedChunks(int replicationFactor)
+    {
+        if (Store is MetadataStore concreteStore)
+            return concreteStore.GetUnderReplicatedChunks(replicationFactor);
+        if (_raftStateAdapter is not null && Store is RaftMetadataStore { IsLeader: true })
+            return _raftStateAdapter.GetUnderReplicatedChunks(replicationFactor);
+        return Array.Empty<RepairCandidateChunk>();
     }
 
     private async Task AcceptLoopAsync(CancellationToken cancellationToken)
@@ -1029,6 +1054,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await StopAsync().ConfigureAwait(false);
         await GarbageCollector.DisposeAsync().ConfigureAwait(false);
+        await RepairManager.DisposeAsync().ConfigureAwait(false);
         _cts?.Dispose();
         if (_ownsStore && Store is MetadataStore ms)
         {

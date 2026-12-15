@@ -21,11 +21,11 @@
                     <PathIcon Data="{StaticResource IconTransfer}" Width="16" Height="16" Foreground="#0284C7" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
                 <StackPanel VerticalAlignment="Center" Spacing="1">
-                    <TextBlock Text="Quản lý truyền tải"
+                    <TextBlock Text="Tiến độ tải tệp"
                                FontSize="18"
                                FontWeight="Bold"
                                Foreground="#1E293B" />
-                    <TextBlock Text="Theo dõi trạng thái tải lên và tải xuống tệp của bạn"
+                    <TextBlock Text="Theo dõi quá trình tải lên và tải xuống tệp của bạn"
                                FontSize="12"
                                Foreground="#64748B" />
                 </StackPanel>
@@ -102,6 +102,7 @@
                         Margin="2"
                         CornerRadius="4"
                         Background="{Binding ActiveFilterBackground}"
+                        Foreground="{Binding ActiveFilterForeground}"
                         FontWeight="SemiBold"
                         FontSize="12" />
 
@@ -140,7 +141,36 @@
                 </StackPanel>
             </Border>
 
-            <ScrollViewer IsVisible="{Binding Transfers.Count}">
+            <Border Padding="30"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding IsFilteredEmpty}">
+                <StackPanel HorizontalAlignment="Center" Spacing="8" MaxWidth="420">
+                    <TextBlock Text="Không có tệp nào trong mục lọc này"
+                               FontWeight="SemiBold"
+                               FontSize="14"
+                               Foreground="#475569"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="Các tệp nhỏ trên mạng nội bộ thường truyền xong rất nhanh và chuyển sang mục 'Hoàn tất'."
+                               FontSize="12"
+                               Foreground="#94A3B8"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               HorizontalAlignment="Center" />
+                    <Button Content="Xem tất cả"
+                            Command="{Binding SetFilterCommand}"
+                            CommandParameter="all"
+                            Background="#EFF6FF"
+                            Foreground="#0284C7"
+                            FontWeight="SemiBold"
+                            FontSize="12"
+                            Padding="12,6"
+                            CornerRadius="6"
+                            HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+
+            <ScrollViewer IsVisible="{Binding HasFilteredTransfers}">
                 <ItemsControl ItemsSource="{Binding FilteredTransfers}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="m:UiTransferItem">
@@ -161,7 +191,7 @@
                                                 Padding="8,3"
                                                 Margin="0,0,10,0"
                                                 VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Direction}"
+                                            <TextBlock Text="{Binding DirectionDisplay}"
                                                        Foreground="#0284C7"
                                                        FontWeight="Bold"
                                                        FontSize="11" />
@@ -219,6 +249,7 @@
                                     <Grid ColumnDefinitions="*,Auto" Margin="0,1,0,0">
                                         <TextBlock Grid.Column="0"
                                                    Text="{Binding DestinationPath, StringFormat='Đích: {0}'}"
+                                                   ToolTip.Tip="{Binding DestinationPath}"
                                                    FontSize="11"
                                                    Foreground="#64748B"
                                                    TextTrimming="CharacterEllipsis"

@@ -93,12 +93,18 @@ public sealed class UiFileItem
     public string SizeString => IsFolder ? "-" : FormatBytes(Raw.Size);
     public string VersionString => IsFolder ? "-" : $"v{Raw.CurrentVersion}";
     public string OwnerString { get; }
+    public string OwnerDisplay => OwnerString.StartsWith("u-", StringComparison.Ordinal) && OwnerString.Length > 16
+        ? $"Người dùng #{OwnerString[2..8]}"
+        : OwnerString;
+    public string OwnerTooltip => Raw.OwnerId;
+    public bool ShowReplicationMenuOption { get; }
     public string ModifiedString => Raw.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
-    public UiFileItem(ItemInfo raw, string? ownerDisplay = null)
+    public UiFileItem(ItemInfo raw, string? ownerDisplay = null, bool canInspectReplication = false)
     {
         Raw = raw;
         OwnerString = string.IsNullOrWhiteSpace(ownerDisplay) ? raw.OwnerId : ownerDisplay;
+        ShowReplicationMenuOption = canInspectReplication && !IsFolder;
     }
 
     private static string FormatBytes(long bytes)
@@ -166,6 +172,9 @@ public sealed class UiTransferItem : INotifyPropertyChanged
     public string FileName { get; set; } = "";
     public string DestinationPath { get; set; } = "/";
     public string Direction { get; set; } = "Upload";
+    public string DirectionDisplay => string.Equals(Direction, "Download", StringComparison.OrdinalIgnoreCase)
+        ? "Tải xuống"
+        : "Tải lên";
     public string TargetServers { get; set; } = "127.0.0.1:7001";
     public string SizeText { get; set; } = "0 B";
     public long SizeBytes { get; set; }
@@ -315,6 +324,17 @@ public sealed class UiTransferItem : INotifyPropertyChanged
 
 public sealed record UiAdminOption(string Id, string DisplayLabel)
 {
+    public string CleanName
+    {
+        get
+        {
+            var idx = DisplayLabel.LastIndexOf(" (", StringComparison.Ordinal);
+            return idx > 0 && DisplayLabel.EndsWith(")", StringComparison.Ordinal)
+                ? DisplayLabel[..idx].Trim()
+                : DisplayLabel;
+        }
+    }
+
     public override string ToString() => DisplayLabel;
 }
 
@@ -383,6 +403,7 @@ public sealed class UiUserItem : INotifyPropertyChanged
 
     public System.Collections.Generic.List<string> GroupIds { get; }
     public string DisplayLabel => $"{Username} ({Id})";
+    public string ShortId => Id.Length > 14 ? $"{Id[..12]}…" : Id;
 }
 
 public sealed class UiGroupItem : INotifyPropertyChanged
@@ -499,6 +520,7 @@ public sealed class UiGrantItem
         "auditor" => "#FEF3C7",
         "owner" => "#DCFCE7",
         "editor" => "#DBEAFE",
+        "viewer" => "#CCFBF1",
         _ => "#F1F5F9"
     };
 
@@ -508,6 +530,7 @@ public sealed class UiGrantItem
         "auditor" => "#B45309",
         "owner" => "#15803D",
         "editor" => "#0369A1",
+        "viewer" => "#0F766E",
         _ => "#475569"
     };
 
@@ -547,6 +570,7 @@ public sealed class UiVersionItem : INotifyPropertyChanged
     public int Version { get; }
     public long Size { get; }
     public string CreatedBy { get; }
+    public string CreatedByDisplay { get; }
     public DateTime CreatedAt { get; }
     public int ChunkCount { get; }
     public bool IsCurrent { get; }
@@ -577,11 +601,16 @@ public sealed class UiVersionItem : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public UiVersionItem(VersionInfo raw, bool isCurrent = false)
+    public UiVersionItem(VersionInfo raw, bool isCurrent = false, string? createdByDisplay = null)
     {
         Version = raw.Version;
         Size = raw.Size;
         CreatedBy = raw.CreatedBy;
+        CreatedByDisplay = !string.IsNullOrWhiteSpace(createdByDisplay)
+            ? createdByDisplay
+            : (raw.CreatedBy.StartsWith("u-", StringComparison.Ordinal) && raw.CreatedBy.Length > 16
+                ? $"Thành viên #{raw.CreatedBy[2..8]}"
+                : raw.CreatedBy);
         CreatedAt = raw.CreatedAt;
         ChunkCount = raw.ChunkCount;
         IsCurrent = isCurrent;
@@ -592,6 +621,9 @@ public sealed class UiVersionItem : INotifyPropertyChanged
         Version = version;
         Size = size;
         CreatedBy = createdBy;
+        CreatedByDisplay = createdBy.StartsWith("u-", StringComparison.Ordinal) && createdBy.Length > 16
+            ? $"Thành viên #{createdBy[2..8]}"
+            : createdBy;
         CreatedAt = createdAt;
         ChunkCount = chunkCount;
         IsCurrent = isCurrent;
@@ -616,6 +648,7 @@ public sealed class UiDataServerItem
     public bool IsDead => !IsAlive;
 
     public string StatusText => IsAlive ? "ALIVE" : "DEAD";
+    public string DisplayStatusText => IsAlive ? "Đang chạy" : "Mất kết nối";
     public string StatusBadgeBackground => IsAlive ? "#DCFCE7" : "#FEE2E2";
     public string StatusBadgeForeground => IsAlive ? "#166534" : "#991B1B";
 
@@ -693,6 +726,7 @@ public sealed class UiRoleItem
     public System.Collections.Generic.IReadOnlyList<string> Permissions => Raw.Permissions;
 
     public string ScopeLabel => Scope == RoleScope.System ? "System" : "Item";
+    public string ScopeDisplayLabel => Scope == RoleScope.System ? "Toàn hệ thống" : "Theo thư mục";
     public string ScopeBadgeBackground => Scope == RoleScope.System ? "#EDE9FE" : "#E0F2FE";
     public string ScopeBadgeForeground => Scope == RoleScope.System ? "#5B21B6" : "#0369A1";
     public string KindLabel => BuiltIn ? "Mặc định" : "Tùy chỉnh";
@@ -776,11 +810,24 @@ public sealed class UiMetadataNodeItem
             ? "CANDIDATE"
             : "FOLLOWER";
 
+    public string DisplayRoleText => IsLeader
+        ? "★ LEADER (Chính)"
+        : IsCandidate
+            ? "CANDIDATE (Đang bầu)"
+            : "FOLLOWER (Dự phòng)";
+
     public string HealthText => Raw.Health switch
     {
         MetadataNodeHealth.Alive => "ALIVE",
         MetadataNodeHealth.Down => "DOWN",
         _ => "UNKNOWN",
+    };
+
+    public string DisplayHealthText => Raw.Health switch
+    {
+        MetadataNodeHealth.Alive => "Đang chạy",
+        MetadataNodeHealth.Down => "Ngừng kết nối",
+        _ => "Không rõ",
     };
 
     public string HealthBadgeBackground => Raw.Health switch
@@ -798,6 +845,7 @@ public sealed class UiMetadataNodeItem
     };
 
     public string TermText => $"Term {Term}";
+    public string DisplayTermText => $"Nhiệm kỳ bầu chọn: Term {Term}";
 
     public string RoleBadgeBackground => IsLeader
         ? "#FEF3C7"
@@ -830,3 +878,9 @@ public sealed class UiMetadataNodeItem
         Raw = raw ?? throw new ArgumentNullException(nameof(raw));
     }
 }
+
+public sealed record UiSelectedUploadFile(
+    string LocalPath,
+    string FileName,
+    long SizeBytes,
+    string SizeText);

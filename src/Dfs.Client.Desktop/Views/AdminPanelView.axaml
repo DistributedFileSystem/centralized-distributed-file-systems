@@ -143,7 +143,7 @@
                                         <TextBlock Grid.Column="0" Text="{Binding Username}" ToolTip.Tip="{Binding DisplayLabel}" FontWeight="Bold" FontSize="13" Foreground="#0F172A" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
                                         <!-- Col 1: ID -->
-                                        <TextBlock Grid.Column="1" Text="{Binding Id}" ToolTip.Tip="{Binding Id}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="1" Text="{Binding ShortId}" ToolTip.Tip="{Binding Id}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
                                         <!-- Col 2: Status Pill Badge -->
                                         <Border Grid.Column="2"
@@ -380,7 +380,7 @@
                                                             <Border Grid.Column="0" Width="28" Height="28" CornerRadius="14" Background="#E0F2FE" Margin="0,0,10,0">
                                                                 <PathIcon Data="{StaticResource IconUser}" Width="13" Height="13" Foreground="#0284C7" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                             </Border>
-                                                            <TextBlock Grid.Column="1" Text="{Binding DisplayLabel}" ToolTip.Tip="{Binding Id}" FontWeight="SemiBold" FontSize="13" Foreground="#1E293B" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding CleanName}" ToolTip.Tip="{Binding Id}" FontWeight="SemiBold" FontSize="13" Foreground="#1E293B" VerticalAlignment="Center" />
 
                                                             <Button Grid.Column="2"
                                                                     Content="Xóa khỏi nhóm"
@@ -398,6 +398,57 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
+
+                                        <!-- Read-only summary of folders granted to this group -->
+                                        <Separator Background="#E2E8F0" Margin="0,8,0,6" />
+                                        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                                            <TextBlock Grid.Column="0"
+                                                       Text="Thư mục nhóm được phép truy cập"
+                                                       FontWeight="Bold"
+                                                       FontSize="13"
+                                                       Foreground="#1E293B"
+                                                       VerticalAlignment="Center" />
+                                            <Button Grid.Column="1"
+                                                    Content="Quản lý ở Phân quyền →"
+                                                    Command="{Binding GoToGrantsFromGroupCommand}"
+                                                    Padding="10,4"
+                                                    Background="#F1F5F9"
+                                                    BorderBrush="#CBD5E1"
+                                                    BorderThickness="1"
+                                                    Foreground="#0284C7"
+                                                    FontSize="11"
+                                                    FontWeight="SemiBold"
+                                                    CornerRadius="4"
+                                                    Cursor="Hand" />
+                                        </Grid>
+
+                                        <TextBlock Text="Nhóm này chưa được cấp quyền truy cập thư mục nào. Nhấn 'Quản lý ở Phân quyền' để cấp quyền."
+                                                   IsVisible="{Binding !HasSelectedGroupGrants}"
+                                                   FontSize="12"
+                                                   Foreground="#64748B"
+                                                   TextWrapping="Wrap" />
+
+                                        <ItemsControl ItemsSource="{Binding SelectedGroupGrants}"
+                                                      IsVisible="{Binding HasSelectedGroupGrants}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="m:UiGrantItem">
+                                                    <Border Background="#F8FAFC"
+                                                            BorderBrush="#E2E8F0"
+                                                            BorderThickness="1"
+                                                            CornerRadius="6"
+                                                            Padding="12,8"
+                                                            Margin="0,0,0,6">
+                                                        <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                                                            <PathIcon Grid.Column="0" Data="{StaticResource IconFolder}" Width="14" Height="14" Foreground="#0284C7" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding TargetDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#1E293B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                            <Border Grid.Column="2" Background="{Binding RoleBadgeBackground}" CornerRadius="10" Padding="8,2" Margin="8,0,0,0">
+                                                                <TextBlock Text="{Binding RoleDisplay}" FontSize="11" FontWeight="Bold" Foreground="{Binding RoleBadgeForeground}" />
+                                                            </Border>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                     </StackPanel>
                                 </ScrollViewer>
                             </Grid>
@@ -408,9 +459,26 @@
             <!-- ============================================================ -->
             <!-- SECTION 3: GRANTS RBAC (PHÂN QUYỀN THƯ MỤC VÀ KẾ THỪA PHÂN CẤP)-->
             <!-- ============================================================ -->
-            <Grid IsVisible="{Binding IsGrantsTabSelected}" RowDefinitions="Auto,Auto,*">
-                    <!-- Actions Toolbar -->
+            <Grid IsVisible="{Binding IsGrantsTabSelected}" RowDefinitions="Auto,Auto,Auto,*,Auto">
                     <Border Grid.Row="0"
+                            Background="#F0F9FF"
+                            BorderBrush="#BAE6FD"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="12,8"
+                            Margin="0,0,0,10">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconInfo}" Width="14" Height="14" Foreground="#0284C7" VerticalAlignment="Center" />
+                            <TextBlock Text="Cấp quyền cho 1 người dùng hoặc cả nhóm. Quyền trên thư mục cha sẽ tự động áp dụng cho toàn bộ thư mục con và tệp bên trong."
+                                       FontSize="12"
+                                       Foreground="#0369A1"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Actions Toolbar -->
+                    <Border Grid.Row="1"
                             Background="#F8FAFC"
                             BorderBrush="#E2E8F0"
                             BorderThickness="1"
@@ -474,7 +542,7 @@
                     </Border>
 
                     <!-- Table Header (Clean 4 columns: Subject, Role, Target Scope/Path, Action) -->
-                    <Border Grid.Row="1"
+                    <Border Grid.Row="2"
                             Background="#F1F5F9"
                             BorderBrush="#CBD5E1"
                             BorderThickness="1"
@@ -489,7 +557,7 @@
                     </Border>
 
                     <!-- Grants List -->
-                    <Panel Grid.Row="2">
+                    <Panel Grid.Row="3">
                         <ListBox ItemsSource="{Binding FilteredGrants}"
                                  BorderBrush="#CBD5E1"
                                  BorderThickness="1,0,1,1"
@@ -545,6 +613,22 @@
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center" />
                     </Panel>
+
+                    <!-- Table Footer: Grant Summary Stats -->
+                    <Border Grid.Row="4"
+                            Background="#F8FAFC"
+                            BorderBrush="#E2E8F0"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="14,8"
+                            Margin="0,10,0,0">
+                        <StackPanel Orientation="Horizontal" Spacing="20">
+                            <TextBlock Text="{Binding TotalGrantsCount, StringFormat='Tổng số quyền: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
+                            <TextBlock Text="{Binding SystemGrantsCount, StringFormat='Toàn hệ thống: {0}'}" FontSize="12" Foreground="#7C3AED" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding FolderGrantsCount, StringFormat='Theo thư mục: {0}'}" FontSize="12" Foreground="#0369A1" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding GrantSubjectsCount, StringFormat='Đối tượng nhận quyền: {0}'}" FontSize="12" Foreground="#475569" FontWeight="Medium" />
+                        </StackPanel>
+                    </Border>
                 </Grid>
 
             <!-- SECTION 4: ROLE EDITOR (S1-10) -->
@@ -592,7 +676,7 @@
                                   CornerRadius="6">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="m:UiAdminOption">
-                                    <TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding CleanName}" ToolTip.Tip="{Binding Id}" TextTrimming="CharacterEllipsis" />
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
@@ -714,7 +798,7 @@
                 VerticalAlignment="Stretch">
             <Border Background="#FFFFFF"
                     CornerRadius="8"
-                    Width="440"
+                    Width="480"
                     Padding="24"
                     BoxShadow="0 8 24 0 #40000000"
                     HorizontalAlignment="Center"
@@ -722,13 +806,43 @@
                 <StackPanel Spacing="14">
                     <TextBlock Text="Cấp quyền truy cập" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
 
+                    <!-- Segmented toggle: Người dùng / Nhóm -->
                     <StackPanel Spacing="4">
                         <TextBlock Text="Loại đối tượng nhận quyền:" FontSize="12" FontWeight="SemiBold" />
-                        <ComboBox ItemsSource="{Binding GrantSubjectTypes}"
-                                  SelectedItem="{Binding GrantSubjectType, Mode=TwoWay}"
-                                  HorizontalAlignment="Stretch"
-                                  Height="36"
-                                  CornerRadius="6" />
+                        <Border Background="#F1F5F9"
+                                BorderBrush="#CBD5E1"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="3">
+                            <Grid ColumnDefinitions="*,*">
+                                <Button Grid.Column="0"
+                                        Content="Người dùng"
+                                        Command="{Binding SetGrantSubjectTypeCommand}"
+                                        CommandParameter="User"
+                                        Background="{Binding GrantSubjectUserBackground}"
+                                        Foreground="{Binding GrantSubjectUserForeground}"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Center"
+                                        Padding="10,7"
+                                        CornerRadius="4"
+                                        FontSize="12"
+                                        FontWeight="SemiBold"
+                                        Cursor="Hand" />
+                                <Button Grid.Column="1"
+                                        Content="Nhóm"
+                                        Command="{Binding SetGrantSubjectTypeCommand}"
+                                        CommandParameter="Group"
+                                        Background="{Binding GrantSubjectGroupBackground}"
+                                        Foreground="{Binding GrantSubjectGroupForeground}"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Center"
+                                        Padding="10,7"
+                                        CornerRadius="4"
+                                        FontSize="12"
+                                        FontWeight="SemiBold"
+                                        Cursor="Hand" />
+                            </Grid>
+                        </Border>
                     </StackPanel>
 
                     <StackPanel Spacing="4">
@@ -738,18 +852,18 @@
                                   HorizontalAlignment="Stretch"
                                   Height="36"
                                   CornerRadius="6"
-                                  PlaceholderText="Chọn User hoặc Group...">
+                                  PlaceholderText="Chọn người dùng hoặc nhóm...">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="m:UiAdminOption">
-                                    <TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding CleanName}" ToolTip.Tip="{Binding Id}" TextTrimming="CharacterEllipsis" />
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                     </StackPanel>
 
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="Vai trò cấp (Role):" FontSize="12" FontWeight="SemiBold" />
-                        <ComboBox ItemsSource="{Binding RoleEditorVm.Roles}"
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Vai trò cấp:" FontSize="12" FontWeight="SemiBold" />
+                        <ComboBox ItemsSource="{Binding GrantRoleOptions}"
                                   SelectedItem="{Binding SelectedGrantRole, Mode=TwoWay}"
                                   HorizontalAlignment="Stretch"
                                   Height="36"
@@ -757,13 +871,49 @@
                                   PlaceholderText="Chọn vai trò...">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="m:UiRoleItem">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding ScopeLabel, StringFormat='({0})'}" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" />
+                                        <Border Background="{Binding ScopeBadgeBackground}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding ScopeDisplayLabel}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding ScopeBadgeForeground}" />
+                                        </Border>
                                     </StackPanel>
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
+
+                        <!-- Role Permission Preview -->
+                        <Border Background="#F8FAFC"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="10,8"
+                                IsVisible="{Binding HasSelectedGrantRolePermissions}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="{Binding SelectedGrantRoleSummary}"
+                                           FontSize="11"
+                                           Foreground="#475569"
+                                           TextWrapping="Wrap" />
+                                <ItemsControl ItemsSource="{Binding SelectedGrantRolePermissionLabels}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#EFF6FF"
+                                                    BorderBrush="#BFDBFE"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4"
+                                                    Padding="7,2"
+                                                    Margin="0,0,5,4">
+                                                <TextBlock Text="{Binding}" FontSize="10" FontWeight="SemiBold" Foreground="#1D4ED8" />
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
 
                     <StackPanel Spacing="6" IsVisible="{Binding IsGrantPathEnabled}">
@@ -821,6 +971,98 @@
                                 Foreground="#FFFFFF"
                                 FontWeight="SemiBold"
                                 CornerRadius="4" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- MODAL OVERLAY: Confirm Revoke Grant Dialog -->
+        <Border Grid.RowSpan="3"
+                Background="#80000000"
+                IsVisible="{Binding IsRevokeGrantConfirmOpen}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+            <Border Background="#FFFFFF"
+                    CornerRadius="8"
+                    Width="440"
+                    Padding="24"
+                    BoxShadow="0 8 24 0 #40000000"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <StackPanel Spacing="14">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconAlert}" Width="18" Height="18" Foreground="#DC2626" />
+                        <TextBlock Text="Xác nhận thu hồi quyền" FontSize="16" FontWeight="Bold" Foreground="#991B1B" />
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding RevokeGrantConfirmMessage}"
+                               FontSize="13"
+                               Foreground="#334155"
+                               TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
+                        <Button Content="Hủy"
+                                Command="{Binding CancelRevokeGrantCommand}"
+                                Padding="14,7"
+                                Background="#F1F5F9"
+                                Foreground="#334155"
+                                FontWeight="SemiBold"
+                                CornerRadius="6"
+                                Cursor="Hand" />
+                        <Button Content="Xác nhận thu hồi"
+                                Command="{Binding ConfirmRevokeGrantCommand}"
+                                Padding="14,7"
+                                Background="#DC2626"
+                                Foreground="#FFFFFF"
+                                FontWeight="SemiBold"
+                                CornerRadius="6"
+                                Cursor="Hand" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- MODAL OVERLAY: Confirm Delete Group Dialog -->
+        <Border Grid.RowSpan="3"
+                Background="#80000000"
+                IsVisible="{Binding IsDeleteGroupConfirmOpen}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+            <Border Background="#FFFFFF"
+                    CornerRadius="8"
+                    Width="440"
+                    Padding="24"
+                    BoxShadow="0 8 24 0 #40000000"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <StackPanel Spacing="14">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconAlert}" Width="18" Height="18" Foreground="#DC2626" />
+                        <TextBlock Text="Xác nhận xóa nhóm" FontSize="16" FontWeight="Bold" Foreground="#991B1B" />
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding DeleteGroupConfirmMessage}"
+                               FontSize="13"
+                               Foreground="#334155"
+                               TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
+                        <Button Content="Hủy"
+                                Command="{Binding CancelDeleteGroupCommand}"
+                                Padding="14,7"
+                                Background="#F1F5F9"
+                                Foreground="#334155"
+                                FontWeight="SemiBold"
+                                CornerRadius="6"
+                                Cursor="Hand" />
+                        <Button Content="Xác nhận xóa nhóm"
+                                Command="{Binding ConfirmDeleteGroupCommand}"
+                                Padding="14,7"
+                                Background="#DC2626"
+                                Foreground="#FFFFFF"
+                                FontWeight="SemiBold"
+                                CornerRadius="6"
+                                Cursor="Hand" />
                     </StackPanel>
                 </StackPanel>
             </Border>

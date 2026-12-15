@@ -109,12 +109,12 @@ public sealed class RoleEditorViewModel : ViewModelBase
     public string SelectedRoleTitle => _selectedRole?.Name ?? "Chưa chọn vai trò";
     public string SelectedRoleMeta => _selectedRole == null
         ? ""
-        : $"Mã vai trò: {_selectedRole.Id} | Phạm vi: {_selectedRole.ScopeLabel} | Loại: {_selectedRole.KindLabel}";
+        : $"Phạm vi: {_selectedRole.ScopeDisplayLabel} | Loại: {_selectedRole.KindLabel}";
     public string SelectedRoleScopeHint => _selectedRole == null
         ? "Chọn một vai trò bên trái để xem hoặc chỉnh sửa quyền."
         : _selectedRole.Scope == RoleScope.System
-            ? "Vai trò phạm vi hệ thống (System) chỉ áp dụng các quyền quản trị toàn hệ thống (6 quyền)."
-            : "Vai trò phạm vi tài nguyên (Item) chỉ áp dụng các quyền trên thư mục và tệp tin (8 quyền).";
+            ? "Vai trò Toàn hệ thống áp dụng cho các thao tác quản trị và giám sát hệ thống (6 quyền)."
+            : "Vai trò Thư mục & Tệp tin áp dụng cho thao tác đọc, ghi và quản lý thư mục/tệp tin (8 quyền).";
 
     public bool HasVisibleRoles => FilteredRoles.Any();
     public bool IsLoadErrorEmptyState => _loadFailed && Roles.Count == 0 && !IsBusy;

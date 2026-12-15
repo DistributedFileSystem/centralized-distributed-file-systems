@@ -251,7 +251,7 @@
                                FontSize="18"
                                FontWeight="Bold"
                                Foreground="#0369A1" />
-                    <TextBlock Text="Chờ dọn khi node gửi ChunkReport" FontSize="11" Foreground="#64748B" />
+                    <TextBlock Text="Chờ dọn khi máy chủ kết nối lại" FontSize="11" Foreground="#64748B" />
                 </StackPanel>
             </Border>
         </Grid>
@@ -554,7 +554,7 @@
                 Margin="0,12,0,0">
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0"
-                           Text="Ghi chú: Dữ liệu được tổng hợp từ trạng thái nhân bản từng tệp/phiên bản (khử trùng theo Chunk ID). Cảnh báo tạm dừng được suy luận từ các chu kỳ làm mới liên tiếp; hệ thống hiện hiển thị trạng thái phân bổ chunk thay vì tiến độ từng tác vụ CopyChunk."
+                           Text="Ghi chú: Dữ liệu được tổng hợp theo trạng thái hiện tại của từng phần tệp trong hệ thống. Cảnh báo tạm dừng được suy luận khi các lần kiểm tra liên tiếp không ghi nhận thay đổi."
                            FontSize="11"
                            Foreground="#64748B"
                            TextWrapping="Wrap"

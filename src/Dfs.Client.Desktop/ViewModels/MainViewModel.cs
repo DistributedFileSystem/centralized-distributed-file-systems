@@ -129,8 +129,9 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private void OpenUserShell(LoginResponse response)
     {
         DisposeCurrentPageIfDisposable();
-        var (hasAdminPanelAccess, _, _, _, isAdminOrAuditor) = EvaluateRoleAccess(response);
+        var (hasAdminPanelAccess, _, canViewAudit, canViewCluster, isAdminOrAuditor) = EvaluateRoleAccess(response);
         var isSystemAdmin = response.SystemRoles.Contains(BuiltInRoles.Admin);
+        var canInspectInfrastructure = isSystemAdmin || hasAdminPanelAccess || canViewCluster || isAdminOrAuditor;
         var roleBadge = isSystemAdmin || hasAdminPanelAccess
             ? "SYSTEM ADMIN (root)"
             : (response.SystemRoles.Contains(BuiltInRoles.Auditor) || isAdminOrAuditor ? "AUDITOR" : "USER");
@@ -150,7 +151,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                         OpenAdminShell(_activeLogin);
                     }
                 }
-                : null);
+                : null,
+            canInspectInfrastructure: canInspectInfrastructure);
         CurrentPage = userShell;
         WindowTitle = $"Centralized DFS - Không gian tệp [{response.User.Username}]";
     }

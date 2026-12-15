@@ -228,7 +228,7 @@
                                 FontSize="12"
                                 FontWeight="SemiBold"
                                 CornerRadius="4" />
-                        <Button Content="Cho phép (Allowed)"
+                        <Button Content="Thành công"
                                 Command="{Binding SetStatusFilterCommand}"
                                 CommandParameter="allowed"
                                 Background="{Binding AllowedStatusBackground}"
@@ -237,7 +237,7 @@
                                 FontSize="12"
                                 FontWeight="SemiBold"
                                 CornerRadius="4" />
-                        <Button Content="Bị từ chối (Denied)"
+                        <Button Content="Bị từ chối"
                                 Command="{Binding SetStatusFilterCommand}"
                                 CommandParameter="denied"
                                 Background="{Binding DeniedStatusBackground}"
@@ -253,8 +253,8 @@
                             <TextBlock Text="{Binding TotalCountText, StringFormat='Hiển thị: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
                             <TextBlock Text="{Binding LoadedCountText, StringFormat='/ {0}'}" FontSize="12" Foreground="#64748B" />
                         </StackPanel>
-                        <TextBlock Text="{Binding AllowedCountText, StringFormat='Allowed: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#166534" />
-                        <TextBlock Text="{Binding DeniedCountText, StringFormat='Denied: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#991B1B" />
+                        <TextBlock Text="{Binding AllowedCountText, StringFormat='Thành công: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#166534" />
+                        <TextBlock Text="{Binding DeniedCountText, StringFormat='Bị từ chối: {0}'}" FontSize="12" FontWeight="SemiBold" Foreground="#991B1B" />
                     </StackPanel>
                 </Grid>
             </StackPanel>
@@ -267,12 +267,12 @@
                 BorderThickness="1"
                 CornerRadius="6,6,0,0"
                 Padding="14,10">
-            <Grid ColumnDefinitions="80,165,130,150,*,100">
-                <TextBlock Grid.Column="0" Text="Seq" FontWeight="Bold" FontSize="12" Foreground="#334155" />
-                <TextBlock Grid.Column="1" Text="Thời gian (Local)" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+            <Grid ColumnDefinitions="70,155,125,180,*,110">
+                <TextBlock Grid.Column="0" Text="STT" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="1" Text="Thời gian" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="2" Text="Người dùng" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="3" Text="Hành động" FontWeight="Bold" FontSize="12" Foreground="#334155" />
-                <TextBlock Grid.Column="4" Text="Mục tiêu (Target)" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="4" Text="Đối tượng tác động" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="5" Text="Kết quả" FontWeight="Bold" FontSize="12" Foreground="#334155" TextAlignment="Right" />
             </Grid>
         </Border>
@@ -289,7 +289,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="m:UiAuditEntryItem">
                                 <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="14,10">
-                                    <Grid ColumnDefinitions="80,165,130,150,*,100" VerticalAlignment="Center">
+                                    <Grid ColumnDefinitions="70,155,125,180,*,110" VerticalAlignment="Center">
                                         <TextBlock Grid.Column="0"
                                                    Text="{Binding SeqText}"
                                                    FontFamily="Consolas, Cascadia Mono, monospace"
@@ -314,7 +314,7 @@
                                                    VerticalAlignment="Center" />
 
                                         <TextBlock Grid.Column="3"
-                                                   Text="{Binding Action}"
+                                                   Text="{Binding ActionDisplay}"
                                                    ToolTip.Tip="{Binding Action}"
                                                    FontWeight="SemiBold"
                                                    FontSize="12"
@@ -338,7 +338,8 @@
                                                 Padding="8,3"
                                                 HorizontalAlignment="Right"
                                                 VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding ResultText}"
+                                            <TextBlock Text="{Binding DisplayResultText}"
+                                                       ToolTip.Tip="{Binding ResultText}"
                                                        Foreground="{Binding ResultBadgeForeground}"
                                                        FontSize="11"
                                                        FontWeight="Bold" />

@@ -24,7 +24,7 @@
                                    FontSize="15"
                                    FontWeight="Bold"
                                    Foreground="#0F172A" />
-                        <TextBlock Text="Định nghĩa bộ quyền (System / Item) cho vai trò tùy chỉnh; các vai trò mặc định được bảo vệ chỉ đọc."
+                        <TextBlock Text="Xem bộ quyền của từng vai trò mặc định hoặc tạo vai trò mới phù hợp nhu cầu."
                                    FontSize="12"
                                    Foreground="#64748B" />
                     </StackPanel>
@@ -148,7 +148,7 @@
                                                     CornerRadius="4"
                                                     Padding="6,2"
                                                     VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding ScopeLabel}"
+                                                <TextBlock Text="{Binding ScopeDisplayLabel}"
                                                            Foreground="{Binding ScopeBadgeForeground}"
                                                            FontSize="10"
                                                            FontWeight="Bold" />
@@ -237,14 +237,14 @@
                         <StackPanel Grid.Row="3" Spacing="4" Margin="0,10,0,0">
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
                                 <PathIcon Data="{StaticResource IconInfo}" Width="12" Height="12" Foreground="#64748B" Margin="0,2,0,0" />
-                                <TextBlock Text="Vai trò mặc định (Built-in) chỉ xem, không thể chỉnh sửa quyền."
+                                <TextBlock Text="Vai trò mặc định của hệ thống chỉ xem, không thể chỉnh sửa."
                                            FontSize="11"
                                            Foreground="#64748B"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Top" IsVisible="{Binding IsReadOnlyRoleMode}">
                                 <PathIcon Data="{StaticResource IconShield}" Width="12" Height="12" Foreground="#D97706" Margin="0,2,0,0" />
-                                <TextBlock Text="Tài khoản hiện tại chỉ có quyền xem (thiếu role.manage)."
+                                <TextBlock Text="Tài khoản hiện tại chỉ có quyền xem vai trò."
                                            FontSize="11"
                                            Foreground="#D97706"
                                            TextWrapping="Wrap" />
@@ -301,21 +301,28 @@
                                             <Border BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="6,8">
                                                 <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}"
                                                           IsEnabled="{Binding IsEnabled}"
+                                                          HorizontalAlignment="Stretch"
                                                           VerticalAlignment="Center">
-                                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                                        <TextBlock Text="{Binding Key}"
-                                                                   FontFamily="Consolas, Cascadia Mono, monospace"
-                                                                   FontWeight="SemiBold"
+                                                    <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding Description}"
                                                                    FontSize="12"
-                                                                   Foreground="#0369A1"
-                                                                   Width="130"
-                                                                   VerticalAlignment="Center" />
-                                                        <TextBlock Text="{Binding Description}"
-                                                                   FontSize="12"
-                                                                   Foreground="#334155"
+                                                                   FontWeight="Medium"
+                                                                   Foreground="#0F172A"
                                                                    TextWrapping="Wrap"
                                                                    VerticalAlignment="Center" />
-                                                    </StackPanel>
+                                                        <Border Grid.Column="1"
+                                                                Background="#F1F5F9"
+                                                                CornerRadius="4"
+                                                                Padding="6,2"
+                                                                Margin="12,0,0,0"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Key}"
+                                                                       FontFamily="Consolas, Cascadia Mono, monospace"
+                                                                       FontSize="10"
+                                                                       Foreground="#64748B" />
+                                                        </Border>
+                                                    </Grid>
                                                 </CheckBox>
                                             </Border>
                                         </DataTemplate>
@@ -448,15 +455,15 @@
                     </StackPanel>
 
                     <StackPanel Spacing="6">
-                        <TextBlock Text="Phạm vi áp dụng (Scope):" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
+                        <TextBlock Text="Phạm vi áp dụng:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
                         <StackPanel Orientation="Horizontal" Spacing="20">
                             <RadioButton GroupName="NewRoleScope"
                                          IsChecked="{Binding IsNewRoleItemScope, Mode=TwoWay}"
-                                         Content="Item (Thư mục &amp; Tệp tin)"
+                                         Content="Thư mục &amp; Tệp tin"
                                          FontSize="12" />
                             <RadioButton GroupName="NewRoleScope"
                                          IsChecked="{Binding IsNewRoleSystemScope, Mode=TwoWay}"
-                                         Content="System (Quản trị hệ thống)"
+                                         Content="Toàn hệ thống"
                                          FontSize="12" />
                         </StackPanel>
                     </StackPanel>
@@ -468,19 +475,20 @@
                                 <ItemsControl ItemsSource="{Binding NewRolePermissions}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="m:UiPermissionItem">
-                                            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" Margin="4,3">
-                                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                                    <TextBlock Text="{Binding Key}"
-                                                               FontFamily="Consolas, Cascadia Mono, monospace"
-                                                               FontWeight="SemiBold"
-                                                               FontSize="11"
-                                                               Foreground="#0369A1"
-                                                               Width="115" />
-                                                    <TextBlock Text="{Binding Description}"
-                                                               FontSize="11"
-                                                               Foreground="#475569"
+                                            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" Margin="4,3" HorizontalAlignment="Stretch">
+                                                <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                                                    <TextBlock Grid.Column="0"
+                                                               Text="{Binding Description}"
+                                                               FontSize="12"
+                                                               Foreground="#1E293B"
                                                                TextWrapping="Wrap" />
-                                                </StackPanel>
+                                                    <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="4" Padding="5,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Key}"
+                                                                   FontFamily="Consolas, Cascadia Mono, monospace"
+                                                                   FontSize="10"
+                                                                   Foreground="#64748B" />
+                                                    </Border>
+                                                </Grid>
                                             </CheckBox>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

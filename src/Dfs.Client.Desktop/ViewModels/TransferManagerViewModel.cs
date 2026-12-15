@@ -24,6 +24,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
     private string _newUploadPath = "/";
     private string _newUploadFileName = "";
     private string _newUploadLocalPath = "";
+    private readonly List<string> _newUploadLocalPaths = [];
     private string _newUploadValidationError = "";
     private int _newUploadBaseVersion;
     private long _newUploadSizeBytes;
@@ -39,6 +40,8 @@ public sealed class TransferManagerViewModel : ViewModelBase
             if (SetProperty(ref _filter, value))
             {
                 OnPropertyChanged(nameof(FilteredTransfers));
+                OnPropertyChanged(nameof(HasFilteredTransfers));
+                OnPropertyChanged(nameof(IsFilteredEmpty));
                 OnPropertyChanged(nameof(IsAllFilter));
                 OnPropertyChanged(nameof(IsActiveFilter));
                 OnPropertyChanged(nameof(IsCompletedFilter));
@@ -53,7 +56,10 @@ public sealed class TransferManagerViewModel : ViewModelBase
     public bool IsActiveFilter => _filter == "active";
     public bool IsCompletedFilter => _filter == "completed";
     public string AllFilterBackground => IsAllFilter ? "#E0F2FE" : "#F1F5F9";
-    public string ActiveFilterBackground => IsActiveFilter ? "#E0F2FE" : "#F1F5F9";
+    public string ActiveFilterBackground => IsActiveFilter
+        ? "#E0F2FE"
+        : (HasActiveTransfers ? "#DBEAFE" : "#F1F5F9");
+    public string ActiveFilterForeground => HasActiveTransfers || IsActiveFilter ? "#0369A1" : "#334155";
     public string CompletedFilterBackground => IsCompletedFilter ? "#E0F2FE" : "#F1F5F9";
 
     public string AllFilterHeader => $"Tất cả ({Transfers.Count})";
@@ -69,6 +75,8 @@ public sealed class TransferManagerViewModel : ViewModelBase
         "completed" => Transfers.Where(t => t.IsCompleted),
         _ => Transfers
     };
+    public bool HasFilteredTransfers => FilteredTransfers.Any();
+    public bool IsFilteredEmpty => Transfers.Count > 0 && !HasFilteredTransfers;
 
     public string UnavailableAlert
     {
@@ -194,16 +202,41 @@ public sealed class TransferManagerViewModel : ViewModelBase
         });
         ConfirmUploadCommand = new RelayCommand(() =>
         {
-            var localPath = string.IsNullOrWhiteSpace(NewUploadLocalPath) ? null : NewUploadLocalPath.Trim();
-            if (!ValidateUploadLocalFile(localPath, out var sizeBytes, out var error))
+            var candidates = _newUploadLocalPaths.Count > 0
+                ? _newUploadLocalPaths.ToList()
+                : (!string.IsNullOrWhiteSpace(NewUploadLocalPath) ? [NewUploadLocalPath.Trim()] : []);
+
+            var validated = new List<(string LocalPath, string FileName, long SizeBytes)>();
+            foreach (var path in candidates)
             {
-                NewUploadValidationError = error;
+                if (!ValidateUploadLocalFile(path, out var sizeBytes, out var error))
+                {
+                    if (candidates.Count == 1)
+                    {
+                        NewUploadValidationError = error;
+                        return;
+                    }
+                    continue;
+                }
+
+                var fileName = candidates.Count == 1 && !string.IsNullOrWhiteSpace(NewUploadFileName)
+                    ? NewUploadFileName
+                    : Path.GetFileName(path);
+                validated.Add((path, fileName, sizeBytes));
+            }
+
+            if (validated.Count == 0)
+            {
+                NewUploadValidationError = "Vui lòng chọn ít nhất một tệp cục bộ hợp lệ.";
                 return;
             }
 
             NewUploadValidationError = "";
             IsUploadDialogOpen = false;
-            QueueNewUpload(NewUploadFileName, NewUploadPath, sizeBytes, NewUploadBaseVersion, localPath);
+            foreach (var entry in validated)
+            {
+                QueueNewUpload(entry.FileName, NewUploadPath, entry.SizeBytes, NewUploadBaseVersion, entry.LocalPath);
+            }
         });
 
         DismissAlertCommand = new RelayCommand(() => UnavailableAlert = "");
@@ -214,6 +247,9 @@ public sealed class TransferManagerViewModel : ViewModelBase
     }
 
     public void SetUploadLocalPath(string? localPath, string? overrideError = null)
+        => SetUploadLocalFiles(string.IsNullOrWhiteSpace(localPath) ? [] : [localPath], overrideError);
+
+    public void SetUploadLocalFiles(IEnumerable<string> localPaths, string? overrideError = null)
     {
         if (!string.IsNullOrWhiteSpace(overrideError))
         {
@@ -221,14 +257,52 @@ public sealed class TransferManagerViewModel : ViewModelBase
             return;
         }
 
-        NewUploadLocalPath = localPath ?? "";
-        if (!ValidateUploadLocalFile(localPath, out var sizeBytes, out var error))
+        _newUploadLocalPaths.Clear();
+        long totalBytes = 0;
+        string? firstValid = null;
+
+        foreach (var rawPath in localPaths)
         {
-            NewUploadValidationError = error;
+            if (string.IsNullOrWhiteSpace(rawPath))
+            {
+                continue;
+            }
+
+            var trimmed = rawPath.Trim();
+            if (!ValidateUploadLocalFile(trimmed, out var sizeBytes, out var error))
+            {
+                if (firstValid == null && _newUploadLocalPaths.Count == 0)
+                {
+                    NewUploadLocalPath = trimmed;
+                    NewUploadValidationError = error;
+                    return;
+                }
+                continue;
+            }
+
+            _newUploadLocalPaths.Add(trimmed);
+            firstValid ??= trimmed;
+            totalBytes += sizeBytes;
+        }
+
+        if (_newUploadLocalPaths.Count == 0)
+        {
+            NewUploadLocalPath = "";
+            NewUploadValidationError = "Vui lòng chọn ít nhất một tệp cục bộ hợp lệ.";
             return;
         }
 
-        _newUploadSizeBytes = sizeBytes;
+        if (_newUploadLocalPaths.Count == 1)
+        {
+            NewUploadLocalPath = _newUploadLocalPaths[0];
+        }
+        else
+        {
+            NewUploadLocalPath = $"Đã chọn {_newUploadLocalPaths.Count} tệp ({FormatFileSize(totalBytes)})";
+            NewUploadFileName = "";
+        }
+
+        _newUploadSizeBytes = totalBytes;
         NewUploadValidationError = "";
     }
 
@@ -286,7 +360,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             OpenLocalContent = openLocalContent,
             OpenLocalDestination = openLocalDestination,
             Progress = 0,
-            Status = "Đang khởi tạo các kết nối socket TCP...",
+            Status = "Đang chuẩn bị kết nối...",
             Speed = "0 MB/s",
             TargetServers = "Metadata + Data Servers",
             IsActive = true
@@ -330,7 +404,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             LocalFilePath = localFilePath,
             OpenLocalDestination = openLocalDestination,
             Progress = 0,
-            Status = "Đang đọc metadata từ máy chủ...",
+            Status = "Đang kiểm tra thông tin tệp trên máy chủ...",
             Speed = "0 MB/s",
             TargetServers = "Data Servers (Đọc song song)",
             IsActive = true
@@ -366,7 +440,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
         item.Progress = 0;
         item.Speed = "0 MB/s";
         item.EtaText = "--";
-        item.Status = "Đang kết nối socket và truyền các khối...";
+        item.Status = "Đang kết nối tới máy chủ lưu trữ...";
         NotifyTransferCountsChanged();
 
         Func<Stream>? openLocalContent = null;
@@ -409,7 +483,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
                 item.Speed = $"{(4.0 + (p % 3) * 1.5):F1} MB/s";
                 var remainingTicks = (100 - p) / 5;
                 item.EtaText = TimeSpan.FromMilliseconds(remainingTicks * 150).ToString(@"hh\:mm\:ss");
-                item.Status = $"Đang truyền các khối dữ liệu ({p}%)...";
+                item.Status = $"Đang truyền dữ liệu ({p}%)...";
 
                 // Update chunks status
                 if (item.Chunks.Count > 0)
@@ -433,7 +507,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             }
 
             item.Progress = 100;
-            item.Status = "Hoàn tất (Mã băm SHA-256 đã xác minh)";
+            item.Status = "Hoàn tất — Tệp đã được kiểm tra toàn vẹn";
             item.Speed = "0 MB/s";
             item.EtaText = "00:00:00";
             item.IsActive = false;
@@ -457,7 +531,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
         {
             item.IsActive = false;
             item.IsFailed = true;
-            item.Status = "Xung đột phiên bản (Conflict) — đang chờ xử lý...";
+            item.Status = "Tệp bị xung đột phiên bản — đang chờ xử lý...";
             item.Speed = "0 MB/s";
             item.EtaText = "--";
             await HandleUploadConflictAsync(item, ex, item.BaseVersion, item.SizeBytes, openLocalContent, openLocalDestination);
@@ -474,10 +548,10 @@ public sealed class TransferManagerViewModel : ViewModelBase
         {
             item.IsActive = false;
             item.IsFailed = true;
-            item.Status = "Lỗi: Máy chủ dữ liệu không khả dụng (Unavailable)";
+            item.Status = "Lỗi: Máy chủ lưu trữ tạm thời không phản hồi";
             item.Speed = "0 MB/s";
             item.EtaText = "--";
-            UnavailableAlert = $"⚠️ Data Server ngắt kết nối: {ex.Message}";
+            UnavailableAlert = $"Máy chủ lưu trữ tạm thời ngắt kết nối: {ex.Message}";
         }
         catch (Exception ex)
         {
@@ -558,7 +632,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
     {
         item.Status = item.Version > 0
             ? $"Đang tải xuống phiên bản v{item.Version}..."
-            : "Đang tải xuống từ Data Server...";
+            : "Đang tải tệp xuống...";
 
         if (_client is DfsClient concreteClient)
         {
@@ -610,7 +684,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
     {
         item.Progress = 100;
         item.Status = string.IsNullOrWhiteSpace(savedPath)
-            ? "Hoàn tất tải xuống (Mã băm SHA-256 đã xác minh)"
+            ? "Hoàn tất tải xuống"
             : $"Hoàn tất tải xuống ({savedPath})";
         item.Speed = "0 MB/s";
         item.EtaText = "00:00:00";
@@ -726,7 +800,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             uploadStream.Position = 0;
         }
 
-        item.Status = $"Đang tải lên máy chủ (baseVersion={item.BaseVersion})...";
+        item.Status = "Đang tải tệp lên máy chủ...";
 
         CommitUploadResponse response;
         if (_client is DfsClient concreteClient)
@@ -753,7 +827,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
         }
 
         item.Progress = 100;
-        item.Status = $"Hoàn tất tải lên (v{response.Version}, SHA-256 Verified)";
+        item.Status = $"Hoàn tất tải lên · Phiên bản v{response.Version}";
         item.Speed = "0 MB/s";
         item.EtaText = "00:00:00";
         item.IsActive = false;
@@ -827,9 +901,13 @@ public sealed class TransferManagerViewModel : ViewModelBase
     private void NotifyTransferCountsChanged()
     {
         OnPropertyChanged(nameof(FilteredTransfers));
+        OnPropertyChanged(nameof(HasFilteredTransfers));
+        OnPropertyChanged(nameof(IsFilteredEmpty));
         OnPropertyChanged(nameof(AllFilterHeader));
         OnPropertyChanged(nameof(ActiveFilterHeader));
         OnPropertyChanged(nameof(CompletedFilterHeader));
+        OnPropertyChanged(nameof(ActiveFilterBackground));
+        OnPropertyChanged(nameof(ActiveFilterForeground));
         OnPropertyChanged(nameof(ActiveCountText));
         OnPropertyChanged(nameof(HasActiveTransfers));
         OnPropertyChanged(nameof(TotalSpeedText));

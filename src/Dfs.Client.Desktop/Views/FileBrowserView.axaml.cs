@@ -76,20 +76,25 @@ public partial class FileBrowserView : UserControl
 
         var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Chọn tệp để tải lên",
-            AllowMultiple = false
+            Title = "Chọn một hoặc nhiều tệp để tải lên",
+            AllowMultiple = true
         });
 
         if (files.Count == 0) return;
 
-        var localPath = files[0].TryGetLocalPath();
-        if (string.IsNullOrWhiteSpace(localPath))
+        var localPaths = files
+            .Select(f => f.TryGetLocalPath())
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Cast<string>()
+            .ToList();
+
+        if (localPaths.Count == 0)
         {
-            vm.SetUploadLocalPath(null, "Không thể lấy đường dẫn tệp cục bộ đã chọn.");
+            vm.SetUploadLocalFiles([], "Không thể lấy đường dẫn tệp cục bộ đã chọn.");
             return;
         }
 
-        vm.SetUploadLocalPath(localPath);
+        vm.SetUploadLocalFiles(localPaths);
     }
 
     private void OnFileRowPointerPressed(object? sender, PointerPressedEventArgs e)

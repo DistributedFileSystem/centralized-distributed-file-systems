@@ -28,6 +28,10 @@ public sealed class UiReplicationReplicaItem
         IsUnregistered ? "UNREGISTERED" :
         IsAlive ? "ALIVE" : "DEAD";
 
+    public string DisplayStatusLabel =>
+        IsUnregistered ? "Chưa đăng ký" :
+        IsAlive ? "Đang chạy" : "Mất kết nối";
+
     public string BadgeBackground =>
         IsUnregistered ? "#F1F5F9" :
         IsAlive ? "#DCFCE7" : "#FEE2E2";
@@ -60,7 +64,9 @@ public sealed class UiReplicationChunkItem
     public string ReplicaCountText => $"{AliveReplicas} / {TargetReplicas}";
     public string TotalReplicasText => $"{TotalReplicas} tổng";
     public string DistinctHostsText => $"{DistinctAliveHosts} host";
+    public string DisplayDistinctHostsText => $"{DistinctAliveHosts} máy";
     public string PlacementText => PlacementSatisfied ? "Đạt placement" : "Chưa đạt placement";
+    public string DisplayPlacementText => PlacementSatisfied ? "Phân bố an toàn" : "Chưa đủ phân bố";
     public string PlacementBackground => PlacementSatisfied ? "#ECFDF5" : "#FFFBEB";
     public string PlacementForeground => PlacementSatisfied ? "#065F46" : "#92400E";
 
@@ -70,6 +76,15 @@ public sealed class UiReplicationChunkItem
         ReplicationHealth.UnderReplicated => "UNDER-REPLICATED",
         ReplicationHealth.Unavailable => "UNAVAILABLE",
         ReplicationHealth.OverReplicated => "OVER-REPLICATED",
+        _ => Status.ToString().ToUpperInvariant()
+    };
+
+    public string DisplayHealthLabel => Status switch
+    {
+        ReplicationHealth.Healthy => "AN TOÀN",
+        ReplicationHealth.UnderReplicated => "THIẾU BẢN SAO",
+        ReplicationHealth.Unavailable => "KHÔNG KHẢ DỤNG",
+        ReplicationHealth.OverReplicated => "DƯ BẢN SAO",
         _ => Status.ToString().ToUpperInvariant()
     };
 

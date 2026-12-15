@@ -152,6 +152,7 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
             if (SetProperty(ref _overallStatus, value))
             {
                 OnPropertyChanged(nameof(OverallHealthLabel));
+                OnPropertyChanged(nameof(DisplayOverallHealthLabel));
                 OnPropertyChanged(nameof(OverallHealthBackground));
                 OnPropertyChanged(nameof(OverallHealthForeground));
                 OnPropertyChanged(nameof(OverallHealthBorder));
@@ -222,8 +223,8 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
         : $"Tệp tin: {_fileName}";
 
     public string PlacementPolicyText => _allowSameHostReplicas
-        ? "Chính sách placement: Cho phép nhiều bản sao trên cùng host (khác port)."
-        : "Chính sách placement: Mỗi bản sao phải nằm trên một host/laptop khác nhau.";
+        ? "Chính sách phân bổ: Cho phép nhiều bản sao trên cùng máy vật lý (khác cổng dịch vụ)."
+        : "Chính sách phân bổ: Mỗi bản sao phải đặt trên một máy khác nhau để chống lỗi phần cứng.";
 
     public string OverallHealthLabel => OverallStatus switch
     {
@@ -231,6 +232,15 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
         ReplicationHealth.UnderReplicated => "UNDER-REPLICATED",
         ReplicationHealth.Unavailable => "UNAVAILABLE",
         ReplicationHealth.OverReplicated => "OVER-REPLICATED",
+        _ => OverallStatus.ToString().ToUpperInvariant()
+    };
+
+    public string DisplayOverallHealthLabel => OverallStatus switch
+    {
+        ReplicationHealth.Healthy => "AN TOÀN (ĐỦ BẢN SAO)",
+        ReplicationHealth.UnderReplicated => "THIẾU BẢN SAO",
+        ReplicationHealth.Unavailable => "KHÔNG KHẢ DỤNG",
+        ReplicationHealth.OverReplicated => "DƯ BẢN SAO",
         _ => OverallStatus.ToString().ToUpperInvariant()
     };
 
@@ -296,8 +306,7 @@ public sealed class ReplicationStatusViewModel : ViewModelBase, IDisposable
     public string MissingReplicasFilterText => $"Thiếu bản sao ({_underReplicatedChunks + _unavailableChunks})";
 
     public string ContextNoteText =>
-        "Read Fallback: Khi đọc chunk, client tự động chuyển sang bản sao khỏe tiếp theo nếu Data Server đầu tiên mất kết nối hoặc sai SHA-256. " +
-        "Các chunk thiếu bản sao sẽ được Repair Manager tự động sao chép bù sang node khỏe mạnh khi khả dụng.";
+        "Cơ chế an toàn: Khi tải tệp, nếu một máy chủ lưu trữ gặp sự cố hoặc dữ liệu sai lệch, hệ thống tự động chuyển sang đọc từ bản sao khỏe mạnh còn lại và tự động sao chép bù khi có máy mới khả dụng.";
 
     public AsyncRelayCommand RefreshCommand { get; }
     public ICommand FilterAllCommand { get; }

@@ -190,6 +190,12 @@ public class AdminPanelViewModelTests
         Assert.Equal(BuiltInRoles.Admin, addedGrant.RoleId);
 
         vm.RevokeGrantCommand.Execute(addedGrant);
+        Assert.True(vm.IsRevokeGrantConfirmOpen);
+        Assert.Same(addedGrant, vm.PendingRevokeGrant);
+        Assert.Contains(addedGrant, vm.Grants);
+
+        vm.ConfirmRevokeGrantCommand.Execute(null);
+        Assert.False(vm.IsRevokeGrantConfirmOpen);
         Assert.Equal(initialCount, vm.Grants.Count);
         Assert.DoesNotContain(addedGrant, vm.Grants);
     }
@@ -301,6 +307,7 @@ public class AdminPanelViewModelTests
         vm.RevokeGrantCommand.Execute(inheritedGrant);
         await Task.Delay(30);
 
+        Assert.False(vm.IsRevokeGrantConfirmOpen);
         Assert.Contains(inheritedGrant, vm.Grants);
         Assert.True(vm.StatusIsError);
     }
@@ -373,11 +380,121 @@ public class AdminPanelViewModelTests
         Assert.Equal("Không có", alice.GroupsText);
     }
 
+    [Fact]
+    public async Task AdminPanelViewModel_LoadDataAsync_MergesSystemAndFolderGrants_AndUpdatesStats()
+    {
+        var stub = new AdminStubClient(_client)
+        {
+            SystemGrants =
+            [
+                new("gr-sys", BuiltInRoles.AuditorId, SubjectType.User, "u-02", null, null)
+            ],
+            FolderGrantsByPath = new Dictionary<string, IReadOnlyList<GrantInfo>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["/projects"] =
+                [
+                    new("gr-folder", BuiltInRoles.EditorId, SubjectType.Group, "g-01", "/projects", "item-1")
+                ]
+            },
+            RootFolders =
+            [
+                new("item-1", "/projects", "projects", ItemKind.Folder, 0, "u-01", 0, DateTime.UtcNow)
+            ]
+        };
+
+        var vm = new AdminPanelViewModel(stub);
+        await vm.LoadDataAsync();
+
+        Assert.Equal(2, vm.Grants.Count);
+        Assert.Equal(2, vm.TotalGrantsCount);
+        Assert.Equal(1, vm.SystemGrantsCount);
+        Assert.Equal(1, vm.FolderGrantsCount);
+        Assert.Equal(2, vm.GrantSubjectsCount);
+        Assert.Contains(vm.Grants, g => g.Id == "gr-sys" && g.IsSystemScope);
+        Assert.Contains(vm.Grants, g => g.Id == "gr-folder" && g.TargetDisplay == "/projects");
+    }
+
+    [Fact]
+    public async Task AdminPanelViewModel_CreateGrant_BlocksDuplicateAndShowsError()
+    {
+        var stub = new AdminStubClient(_client)
+        {
+            SystemGrants =
+            [
+                new("gr-sys", BuiltInRoles.AuditorId, SubjectType.Group, "g-01", null, null)
+            ]
+        };
+
+        var vm = new AdminPanelViewModel(stub);
+        await vm.LoadDataAsync();
+
+        vm.OpenCreateGrantDialogCommand.Execute(null);
+        await Task.Delay(50);
+        vm.GrantSubjectType = "Group";
+        vm.SelectedGrantSubject = vm.GrantSubjectOptions.Single(o => o.Id == "g-01");
+        vm.SelectedGrantRole = vm.GrantRoleOptions.Single(r => r.Id == BuiltInRoles.AuditorId);
+
+        vm.ConfirmCreateGrantCommand.Execute(null);
+        await Task.Delay(50);
+
+        Assert.Null(stub.LastCreateGrant);
+        Assert.True(vm.StatusIsError);
+        Assert.Single(vm.Grants);
+    }
+
+    [Fact]
+    public async Task AdminPanelViewModel_SelectedGroupGrantsAndDeleteConfirmation_WorkAsExpected()
+    {
+        var stub = new AdminStubClient(_client)
+        {
+            FolderGrantsByPath = new Dictionary<string, IReadOnlyList<GrantInfo>>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["/groups/team-a"] =
+                [
+                    new("gr-team", BuiltInRoles.EditorId, SubjectType.Group, "g-01", "/groups/team-a", "item-2")
+                ]
+            },
+            RootFolders =
+            [
+                new("item-2", "/groups/team-a", "team-a", ItemKind.Folder, 0, "u-01", 0, DateTime.UtcNow)
+            ]
+        };
+
+        var vm = new AdminPanelViewModel(stub);
+        await vm.LoadDataAsync();
+
+        Assert.True(vm.HasSelectedGroupGrants);
+        var groupGrant = Assert.Single(vm.SelectedGroupGrants);
+        Assert.Equal("/groups/team-a", groupGrant.TargetDisplay);
+
+        vm.GoToGrantsFromGroupCommand.Execute(null);
+        Assert.True(vm.IsGrantsTabSelected);
+        Assert.Equal("group", vm.GrantFilter);
+        Assert.Equal("Team A", vm.SearchGrantQuery);
+
+        var teamA = Assert.Single(vm.Groups);
+        vm.DeleteGroupCommand.Execute(teamA);
+        Assert.True(vm.IsDeleteGroupConfirmOpen);
+        Assert.Same(teamA, vm.PendingDeleteGroup);
+        Assert.Contains("Team A", vm.DeleteGroupConfirmMessage);
+
+        vm.ConfirmDeleteGroupCommand.Execute(null);
+        await Task.Delay(50);
+
+        Assert.False(vm.IsDeleteGroupConfirmOpen);
+        Assert.Empty(vm.Groups);
+        Assert.Empty(vm.Grants);
+    }
+
     private sealed class AdminStubClient(IDfsClient inner) : IDfsClient
     {
         public bool ThrowOnListUsers { get; set; }
         public bool ThrowOnListGroups { get; set; }
         public bool ReturnEmptyGroups { get; set; }
+        public IReadOnlyList<GrantInfo> SystemGrants { get; set; } = [];
+        public Dictionary<string, IReadOnlyList<GrantInfo>> FolderGrantsByPath { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public IReadOnlyList<ItemInfo>? RootFolders { get; set; }
+        public string? LastDeletedGroupId { get; private set; }
         public (string GroupId, string UserId, bool Member)? LastSetGroupMember { get; private set; }
         public (string RoleId, SubjectType SubjectType, string SubjectId, string? Path)? LastCreateGrant { get; private set; }
 
@@ -418,7 +535,10 @@ public class AdminPanelViewModelTests
             ]);
 
         public Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? path = null, string? subjectId = null, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<GrantInfo>>([]);
+        {
+            if (path is null) return Task.FromResult(SystemGrants);
+            return Task.FromResult(FolderGrantsByPath.TryGetValue(path, out var list) ? list : (IReadOnlyList<GrantInfo>)[]);
+        }
 
         public Task<GrantInfo> CreateGrantAsync(string roleId, SubjectType subjectType, string subjectId, string? path = null, CancellationToken ct = default)
         {
@@ -428,7 +548,14 @@ public class AdminPanelViewModelTests
 
         public Task<LoginResponse> LoginAsync(string username, string password, CancellationToken ct = default) => inner.LoginAsync(username, password, ct);
         public Task LogoutAsync(CancellationToken ct = default) => inner.LogoutAsync(ct);
-        public Task<IReadOnlyList<ItemInfo>> ListDirAsync(string path, CancellationToken ct = default) => inner.ListDirAsync(path, ct);
+        public Task<IReadOnlyList<ItemInfo>> ListDirAsync(string path, CancellationToken ct = default)
+        {
+            if (RootFolders != null)
+            {
+                return Task.FromResult(path == "/" ? RootFolders : (IReadOnlyList<ItemInfo>)[]);
+            }
+            return inner.ListDirAsync(path, ct);
+        }
         public Task<ItemInfo> StatAsync(string path, CancellationToken ct = default) => inner.StatAsync(path, ct);
         public Task<IReadOnlyList<VersionInfo>> ListVersionsAsync(string path, CancellationToken ct = default) => inner.ListVersionsAsync(path, ct);
         public Task<ItemInfo> CreateFolderAsync(string path, CancellationToken ct = default) => inner.CreateFolderAsync(path, ct);
@@ -440,7 +567,11 @@ public class AdminPanelViewModelTests
         public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken ct = default) => inner.SetUserDisabledAsync(userId, disabled, ct);
         public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken ct = default) => inner.ResetPasswordAsync(userId, newPassword, ct);
         public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken ct = default) => inner.CreateGroupAsync(name, ct);
-        public Task DeleteGroupAsync(string groupId, CancellationToken ct = default) => inner.DeleteGroupAsync(groupId, ct);
+        public Task DeleteGroupAsync(string groupId, CancellationToken ct = default)
+        {
+            LastDeletedGroupId = groupId;
+            return Task.CompletedTask;
+        }
         public Task<RoleInfo> CreateRoleAsync(string name, RoleScope scope, IReadOnlyList<string> permissions, CancellationToken ct = default) => inner.CreateRoleAsync(name, scope, permissions, ct);
         public Task<RoleInfo> UpdateRoleAsync(string roleId, IReadOnlyList<string> permissions, CancellationToken ct = default) => inner.UpdateRoleAsync(roleId, permissions, ct);
         public Task RevokeGrantAsync(string grantId, CancellationToken ct = default) => inner.RevokeGrantAsync(grantId, ct);

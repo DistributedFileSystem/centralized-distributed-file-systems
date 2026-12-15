@@ -95,7 +95,8 @@
                             CornerRadius="4"
                             Padding="10,4"
                             Margin="0,0,12,0">
-                        <TextBlock Text="{Binding OverallHealthLabel}"
+                        <TextBlock Text="{Binding DisplayOverallHealthLabel}"
+                                   ToolTip.Tip="{Binding OverallHealthLabel}"
                                    FontWeight="Bold"
                                    FontSize="12"
                                    Foreground="{Binding OverallHealthForeground}" />
@@ -112,16 +113,16 @@
 
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Border Background="#DCFCE7" CornerRadius="4" Padding="6,2">
-                            <TextBlock Text="{Binding HealthyChunks, StringFormat='Healthy: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#166534" />
+                            <TextBlock Text="{Binding HealthyChunks, StringFormat='Khỏe mạnh: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#166534" />
                         </Border>
                         <Border Background="#FEF3C7" CornerRadius="4" Padding="6,2">
-                            <TextBlock Text="{Binding UnderReplicatedChunks, StringFormat='Under: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#92400E" />
+                            <TextBlock Text="{Binding UnderReplicatedChunks, StringFormat='Thiếu bản sao: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#92400E" />
                         </Border>
                         <Border Background="#FEE2E2" CornerRadius="4" Padding="6,2">
-                            <TextBlock Text="{Binding UnavailableChunks, StringFormat='Unavailable: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#991B1B" />
+                            <TextBlock Text="{Binding UnavailableChunks, StringFormat='Không khả dụng: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#991B1B" />
                         </Border>
                         <Border Background="#E0F2FE" CornerRadius="4" Padding="6,2">
-                            <TextBlock Text="{Binding OverReplicatedChunks, StringFormat='Over: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#0369A1" />
+                            <TextBlock Text="{Binding OverReplicatedChunks, StringFormat='Bản thừa: {0}'}" FontSize="11" FontWeight="SemiBold" Foreground="#0369A1" />
                         </Border>
                     </StackPanel>
                 </Grid>
@@ -149,7 +150,6 @@
                 </WrapPanel>
 
                 <Button Grid.Column="1"
-                        Content="🔄 Làm mới"
                         Command="{Binding RefreshCommand}"
                         Padding="12,5"
                         FontSize="12"
@@ -158,7 +158,12 @@
                         Background="#0284C7"
                         Foreground="#FFFFFF"
                         Cursor="Hand"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Top">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconRefresh}" Width="12" Height="12" Foreground="#FFFFFF" />
+                        <TextBlock Text="Làm mới" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
             </Grid>
 
             <!-- Loading / Error Banners -->
@@ -198,14 +203,14 @@
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <Grid RowDefinitions="Auto,*" MinWidth="680">
                     <Border Grid.Row="0" Background="#F1F5F9" Padding="12,8" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
-                        <Grid ColumnDefinitions="65,120,80,95,80,125,*">
-                            <TextBlock Grid.Column="0" Text="Chunk #" FontWeight="Bold" FontSize="11" Foreground="#475569" />
-                            <TextBlock Grid.Column="1" Text="Chunk ID" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                        <Grid ColumnDefinitions="65,120,80,95,95,130,*">
+                            <TextBlock Grid.Column="0" Text="Phần #" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                            <TextBlock Grid.Column="1" Text="Mã phần tệp" FontWeight="Bold" FontSize="11" Foreground="#475569" />
                             <TextBlock Grid.Column="2" Text="Kích thước" FontWeight="Bold" FontSize="11" Foreground="#475569" />
-                            <TextBlock Grid.Column="3" Text="Alive / Target" FontWeight="Bold" FontSize="11" Foreground="#475569" />
-                            <TextBlock Grid.Column="4" Text="Hosts" FontWeight="Bold" FontSize="11" Foreground="#475569" />
-                            <TextBlock Grid.Column="5" Text="Placement &amp; Health" FontWeight="Bold" FontSize="11" Foreground="#475569" />
-                            <TextBlock Grid.Column="6" Text="Chi tiết bản sao (Node / Address / Host / Domain)" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                            <TextBlock Grid.Column="3" Text="Bản sao sống" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                            <TextBlock Grid.Column="4" Text="Số máy lưu" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                            <TextBlock Grid.Column="5" Text="An toàn dữ liệu" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                            <TextBlock Grid.Column="6" Text="Vị trí lưu trữ chi tiết (Máy chủ / Địa chỉ)" FontWeight="Bold" FontSize="11" Foreground="#475569" />
                         </Grid>
                     </Border>
 
@@ -223,7 +228,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:UiReplicationChunkItem">
                                         <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,8">
-                                            <Grid ColumnDefinitions="65,120,80,95,80,125,*">
+                                            <Grid ColumnDefinitions="65,120,80,95,95,130,*">
                                                 <TextBlock Grid.Column="0"
                                                            Text="{Binding Index}"
                                                            FontWeight="SemiBold"
@@ -251,17 +256,17 @@
                                                 </StackPanel>
 
                                                 <TextBlock Grid.Column="4"
-                                                           Text="{Binding DistinctHostsText}"
+                                                           Text="{Binding DisplayDistinctHostsText}"
                                                            FontSize="12"
                                                            Foreground="#334155"
                                                            VerticalAlignment="Top" />
 
                                                 <StackPanel Grid.Column="5" Spacing="4" VerticalAlignment="Top" Margin="0,0,8,0">
                                                     <Border Background="{Binding HealthBadgeBackground}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left">
-                                                        <TextBlock Text="{Binding HealthLabel}" FontSize="10" FontWeight="Bold" Foreground="{Binding HealthBadgeForeground}" />
+                                                        <TextBlock Text="{Binding DisplayHealthLabel}" ToolTip.Tip="{Binding HealthLabel}" FontSize="10" FontWeight="Bold" Foreground="{Binding HealthBadgeForeground}" />
                                                     </Border>
                                                     <Border Background="{Binding PlacementBackground}" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left">
-                                                        <TextBlock Text="{Binding PlacementText}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding PlacementForeground}" />
+                                                        <TextBlock Text="{Binding DisplayPlacementText}" ToolTip.Tip="{Binding PlacementText}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding PlacementForeground}" />
                                                     </Border>
                                                 </StackPanel>
 
@@ -276,7 +281,8 @@
                                                                             Padding="5,1"
                                                                             Margin="0,0,6,0"
                                                                             VerticalAlignment="Center">
-                                                                        <TextBlock Text="{Binding StatusLabel}"
+                                                                        <TextBlock Text="{Binding DisplayStatusLabel}"
+                                                                                   ToolTip.Tip="{Binding StatusLabel}"
                                                                                    FontSize="10"
                                                                                    FontWeight="Bold"
                                                                                    Foreground="{Binding BadgeForeground}" />

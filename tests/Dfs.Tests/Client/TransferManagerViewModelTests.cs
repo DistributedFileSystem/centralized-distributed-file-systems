@@ -151,6 +151,55 @@ public class TransferManagerViewModelTests
     }
 
     [Fact]
+    public void Filter_WhenActiveTabHasZeroActiveItems_SetsIsFilteredEmpty()
+    {
+        var vm = new TransferManagerViewModel(_fakeClient);
+        vm.QueueNewUpload("done.txt", "/projects", 512);
+        var item = Assert.Single(vm.Transfers);
+        item.IsActive = false;
+        item.IsCompleted = true;
+
+        vm.Filter = "active";
+        Assert.False(vm.HasFilteredTransfers);
+        Assert.True(vm.IsFilteredEmpty);
+
+        vm.Filter = "all";
+        Assert.True(vm.HasFilteredTransfers);
+        Assert.False(vm.IsFilteredEmpty);
+    }
+
+    [Fact]
+    public async Task SetUploadLocalFiles_SupportsMultipleFilesInTransferModal()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"dfs_tm_multi_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var p1 = Path.Combine(tempDir, "a.txt");
+            var p2 = Path.Combine(tempDir, "b.txt");
+            await File.WriteAllTextAsync(p1, "one");
+            await File.WriteAllTextAsync(p2, "two");
+
+            var vm = new TransferManagerViewModel(_fakeClient);
+            vm.OpenUploadDialogCommand.Execute(null);
+            vm.SetUploadLocalFiles([p1, p2]);
+            vm.ConfirmUploadCommand.Execute(null);
+
+            Assert.False(vm.IsUploadDialogOpen);
+            Assert.Equal(2, vm.Transfers.Count);
+            Assert.Contains(vm.Transfers, t => t.FileName == "a.txt");
+            Assert.Contains(vm.Transfers, t => t.FileName == "b.txt");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public async Task UserShellViewModel_DownloadRequested_QueuesDownloadInTransferManager()
     {
         await _fakeClient.LoginAsync("demo", "demo");

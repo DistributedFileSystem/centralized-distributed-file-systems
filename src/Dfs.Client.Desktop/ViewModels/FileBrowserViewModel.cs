@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Dfs.Client.Desktop.Models;
@@ -19,6 +20,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
     private readonly IDfsClient _client;
     private readonly UserRef? _currentUser;
     private readonly bool _isSystemAdmin;
+    private readonly bool _canInspectInfrastructure;
     private readonly Action? _onReturnToAdminPanel;
     private string _currentPath = "/";
     private UiFileItem? _selectedItem;
@@ -27,9 +29,13 @@ public sealed class FileBrowserViewModel : ViewModelBase
     private string _searchQuery = "";
     private bool _isManualPathMode;
 
+    private const long AutoNavigateTransfersThresholdBytes = 5 * 1024 * 1024;
+
     // Notification banner
     private string _notificationMessage = "";
     private bool _notificationIsError;
+    private bool _notificationShowViewTransfers;
+    private Action? _navigateToTransfersRequested;
 
     // Dialog states
     private bool _isCreateFolderDialogOpen;
@@ -56,16 +62,33 @@ public sealed class FileBrowserViewModel : ViewModelBase
     private VersionHistoryViewModel? _versionHistoryVm;
     private bool _isReplicationStatusDialogOpen;
     private ReplicationStatusViewModel? _replicationStatusVm;
+    private bool _isOpenSharedFolderDialogOpen;
+    private string _sharedFolderPathInput = "";
+    private string _sharedFolderError = "";
 
     public ObservableCollection<UiFileItem> Items { get; } = [];
     public ObservableCollection<UiDirectoryNode> RootNodes { get; } = [];
     public ObservableCollection<UiBreadcrumbItem> Breadcrumbs { get; } = [];
+    public ObservableCollection<UiSelectedUploadFile> UploadSelectedFiles { get; } = [];
 
     public bool IsSystemAdmin => _isSystemAdmin;
     public bool CanReturnToAdminPanel => _onReturnToAdminPanel is not null;
-    public string WorkspaceRoleBadgeText => _isSystemAdmin ? "System Admin (Toàn quyền)" : "Owner (Toàn quyền)";
-    public string WorkspaceRoleBadgeBackground => _isSystemAdmin ? "#FEE2E2" : "#DCFCE7";
-    public string WorkspaceRoleBadgeForeground => _isSystemAdmin ? "#991B1B" : "#15803D";
+    public bool IsInPersonalWorkspace =>
+        !_isSystemAdmin &&
+        CurrentPath.TrimEnd('/').StartsWith(PersonalWorkspacePath, StringComparison.OrdinalIgnoreCase);
+
+    public string WorkspaceRoleBadgeText => _isSystemAdmin
+        ? "Quản trị viên (Toàn quyền)"
+        : (IsInPersonalWorkspace ? "Thư mục cá nhân" : "Thư mục được chia sẻ");
+
+    public string WorkspaceRoleBadgeBackground => _isSystemAdmin
+        ? "#FEE2E2"
+        : (IsInPersonalWorkspace ? "#DCFCE7" : "#E0F2FE");
+
+    public string WorkspaceRoleBadgeForeground => _isSystemAdmin
+        ? "#991B1B"
+        : (IsInPersonalWorkspace ? "#15803D" : "#0369A1");
+
     public string PersonalWorkspacePath => _currentUser != null && !string.IsNullOrWhiteSpace(_currentUser.Username)
         ? $"/home/{_currentUser.Username}"
         : "/";
@@ -84,6 +107,10 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 RebuildBreadcrumbs(value);
                 OnPropertyChanged(nameof(CanNavigateUp));
                 OnPropertyChanged(nameof(UploadDestinationDisplay));
+                OnPropertyChanged(nameof(IsInPersonalWorkspace));
+                OnPropertyChanged(nameof(WorkspaceRoleBadgeText));
+                OnPropertyChanged(nameof(WorkspaceRoleBadgeBackground));
+                OnPropertyChanged(nameof(WorkspaceRoleBadgeForeground));
             }
         }
     }
@@ -103,10 +130,11 @@ public sealed class FileBrowserViewModel : ViewModelBase
     }
 
     public bool HasSelection => _selectedItem != null;
+    public bool CanInspectInfrastructure => _isSystemAdmin || _canInspectInfrastructure;
     public bool CanDeleteOrRename => _selectedItem != null && !IsLoading;
     public bool CanDownload => _selectedItem != null && !_selectedItem.IsFolder;
     public bool CanOpenVersionHistory => _selectedItem != null && !_selectedItem.IsFolder;
-    public bool CanOpenReplicationStatus => _selectedItem != null && !_selectedItem.IsFolder;
+    public bool CanOpenReplicationStatus => CanInspectInfrastructure && _selectedItem != null && !_selectedItem.IsFolder;
 
     public string SearchQuery
     {
@@ -165,6 +193,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
         {
             SetProperty(ref _notificationMessage, value);
             OnPropertyChanged(nameof(HasNotification));
+            OnPropertyChanged(nameof(ShowViewTransfers));
         }
     }
 
@@ -179,6 +208,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 OnPropertyChanged(nameof(NotificationBorderBrush));
                 OnPropertyChanged(nameof(NotificationForeground));
                 OnPropertyChanged(nameof(NotificationIcon));
+                OnPropertyChanged(nameof(ShowViewTransfers));
             }
         }
     }
@@ -189,6 +219,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public string NotificationIcon => _notificationIsError ? "⚠️" : "ℹ️";
 
     public bool HasNotification => !string.IsNullOrEmpty(_notificationMessage);
+    public bool ShowViewTransfers => _notificationShowViewTransfers && !_notificationIsError && HasNotification && _navigateToTransfersRequested is not null;
 
     // Dialog Properties
     public bool IsCreateFolderDialogOpen
@@ -234,6 +265,11 @@ public sealed class FileBrowserViewModel : ViewModelBase
     }
 
     public bool HasUploadFileName => !string.IsNullOrWhiteSpace(_uploadFileName);
+    public bool HasSingleUploadFile => UploadSelectedFiles.Count == 1;
+    public bool HasMultipleUploadFiles => UploadSelectedFiles.Count > 1;
+    public string UploadSelectionSummary => UploadSelectedFiles.Count <= 1
+        ? ""
+        : $"Đã chọn {UploadSelectedFiles.Count} tệp (Tổng: {FormatFileSize(UploadSelectedFiles.Sum(f => f.SizeBytes))})";
 
     public string UploadValidationError
     {
@@ -249,7 +285,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
     }
 
     public bool HasUploadValidationError => !string.IsNullOrWhiteSpace(_uploadValidationError);
-    public bool CanConfirmUpload => !string.IsNullOrWhiteSpace(_uploadLocalPath) && !HasUploadValidationError;
+    public bool CanConfirmUpload => (UploadSelectedFiles.Count > 0 || !string.IsNullOrWhiteSpace(_uploadLocalPath)) && !HasUploadValidationError;
     public string UploadDestinationDisplay => string.IsNullOrWhiteSpace(CurrentPath) || CurrentPath == "/"
         ? "Tệp của tôi"
         : $"Tệp của tôi / {CurrentPath.Trim('/').Replace("/", " / ")}";
@@ -349,6 +385,40 @@ public sealed class FileBrowserViewModel : ViewModelBase
         set => SetProperty(ref _replicationStatusVm, value);
     }
 
+    public bool IsOpenSharedFolderDialogOpen
+    {
+        get => _isOpenSharedFolderDialogOpen;
+        set => SetProperty(ref _isOpenSharedFolderDialogOpen, value);
+    }
+
+    public string SharedFolderPathInput
+    {
+        get => _sharedFolderPathInput;
+        set
+        {
+            if (SetProperty(ref _sharedFolderPathInput, value))
+            {
+                SharedFolderError = "";
+                OnPropertyChanged(nameof(CanConfirmOpenSharedFolder));
+            }
+        }
+    }
+
+    public string SharedFolderError
+    {
+        get => _sharedFolderError;
+        set
+        {
+            if (SetProperty(ref _sharedFolderError, value))
+            {
+                OnPropertyChanged(nameof(HasSharedFolderError));
+            }
+        }
+    }
+
+    public bool HasSharedFolderError => !string.IsNullOrWhiteSpace(_sharedFolderError);
+    public bool CanConfirmOpenSharedFolder => !string.IsNullOrWhiteSpace(_sharedFolderPathInput);
+
     // Commands
     public ICommand RefreshCommand { get; }
     public ICommand NavigateUpCommand { get; }
@@ -369,6 +439,8 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public ICommand OpenUploadDialogCommand { get; }
     public ICommand ConfirmUploadCommand { get; }
     public ICommand CancelUploadDialogCommand { get; }
+    public ICommand RemoveSelectedUploadFileCommand { get; }
+    public ICommand ViewTransfersFromNotificationCommand { get; }
 
     public ICommand OpenRenameDialogCommand { get; }
     public ICommand ConfirmRenameCommand { get; }
@@ -390,11 +462,25 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public ICommand OpenReplicationStatusDialogCommand { get; }
     public ICommand CloseReplicationStatusDialogCommand { get; }
 
+    public ICommand OpenSharedFolderDialogCommand { get; }
+    public ICommand ConfirmOpenSharedFolderCommand { get; }
+    public ICommand CancelOpenSharedFolderCommand { get; }
+    public ICommand RemoveSharedWorkspaceCommand { get; }
+
     // Action event for outside listeners (e.g. MainViewModel transfer queue)
     public Action<UiFileItem>? DownloadRequested { get; set; }
     public Action<string, string, long, int>? DownloadVersionRequested { get; set; }
     public Action<string, string, long, int, string?>? DownloadToPathRequested { get; set; }
     public Action<string, string, long, int, string>? UploadRequested { get; set; }
+    public Action? NavigateToTransfersRequested
+    {
+        get => _navigateToTransfersRequested;
+        set
+        {
+            _navigateToTransfersRequested = value;
+            OnPropertyChanged(nameof(ShowViewTransfers));
+        }
+    }
     public Func<string, Task<string?>>? PickSaveFilePathAsync { get; set; }
     public Func<string, Task<SaveFilePickResult>>? PickSaveFileAsync { get; set; }
 
@@ -402,22 +488,24 @@ public sealed class FileBrowserViewModel : ViewModelBase
         IDfsClient client,
         UserRef? currentUser = null,
         bool isSystemAdmin = false,
-        Action? onReturnToAdminPanel = null)
+        Action? onReturnToAdminPanel = null,
+        bool? canInspectInfrastructure = null)
     {
         _client = client;
         _currentUser = currentUser;
         _isSystemAdmin = isSystemAdmin;
+        _canInspectInfrastructure = canInspectInfrastructure ?? (isSystemAdmin || currentUser is null);
         _onReturnToAdminPanel = onReturnToAdminPanel;
 
-        // Initialize Workspace Tree Roots (KHÔNG GIAN LÀM VIỆC — Linux Home Model)
+        // Initialize Workspace Tree Roots (KHÔNG GIAN LÀM VIỆC)
         if (_isSystemAdmin)
         {
-            var systemRoot = new UiDirectoryNode("Hệ thống tệp gốc", "/") { IsExpanded = true };
+            var systemRoot = new UiDirectoryNode("Toàn bộ hệ thống", "/") { IsExpanded = true };
             RootNodes.Add(systemRoot);
         }
         else if (IsDemoFakeClient(_client))
         {
-            var root = new UiDirectoryNode("~ (Owner)", "/") { IsExpanded = true };
+            var root = new UiDirectoryNode("Thư mục cá nhân", "/") { IsExpanded = true };
             var projects = new UiDirectoryNode("projects", "/projects") { IsExpanded = true };
             projects.Children.Add(new UiDirectoryNode("dfs", "/projects/dfs"));
             root.Children.Add(projects);
@@ -425,15 +513,24 @@ public sealed class FileBrowserViewModel : ViewModelBase
         }
         else
         {
-            var personalRoot = new UiDirectoryNode("~ (Owner)", PersonalWorkspacePath) { IsExpanded = true };
+            var personalRoot = new UiDirectoryNode("Thư mục cá nhân", PersonalWorkspacePath) { IsExpanded = true };
             RootNodes.Add(personalRoot);
         }
+
+        SharedWorkspaces.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasNoSharedWorkspaces));
+        LoadSharedWorkspaceBookmarks();
 
         RebuildBreadcrumbs(CurrentPath);
 
         RefreshCommand = new RelayCommand(async () => await LoadDirectoryAsync(CurrentPath));
         NavigateUpCommand = new RelayCommand(async () => await NavigateUpAsync());
-        DismissNotificationCommand = new RelayCommand(() => NotificationMessage = "");
+        DismissNotificationCommand = new RelayCommand(() =>
+        {
+            _notificationShowViewTransfers = false;
+            NotificationMessage = "";
+            OnPropertyChanged(nameof(ShowViewTransfers));
+        });
+        ViewTransfersFromNotificationCommand = new RelayCommand(() => NavigateToTransfersRequested?.Invoke());
         TogglePathEditModeCommand = new RelayCommand(() => IsManualPathMode = !IsManualPathMode);
 
         NavigateBreadcrumbCommand = new RelayCommand(async param =>
@@ -505,10 +602,12 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
         OpenUploadDialogCommand = new RelayCommand(() =>
         {
+            UploadSelectedFiles.Clear();
             UploadLocalPath = "";
             UploadFileName = "";
             _uploadFileSizeBytes = 0;
             UploadValidationError = "";
+            NotifyUploadSelectionChanged();
             IsUploadDialogOpen = true;
         });
         CancelUploadDialogCommand = new RelayCommand(() =>
@@ -517,6 +616,14 @@ public sealed class FileBrowserViewModel : ViewModelBase
             IsUploadDialogOpen = false;
         });
         ConfirmUploadCommand = new RelayCommand(ExecuteConfirmUpload);
+        RemoveSelectedUploadFileCommand = new RelayCommand(param =>
+        {
+            if (param is UiSelectedUploadFile item)
+            {
+                UploadSelectedFiles.Remove(item);
+                SyncUploadSelectionFields();
+            }
+        });
 
         OpenRenameDialogCommand = new RelayCommand(param =>
         {
@@ -570,7 +677,10 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 onDownloadVersion: (path, localName, size, version) =>
                 {
                     _ = ExecuteDownloadVersionAsync(path, localName, size, version);
-                });
+                },
+                showTechnicalDetails: CanInspectInfrastructure,
+                currentUsername: _currentUser?.Username,
+                currentUserId: _currentUser?.Id);
 
             IsVersionHistoryDialogOpen = true;
             _ = VersionHistoryVm.LoadVersionsAsync();
@@ -579,6 +689,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
         OpenReplicationStatusDialogCommand = new RelayCommand(param =>
         {
+            if (!CanInspectInfrastructure) return;
             var target = param as UiFileItem ?? SelectedItem;
             if (target == null || target.IsFolder) return;
 
@@ -596,6 +707,23 @@ public sealed class FileBrowserViewModel : ViewModelBase
             _ = ReplicationStatusVm.LoadAsync();
         });
         CloseReplicationStatusDialogCommand = new RelayCommand(CloseReplicationStatusDialog);
+
+        OpenSharedFolderDialogCommand = new RelayCommand(() =>
+        {
+            SharedFolderPathInput = "/groups/";
+            SharedFolderError = "";
+            IsOpenSharedFolderDialogOpen = true;
+        });
+        ConfirmOpenSharedFolderCommand = new RelayCommand(async () => await ExecuteOpenSharedFolderAsync());
+        CancelOpenSharedFolderCommand = new RelayCommand(() => IsOpenSharedFolderDialogOpen = false);
+        RemoveSharedWorkspaceCommand = new RelayCommand(param =>
+        {
+            if (param is UiDirectoryNode node)
+            {
+                SharedWorkspaces.Remove(node);
+                SaveSharedWorkspaceBookmarks();
+            }
+        });
     }
 
     public async Task LoadInitialWorkspaceAsync()
@@ -620,7 +748,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             {
                 await _client.ListDirAsync(altPath);
                 RootNodes.Clear();
-                RootNodes.Add(new UiDirectoryNode("~ (Owner)", altPath) { IsExpanded = true });
+                RootNodes.Add(new UiDirectoryNode("Thư mục cá nhân", altPath) { IsExpanded = true });
                 await LoadDirectoryAsync(altPath);
                 return;
             }
@@ -628,12 +756,12 @@ public sealed class FileBrowserViewModel : ViewModelBase
             {
                 Items.Clear();
                 RootNodes.Clear();
-                RootNodes.Add(new UiDirectoryNode("~ (Owner)", PersonalWorkspacePath) { IsExpanded = true });
+                RootNodes.Add(new UiDirectoryNode("Thư mục cá nhân", PersonalWorkspacePath) { IsExpanded = true });
                 CurrentPath = PersonalWorkspacePath;
                 ShowNotification(
-                    $"Không gian cá nhân '{PersonalWorkspacePath}' chưa được khởi tạo. Hãy nhờ Quản trị viên tạo thư mục '{PersonalWorkspacePath}' và cấp quyền Owner (hoặc nhập đường dẫn thư mục đã được chia sẻ).",
+                    $"Thư mục cá nhân '{PersonalWorkspacePath}' chưa được tạo. Hãy nhờ Quản trị viên tạo thư mục này, hoặc nhấn '+ Mở thư mục chia sẻ' ở cột trái.",
                     isError: true);
-                StatusText = "Chưa có không gian làm việc khả dụng.";
+                StatusText = "Chưa có thư mục cá nhân.";
                 OnPropertyChanged(nameof(FilteredItems));
                 OnPropertyChanged(nameof(HasItems));
                 OnPropertyChanged(nameof(IsEmpty));
@@ -665,6 +793,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
             CurrentPath = path;
             UpdateTreeNodes(path, results);
+            TryRememberSharedWorkspaceIfAccessible(path);
 
             var fileCount = Items.Count(i => !i.IsFolder);
             var folderCount = Items.Count(i => i.IsFolder);
@@ -696,6 +825,9 @@ public sealed class FileBrowserViewModel : ViewModelBase
     }
 
     public void SetUploadLocalPath(string? localPath, string? overrideError = null)
+        => SetUploadLocalFiles(string.IsNullOrWhiteSpace(localPath) ? [] : [localPath], overrideError);
+
+    public void SetUploadLocalFiles(IEnumerable<string> localPaths, string? overrideError = null)
     {
         if (!string.IsNullOrWhiteSpace(overrideError))
         {
@@ -703,26 +835,9 @@ public sealed class FileBrowserViewModel : ViewModelBase
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(localPath) || !File.Exists(localPath))
-        {
-            UploadLocalPath = "";
-            UploadFileName = "";
-            _uploadFileSizeBytes = 0;
-            UploadValidationError = "Vui lòng chọn một tệp hợp lệ từ máy tính.";
-            return;
-        }
+        UploadSelectedFiles.Clear();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var fileInfo = new FileInfo(localPath);
-        UploadLocalPath = localPath;
-        UploadFileName = fileInfo.Name;
-        _uploadFileSizeBytes = fileInfo.Length;
-        UploadValidationError = "";
-    }
-
-    public void UploadDroppedFiles(IEnumerable<string> localPaths)
-    {
-        var uploaded = 0;
-        var targetFolder = string.IsNullOrWhiteSpace(CurrentPath) ? "/" : CurrentPath;
         foreach (var rawPath in localPaths)
         {
             if (string.IsNullOrWhiteSpace(rawPath) || !File.Exists(rawPath))
@@ -730,24 +845,67 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 continue;
             }
 
-            var fileInfo = new FileInfo(rawPath);
-            var existing = Items.FirstOrDefault(i =>
-                !i.IsFolder && string.Equals(i.Name, fileInfo.Name, StringComparison.OrdinalIgnoreCase));
-            var baseVersion = existing?.Raw.CurrentVersion ?? 0;
+            var fullPath = Path.GetFullPath(rawPath);
+            if (!seen.Add(fullPath))
+            {
+                continue;
+            }
 
-            UploadRequested?.Invoke(fileInfo.Name, targetFolder, fileInfo.Length, baseVersion, rawPath);
-            uploaded++;
+            var fileInfo = new FileInfo(rawPath);
+            UploadSelectedFiles.Add(new UiSelectedUploadFile(
+                rawPath,
+                fileInfo.Name,
+                fileInfo.Length,
+                FormatFileSize(fileInfo.Length)));
         }
 
-        if (uploaded > 0)
+        SyncUploadSelectionFields();
+        if (UploadSelectedFiles.Count == 0)
         {
-            ShowNotification(
-                uploaded == 1
-                    ? $"Đã bắt đầu tải lên 1 tệp vào {UploadDestinationDisplay}."
-                    : $"Đã bắt đầu tải lên {uploaded} tệp vào {UploadDestinationDisplay}.",
-                isError: false);
+            UploadValidationError = "Vui lòng chọn ít nhất một tệp hợp lệ từ máy tính.";
+        }
+        else
+        {
+            UploadValidationError = "";
         }
     }
+
+    private void SyncUploadSelectionFields()
+    {
+        if (UploadSelectedFiles.Count == 0)
+        {
+            UploadLocalPath = "";
+            UploadFileName = "";
+            _uploadFileSizeBytes = 0;
+        }
+        else if (UploadSelectedFiles.Count == 1)
+        {
+            var single = UploadSelectedFiles[0];
+            UploadLocalPath = single.LocalPath;
+            UploadFileName = single.FileName;
+            _uploadFileSizeBytes = single.SizeBytes;
+        }
+        else
+        {
+            var totalBytes = UploadSelectedFiles.Sum(f => f.SizeBytes);
+            UploadLocalPath = $"Đã chọn {UploadSelectedFiles.Count} tệp ({FormatFileSize(totalBytes)})";
+            UploadFileName = "";
+            _uploadFileSizeBytes = totalBytes;
+        }
+
+        NotifyUploadSelectionChanged();
+    }
+
+    private void NotifyUploadSelectionChanged()
+    {
+        OnPropertyChanged(nameof(HasSingleUploadFile));
+        OnPropertyChanged(nameof(HasMultipleUploadFiles));
+        OnPropertyChanged(nameof(UploadSelectionSummary));
+        OnPropertyChanged(nameof(CanConfirmUpload));
+    }
+
+    public void UploadDroppedFiles(IEnumerable<string> localPaths)
+        => EnqueueLocalFilesForUpload(localPaths);
 
     public async Task MoveItemToFolderAsync(UiFileItem targetItem, string destinationFolder)
     {
@@ -822,23 +980,60 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     private void ExecuteConfirmUpload()
     {
-        if (string.IsNullOrWhiteSpace(UploadLocalPath) || !File.Exists(UploadLocalPath))
+        var candidatePaths = UploadSelectedFiles.Count > 0
+            ? UploadSelectedFiles.Select(f => f.LocalPath).ToList()
+            : (!string.IsNullOrWhiteSpace(UploadLocalPath) ? [UploadLocalPath] : []);
+
+        var validPaths = candidatePaths.Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p)).ToList();
+        if (validPaths.Count == 0)
         {
-            UploadValidationError = "Vui lòng chọn tệp từ nút Chọn tệp trước khi tải lên.";
+            UploadValidationError = "Vui lòng chọn ít nhất một tệp từ nút Chọn tệp trước khi tải lên.";
             return;
         }
 
-        var fileName = string.IsNullOrWhiteSpace(UploadFileName)
-            ? Path.GetFileName(UploadLocalPath)
-            : UploadFileName;
-        var existing = Items.FirstOrDefault(i =>
-            !i.IsFolder && string.Equals(i.Name, fileName, StringComparison.OrdinalIgnoreCase));
-        var baseVersion = existing?.Raw.CurrentVersion ?? 0;
+        IsUploadDialogOpen = false;
+        EnqueueLocalFilesForUpload(validPaths);
+    }
+
+    private void EnqueueLocalFilesForUpload(IEnumerable<string> localPaths)
+    {
+        var uploaded = 0;
+        long totalBytes = 0;
+        string? singleName = null;
         var targetFolder = string.IsNullOrWhiteSpace(CurrentPath) ? "/" : CurrentPath;
 
-        IsUploadDialogOpen = false;
-        UploadRequested?.Invoke(fileName, targetFolder, _uploadFileSizeBytes, baseVersion, UploadLocalPath);
-        ShowNotification($"Đã bắt đầu tải lên '{fileName}' vào {UploadDestinationDisplay}.", isError: false);
+        foreach (var rawPath in localPaths)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath) || !File.Exists(rawPath))
+            {
+                continue;
+            }
+
+            var fileInfo = new FileInfo(rawPath);
+            var existing = Items.FirstOrDefault(i =>
+                !i.IsFolder && string.Equals(i.Name, fileInfo.Name, StringComparison.OrdinalIgnoreCase));
+            var baseVersion = existing?.Raw.CurrentVersion ?? 0;
+
+            UploadRequested?.Invoke(fileInfo.Name, targetFolder, fileInfo.Length, baseVersion, rawPath);
+            singleName = fileInfo.Name;
+            totalBytes += fileInfo.Length;
+            uploaded++;
+        }
+
+        if (uploaded == 0)
+        {
+            return;
+        }
+
+        var message = uploaded == 1
+            ? $"Đã bắt đầu tải lên '{singleName}' vào {UploadDestinationDisplay}."
+            : $"Đã bắt đầu tải lên {uploaded} tệp ({FormatFileSize(totalBytes)}) vào {UploadDestinationDisplay}.";
+        ShowNotification(message, isError: false, showViewTransfers: true);
+
+        if (uploaded >= 2 || totalBytes >= AutoNavigateTransfersThresholdBytes)
+        {
+            NavigateToTransfersRequested?.Invoke();
+        }
     }
 
     private UiFileItem CreateUiFileItem(ItemInfo item)
@@ -851,7 +1046,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             ownerDisplay = $"{_currentUser.Username} (Bạn)";
         }
 
-        return new UiFileItem(item, ownerDisplay);
+        return new UiFileItem(item, ownerDisplay, CanInspectInfrastructure);
     }
 
     private bool IsWorkspaceRoot(string? path)
@@ -893,7 +1088,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
         if (!_isSystemAdmin && normalized.StartsWith(PersonalWorkspacePath, StringComparison.OrdinalIgnoreCase) && PersonalWorkspacePath != "/")
         {
             var isRoot = string.Equals(normalized, PersonalWorkspacePath, StringComparison.OrdinalIgnoreCase);
-            Breadcrumbs.Add(new UiBreadcrumbItem("Không gian của tôi (~)", PersonalWorkspacePath, isRoot));
+            Breadcrumbs.Add(new UiBreadcrumbItem("Thư mục cá nhân", PersonalWorkspacePath, isRoot));
             if (isRoot) return;
 
             var rest = normalized[PersonalWorkspacePath.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -906,7 +1101,26 @@ public sealed class FileBrowserViewModel : ViewModelBase
             return;
         }
 
-        var rootLabel = _isSystemAdmin ? "Hệ thống tệp gốc" : "Không gian của tôi (~)";
+        var sharedRoot = SharedWorkspaces.FirstOrDefault(s =>
+            normalized.Equals(s.FullPath, StringComparison.OrdinalIgnoreCase)
+            || normalized.StartsWith(s.FullPath.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase));
+        if (!_isSystemAdmin && sharedRoot != null)
+        {
+            var isSharedRoot = string.Equals(normalized, sharedRoot.FullPath, StringComparison.OrdinalIgnoreCase);
+            Breadcrumbs.Add(new UiBreadcrumbItem(sharedRoot.Name, sharedRoot.FullPath, isSharedRoot));
+            if (isSharedRoot) return;
+
+            var rest = normalized[sharedRoot.FullPath.TrimEnd('/').Length..].Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var curShared = sharedRoot.FullPath.TrimEnd('/');
+            for (int i = 0; i < rest.Length; i++)
+            {
+                curShared += "/" + rest[i];
+                Breadcrumbs.Add(new UiBreadcrumbItem(rest[i], curShared, i == rest.Length - 1));
+            }
+            return;
+        }
+
+        var rootLabel = _isSystemAdmin ? "Toàn bộ hệ thống" : "Thư mục cá nhân";
         Breadcrumbs.Add(new UiBreadcrumbItem(rootLabel, "/", normalized == "/"));
 
         if (normalized == "/") return;
@@ -1002,7 +1216,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 DownloadRequested?.Invoke(item);
             }
 
-            ShowNotification($"Đã xếp tệp '{item.Name}' vào Hàng đợi truyền tải (Download).", isError: false);
+            ShowNotification($"Đã xếp tệp '{item.Name}' vào Hàng đợi truyền tải (Download).", isError: false, showViewTransfers: true);
         }
         catch (Exception ex)
         {
@@ -1030,7 +1244,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 DownloadVersionRequested?.Invoke(path, localName, size, version);
             }
 
-            ShowNotification($"Đã xếp phiên bản '{localName}' vào Hàng đợi truyền tải.", isError: false);
+            ShowNotification($"Đã xếp phiên bản '{localName}' vào Hàng đợi truyền tải.", isError: false, showViewTransfers: true);
         }
         catch (Exception ex)
         {
@@ -1379,10 +1593,20 @@ public sealed class FileBrowserViewModel : ViewModelBase
         }
     }
 
-    private void ShowNotification(string message, bool isError)
+    private void ShowNotification(string message, bool isError, bool showViewTransfers = false)
     {
+        _notificationShowViewTransfers = !isError && showViewTransfers;
         NotificationMessage = message;
         NotificationIsError = isError;
+        OnPropertyChanged(nameof(ShowViewTransfers));
+    }
+
+    private static string FormatFileSize(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):F1} MB";
+        return $"{bytes / (1024.0 * 1024.0 * 1024.0):F2} GB";
     }
 
     private void UpdateTreeNodes(string path, IReadOnlyList<ItemInfo> children)
@@ -1454,6 +1678,142 @@ public sealed class FileBrowserViewModel : ViewModelBase
             if (found != null) return found;
         }
         return null;
+    }
+
+    private async Task ExecuteOpenSharedFolderAsync()
+    {
+        var raw = _sharedFolderPathInput?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            SharedFolderError = "Vui lòng nhập đường dẫn thư mục được chia sẻ.";
+            return;
+        }
+
+        var normalized = "/" + raw.Trim('/').Trim();
+        if (normalized == "/")
+        {
+            SharedFolderError = "Không thể mở thư mục gốc '/' bằng tài khoản thông thường.";
+            return;
+        }
+
+        try
+        {
+            // Verify permission with Backend before saving bookmark.
+            await _client.ListDirAsync(normalized);
+            AddOrUpdateSharedWorkspace(normalized);
+            SaveSharedWorkspaceBookmarks();
+            IsOpenSharedFolderDialogOpen = false;
+            await LoadDirectoryAsync(normalized);
+        }
+        catch (DfsException ex) when (ex.Code == ErrorCode.Forbidden)
+        {
+            SharedFolderError = $"Bạn chưa được cấp quyền truy cập '{normalized}'. Hãy nhờ Quản trị viên cấp quyền tại mục Phân quyền truy cập.";
+        }
+        catch (DfsException ex) when (ex.Code == ErrorCode.NotFound)
+        {
+            SharedFolderError = $"Thư mục '{normalized}' không tồn tại trên hệ thống.";
+        }
+        catch (Exception ex)
+        {
+            SharedFolderError = $"Không thể mở thư mục: {ex.Message}";
+        }
+    }
+
+    private void TryRememberSharedWorkspaceIfAccessible(string path)
+    {
+        if (_isSystemAdmin || IsDemoFakeClient(_client) || string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        var normalized = "/" + path.Trim('/');
+        if (normalized == "/"
+            || normalized.StartsWith(PersonalWorkspacePath, StringComparison.OrdinalIgnoreCase)
+            || normalized.StartsWith($"/users/{_currentUser?.Username}", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        // Only bookmark the 2-level shared folder root (e.g. /groups/nhom-htpt) or exact top folder entered.
+        var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length <= 2 && AddOrUpdateSharedWorkspace(normalized))
+        {
+            SaveSharedWorkspaceBookmarks();
+        }
+    }
+
+    private bool AddOrUpdateSharedWorkspace(string normalizedPath)
+    {
+        if (SharedWorkspaces.Any(s => string.Equals(s.FullPath, normalizedPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        var segments = normalizedPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var label = segments.Length > 0 ? segments[^1] : normalizedPath;
+        SharedWorkspaces.Add(new UiDirectoryNode(label, normalizedPath));
+        return true;
+    }
+
+    private string? GetSharedBookmarksFilePath()
+    {
+        if (_isSystemAdmin || _currentUser is null || string.IsNullOrWhiteSpace(_currentUser.Id) || IsDemoFakeClient(_client))
+        {
+            return null;
+        }
+
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(appData))
+        {
+            return null;
+        }
+
+        var safeId = string.Concat(_currentUser.Id.Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_'));
+        return Path.Combine(appData, "CentralizedDfs", $"shared_folders_{safeId}.json");
+    }
+
+    private void LoadSharedWorkspaceBookmarks()
+    {
+        try
+        {
+            var filePath = GetSharedBookmarksFilePath();
+            if (filePath is null || !File.Exists(filePath))
+            {
+                return;
+            }
+
+            var paths = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(filePath));
+            if (paths is null) return;
+            foreach (var p in paths.Where(s => !string.IsNullOrWhiteSpace(s)))
+            {
+                AddOrUpdateSharedWorkspace("/" + p.Trim('/'));
+            }
+        }
+        catch
+        {
+            // Ignore malformed or inaccessible bookmark cache.
+        }
+    }
+
+    private void SaveSharedWorkspaceBookmarks()
+    {
+        try
+        {
+            var filePath = GetSharedBookmarksFilePath();
+            if (filePath is null) return;
+            var dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            var paths = SharedWorkspaces.Select(s => s.FullPath).ToList();
+            File.WriteAllText(filePath, JsonSerializer.Serialize(paths));
+        }
+        catch
+        {
+            // Ignore bookmark write errors so file browsing stays unaffected.
+        }
     }
 
     private void CloseReplicationStatusDialog()

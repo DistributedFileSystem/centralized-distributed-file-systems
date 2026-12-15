@@ -19,6 +19,9 @@ public sealed class VersionHistoryViewModel : ViewModelBase
     private readonly string _fileName;
     private readonly Action _onClose;
     private readonly Action<string, string, long, int>? _onDownloadVersion;
+    private readonly bool _showTechnicalDetails;
+    private readonly string? _currentUsername;
+    private readonly string? _currentUserId;
 
     private UiVersionItem? _selectedVersion;
     private bool _isLoading;
@@ -30,6 +33,8 @@ public sealed class VersionHistoryViewModel : ViewModelBase
     public string Title => $"Lịch sử phiên bản: {_fileName}";
     public string HeaderInfo => $"Tệp tin: {_fileName} | Đường dẫn: {_filePath}";
     public string Subtitle => "Hệ thống lưu giữ tối đa 5 phiên bản gần nhất theo cơ chế Write-Once.";
+    public string DisplaySubtitle => "Hệ thống tự động lưu giữ tối đa 5 phiên bản gần nhất. Mỗi lần tải lên sẽ tạo bản mới mà không ghi đè bản cũ.";
+    public bool ShowTechnicalDetails => _showTechnicalDetails;
 
     public ObservableCollection<UiVersionItem> Versions { get; } = [];
     public ObservableCollection<UiChunkItem> SelectedVersionChunks { get; } = [];
@@ -107,13 +112,19 @@ public sealed class VersionHistoryViewModel : ViewModelBase
         string filePath,
         string fileName,
         Action onClose,
-        Action<string, string, long, int>? onDownloadVersion = null)
+        Action<string, string, long, int>? onDownloadVersion = null,
+        bool showTechnicalDetails = false,
+        string? currentUsername = null,
+        string? currentUserId = null)
     {
         _client = client;
         _filePath = filePath;
         _fileName = fileName;
         _onClose = onClose;
         _onDownloadVersion = onDownloadVersion;
+        _showTechnicalDetails = showTechnicalDetails;
+        _currentUsername = currentUsername;
+        _currentUserId = currentUserId;
 
         LoadVersionsCommand = new RelayCommand(async () => await LoadVersionsAsync());
         DownloadVersionCommand = new RelayCommand(param =>
@@ -158,7 +169,15 @@ public sealed class VersionHistoryViewModel : ViewModelBase
 
             foreach (var item in ordered)
             {
-                var uiItem = new UiVersionItem(item, isCurrent: item.Version == maxVer);
+                string? creatorDisplay = null;
+                if (!string.IsNullOrWhiteSpace(_currentUsername) &&
+                    (string.Equals(item.CreatedBy, _currentUserId, StringComparison.Ordinal)
+                     || string.Equals(item.CreatedBy, _currentUsername, StringComparison.OrdinalIgnoreCase)))
+                {
+                    creatorDisplay = $"{_currentUsername} (Bạn)";
+                }
+
+                var uiItem = new UiVersionItem(item, isCurrent: item.Version == maxVer, createdByDisplay: creatorDisplay);
                 Versions.Add(uiItem);
             }
 

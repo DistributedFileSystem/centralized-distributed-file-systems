@@ -1,3 +1,4 @@
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -25,20 +26,25 @@ public partial class TransferManagerView : UserControl
 
         var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Chọn tệp cục bộ để tải lên DFS",
-            AllowMultiple = false
+            Title = "Chọn một hoặc nhiều tệp cục bộ để tải lên DFS",
+            AllowMultiple = true
         });
 
         if (files.Count == 0) return;
 
-        var localPath = files[0].TryGetLocalPath();
-        if (string.IsNullOrWhiteSpace(localPath))
+        var localPaths = files
+            .Select(f => f.TryGetLocalPath())
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Cast<string>()
+            .ToList();
+
+        if (localPaths.Count == 0)
         {
-            vm.SetUploadLocalPath(null, "Không thể truy xuất đường dẫn tệp cục bộ đã chọn.");
+            vm.SetUploadLocalFiles([], "Không thể truy xuất đường dẫn tệp cục bộ đã chọn.");
             return;
         }
 
-        vm.SetUploadLocalPath(localPath);
+        vm.SetUploadLocalFiles(localPaths);
     }
 }
 

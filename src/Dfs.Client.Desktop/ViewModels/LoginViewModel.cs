@@ -150,14 +150,14 @@ public sealed class LoginViewModel : ViewModelBase
             {
                 ErrorCode.Unauthorized => "Tên đăng nhập hoặc mật khẩu không chính xác.",
                 ErrorCode.Forbidden => "Tài khoản của bạn đã bị Quản trị viên vô hiệu hóa.",
-                ErrorCode.VersionMismatch => "Phiên bản giao thức của ứng dụng không tương thích với máy chủ Metadata.",
-                ErrorCode.Unavailable => $"Máy chủ Metadata tại {_endpoint} hiện không khả dụng. Vui lòng kiểm tra lại dịch vụ.",
-                _ => $"Lỗi xác thực: {ex.Message} ({ex.Code})"
+                ErrorCode.VersionMismatch => "Phiên bản ứng dụng không tương thích với máy chủ. Vui lòng cập nhật ứng dụng.",
+                ErrorCode.Unavailable => $"Không thể kết nối tới hệ thống máy chủ ({_endpoint}). Vui lòng kiểm tra kết nối mạng hoặc thử lại sau.",
+                _ => $"Không thể đăng nhập: {ex.Message}"
             };
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Không thể kết nối tới máy chủ Metadata tại {_endpoint}. Vui lòng kiểm tra lại mạng LAN hoặc tường lửa. Chi tiết: {ex.Message}";
+            ErrorMessage = $"Không thể kết nối tới máy chủ ({_endpoint}). Vui lòng kiểm tra mạng nội bộ hoặc thử lại sau. Chi tiết: {ex.Message}";
         }
         finally
         {

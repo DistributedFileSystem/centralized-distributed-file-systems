@@ -22,6 +22,9 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
     public string RoleBadgeText => HasAdminPanelAccess
         ? "SYSTEM ADMIN"
         : (CanViewAudit || CanViewCluster ? "AUDITOR" : "USER");
+    public string DisplayRoleBadgeText => HasAdminPanelAccess
+        ? "Quản trị viên"
+        : (CanViewAudit || CanViewCluster ? "Kiểm toán viên" : "Thành viên");
 
     public AdminPanelViewModel AdminPanelVm { get; }
     public ClusterStatusViewModel ClusterStatusVm { get; }

@@ -53,11 +53,38 @@ public sealed class AdminPanelViewModel : ViewModelBase
     private UiAdminOption? _selectedGrantPathOption;
     private string _grantPath = "";
 
+    // Revoke Grant Confirmation
+    private bool _isRevokeGrantConfirmOpen;
+    private UiGrantItem? _pendingRevokeGrant;
+
+    // Delete Group Confirmation
+    private bool _isDeleteGroupConfirmOpen;
+    private UiGroupItem? _pendingDeleteGroup;
+
+    private static readonly IReadOnlyDictionary<string, string> PermissionDisplayNames = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [Permission.UserManage] = "Quản lý người dùng",
+        [Permission.GroupManage] = "Quản lý nhóm",
+        [Permission.RoleManage] = "Quản lý vai trò & phân quyền",
+        [Permission.ClusterView] = "Xem trạng thái cụm",
+        [Permission.ClusterManage] = "Quản trị cụm",
+        [Permission.AuditView] = "Xem nhật ký hệ thống",
+        [Permission.ItemList] = "Xem danh sách",
+        [Permission.FileRead] = "Đọc / tải xuống tệp",
+        [Permission.FileWrite] = "Tải lên / ghi tệp",
+        [Permission.ItemCreate] = "Tạo thư mục",
+        [Permission.ItemRename] = "Đổi tên / di chuyển",
+        [Permission.ItemDelete] = "Xóa",
+        [Permission.ItemShare] = "Chia sẻ / cấp quyền",
+        [Permission.VersionManage] = "Quản lý phiên bản"
+    };
+
     public ObservableCollection<UiUserItem> Users { get; } = [];
     public ObservableCollection<UiGroupItem> Groups { get; } = [];
     public ObservableCollection<UiGrantItem> Grants { get; } = [];
     public ObservableCollection<UiAdminOption> CreateUserGroupOptions { get; } = [];
     public ObservableCollection<UiAdminOption> GrantSubjectOptions { get; } = [];
+    public ObservableCollection<UiRoleItem> GrantRoleOptions { get; } = [];
     public IReadOnlyList<string> GrantSubjectTypes { get; } = ["User", "Group"];
 
     private string _searchUserQuery = "";
@@ -314,6 +341,23 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
     public bool IsFilteredGrantsEmpty => !FilteredGrants.Any();
 
+    // Grant summary statistics
+    public int TotalGrantsCount => Grants.Count;
+    public int SystemGrantsCount => Grants.Count(g => g.IsSystemScope);
+    public int FolderGrantsCount => Grants.Count(g => !g.IsSystemScope);
+    public int GrantSubjectsCount => Grants
+        .Select(g => $"{g.SubjectType}:{g.SubjectId ?? g.Subject}")
+        .Distinct(StringComparer.Ordinal)
+        .Count();
+
+    private void NotifyGrantStats()
+    {
+        OnPropertyChanged(nameof(TotalGrantsCount));
+        OnPropertyChanged(nameof(SystemGrantsCount));
+        OnPropertyChanged(nameof(FolderGrantsCount));
+        OnPropertyChanged(nameof(GrantSubjectsCount));
+    }
+
     public UiGroupItem? SelectedGroup
     {
         get => _selectedGroup;
@@ -322,11 +366,23 @@ public sealed class AdminPanelViewModel : ViewModelBase
             if (SetProperty(ref _selectedGroup, value))
             {
                 OnPropertyChanged(nameof(HasSelectedGroup));
+                OnPropertyChanged(nameof(SelectedGroupGrants));
+                OnPropertyChanged(nameof(HasSelectedGroupGrants));
             }
         }
     }
 
     public bool HasSelectedGroup => _selectedGroup != null;
+
+    public IReadOnlyList<UiGrantItem> SelectedGroupGrants => _selectedGroup is null
+        ? []
+        : Grants.Where(g =>
+                g.IsGroupGrant &&
+                (string.Equals(g.SubjectId, _selectedGroup.Id, StringComparison.Ordinal)
+                 || string.Equals(g.SubjectCleanName, _selectedGroup.Name, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+    public bool HasSelectedGroupGrants => SelectedGroupGrants.Count > 0;
 
     public int TotalUsersCount => Users.Count;
     public int ActiveUsersCount => Users.Count(u => !u.Disabled);
@@ -373,10 +429,21 @@ public sealed class AdminPanelViewModel : ViewModelBase
         {
             if (SetProperty(ref _grantSubjectType, value))
             {
+                OnPropertyChanged(nameof(IsGrantSubjectGroup));
+                OnPropertyChanged(nameof(GrantSubjectUserBackground));
+                OnPropertyChanged(nameof(GrantSubjectUserForeground));
+                OnPropertyChanged(nameof(GrantSubjectGroupBackground));
+                OnPropertyChanged(nameof(GrantSubjectGroupForeground));
                 RebuildGrantSubjectOptions();
             }
         }
     }
+
+    public bool IsGrantSubjectGroup => string.Equals(_grantSubjectType?.Trim(), "Group", StringComparison.OrdinalIgnoreCase);
+    public string GrantSubjectUserBackground => IsGrantSubjectGroup ? "Transparent" : "#0284C7";
+    public string GrantSubjectUserForeground => IsGrantSubjectGroup ? "#334155" : "#FFFFFF";
+    public string GrantSubjectGroupBackground => IsGrantSubjectGroup ? "#7C3AED" : "Transparent";
+    public string GrantSubjectGroupForeground => IsGrantSubjectGroup ? "#FFFFFF" : "#334155";
 
     public string GrantSubjectId
     {
@@ -425,9 +492,26 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 OnPropertyChanged(nameof(IsGrantPathEnabled));
                 OnPropertyChanged(nameof(GrantPathHint));
                 OnPropertyChanged(nameof(CanConfirmCreateGrant));
+                OnPropertyChanged(nameof(SelectedGrantRolePermissionLabels));
+                OnPropertyChanged(nameof(HasSelectedGrantRolePermissions));
+                OnPropertyChanged(nameof(SelectedGrantRoleSummary));
             }
         }
     }
+
+    public IReadOnlyList<string> SelectedGrantRolePermissionLabels => _selectedGrantRole is null
+        ? []
+        : _selectedGrantRole.Permissions
+            .Select(p => PermissionDisplayNames.TryGetValue(p, out var label) ? label : p)
+            .ToList();
+
+    public bool HasSelectedGrantRolePermissions => SelectedGrantRolePermissionLabels.Count > 0;
+
+    public string SelectedGrantRoleSummary => _selectedGrantRole is null
+        ? "Chưa chọn vai trò."
+        : _selectedGrantRole.Scope == RoleScope.System
+            ? $"Vai trò '{_selectedGrantRole.Name}' áp dụng trên toàn hệ thống, gồm {_selectedGrantRole.Permissions.Count} quyền:"
+            : $"Vai trò '{_selectedGrantRole.Name}' áp dụng cho thư mục được chọn và toàn bộ thư mục con, gồm {_selectedGrantRole.Permissions.Count} quyền:";
 
     public ObservableCollection<UiAdminOption> GrantPathOptions { get; } = [];
     public bool HasGrantPathOptions => GrantPathOptions.Count > 0;
@@ -462,6 +546,52 @@ public sealed class AdminPanelViewModel : ViewModelBase
         }
     }
 
+    // Revoke Grant Confirmation Props
+    public bool IsRevokeGrantConfirmOpen
+    {
+        get => _isRevokeGrantConfirmOpen;
+        set => SetProperty(ref _isRevokeGrantConfirmOpen, value);
+    }
+
+    public UiGrantItem? PendingRevokeGrant
+    {
+        get => _pendingRevokeGrant;
+        private set
+        {
+            if (SetProperty(ref _pendingRevokeGrant, value))
+            {
+                OnPropertyChanged(nameof(RevokeGrantConfirmMessage));
+            }
+        }
+    }
+
+    public string RevokeGrantConfirmMessage => _pendingRevokeGrant is null
+        ? ""
+        : $"Thu hồi vai trò '{_pendingRevokeGrant.RoleDisplay}' của {_pendingRevokeGrant.SubjectTypeLabel.ToLowerInvariant()} '{_pendingRevokeGrant.SubjectCleanName}' trên '{_pendingRevokeGrant.TargetDisplay}'?";
+
+    // Delete Group Confirmation Props
+    public bool IsDeleteGroupConfirmOpen
+    {
+        get => _isDeleteGroupConfirmOpen;
+        set => SetProperty(ref _isDeleteGroupConfirmOpen, value);
+    }
+
+    public UiGroupItem? PendingDeleteGroup
+    {
+        get => _pendingDeleteGroup;
+        private set
+        {
+            if (SetProperty(ref _pendingDeleteGroup, value))
+            {
+                OnPropertyChanged(nameof(DeleteGroupConfirmMessage));
+            }
+        }
+    }
+
+    public string DeleteGroupConfirmMessage => _pendingDeleteGroup is null
+        ? ""
+        : $"Bạn có chắc chắn muốn xóa nhóm '{_pendingDeleteGroup.Name}' ({_pendingDeleteGroup.Members.Count} thành viên)? Các quyền đã cấp cho nhóm này sẽ không còn hiệu lực.";
+
     // Commands
     public ICommand RefreshCommand { get; }
     public ICommand DismissStatusCommand { get; }
@@ -481,6 +611,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ICommand ConfirmCreateGroupCommand { get; }
     public ICommand CancelCreateGroupCommand { get; }
     public ICommand DeleteGroupCommand { get; }
+    public ICommand ConfirmDeleteGroupCommand { get; }
+    public ICommand CancelDeleteGroupCommand { get; }
+    public ICommand GoToGrantsFromGroupCommand { get; }
 
     public ICommand OpenAddMemberDialogCommand { get; }
     public ICommand ConfirmAddMemberCommand { get; }
@@ -490,9 +623,12 @@ public sealed class AdminPanelViewModel : ViewModelBase
     // Grant Commands
     public ICommand OpenCreateGrantDialogCommand { get; }
     public ICommand SetGrantFilterCommand { get; }
+    public ICommand SetGrantSubjectTypeCommand { get; }
     public ICommand ConfirmCreateGrantCommand { get; }
     public ICommand CancelCreateGrantCommand { get; }
     public ICommand RevokeGrantCommand { get; }
+    public ICommand ConfirmRevokeGrantCommand { get; }
+    public ICommand CancelRevokeGrantCommand { get; }
 
     public AdminPanelViewModel(IDfsClient client, bool canManageRoles = true)
     {
@@ -540,13 +676,38 @@ public sealed class AdminPanelViewModel : ViewModelBase
         });
         ConfirmCreateGroupCommand = new RelayCommand(async () => await ExecuteCreateGroupAsync());
         CancelCreateGroupCommand = new RelayCommand(() => IsCreateGroupDialogOpen = false);
-        DeleteGroupCommand = new RelayCommand(async param =>
+        DeleteGroupCommand = new RelayCommand(param =>
         {
             var target = param as UiGroupItem ?? SelectedGroup;
             if (target != null)
             {
+                PendingDeleteGroup = target;
+                IsDeleteGroupConfirmOpen = true;
+            }
+        });
+        ConfirmDeleteGroupCommand = new RelayCommand(async () =>
+        {
+            var target = PendingDeleteGroup;
+            IsDeleteGroupConfirmOpen = false;
+            PendingDeleteGroup = null;
+            if (target != null)
+            {
                 await ExecuteDeleteGroupAsync(target);
             }
+        });
+        CancelDeleteGroupCommand = new RelayCommand(() =>
+        {
+            IsDeleteGroupConfirmOpen = false;
+            PendingDeleteGroup = null;
+        });
+        GoToGrantsFromGroupCommand = new RelayCommand(() =>
+        {
+            if (SelectedGroup != null)
+            {
+                GrantFilter = "group";
+                SearchGrantQuery = SelectedGroup.Name;
+            }
+            SelectedTabIndex = 2;
         });
 
         OpenAddMemberDialogCommand = new RelayCommand(param =>
@@ -587,11 +748,37 @@ public sealed class AdminPanelViewModel : ViewModelBase
         });
         ConfirmCreateGrantCommand = new RelayCommand(async () => await ExecuteCreateGrantAsync());
         CancelCreateGrantCommand = new RelayCommand(() => IsCreateGrantDialogOpen = false);
-
-        RevokeGrantCommand = new RelayCommand(async param =>
+        SetGrantSubjectTypeCommand = new RelayCommand(param =>
         {
-            if (param is UiGrantItem grant) await ExecuteRevokeGrantAsync(grant);
+            if (param is string subjectType)
+            {
+                GrantSubjectType = subjectType;
+            }
         });
+
+        RevokeGrantCommand = new RelayCommand(param =>
+        {
+            if (param is UiGrantItem grant) RequestRevokeGrant(grant);
+        });
+        ConfirmRevokeGrantCommand = new RelayCommand(async () =>
+        {
+            var grant = PendingRevokeGrant;
+            IsRevokeGrantConfirmOpen = false;
+            PendingRevokeGrant = null;
+            if (grant != null) await ExecuteRevokeGrantAsync(grant);
+        });
+        CancelRevokeGrantCommand = new RelayCommand(() =>
+        {
+            IsRevokeGrantConfirmOpen = false;
+            PendingRevokeGrant = null;
+        });
+
+        Grants.CollectionChanged += (_, _) =>
+        {
+            NotifyGrantStats();
+            OnPropertyChanged(nameof(SelectedGroupGrants));
+            OnPropertyChanged(nameof(HasSelectedGroupGrants));
+        };
 
         if (IsDemoFakeClient(_client))
         {
@@ -659,7 +846,15 @@ public sealed class AdminPanelViewModel : ViewModelBase
         {
             rawGrants = await _client.ListGrantsAsync();
             _grantsAreFallback = false;
-            RebuildGrantsWithDisplayNames(rawGrants);
+            var itemGrants = await LoadItemGrantsAsync();
+            var mergedGrants = rawGrants
+                .Concat(itemGrants)
+                .GroupBy(g => g.Id, StringComparer.Ordinal)
+                .Select(group => group.First())
+                .OrderBy(g => g.Path is null ? 0 : 1)
+                .ThenBy(g => g.Path, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            RebuildGrantsWithDisplayNames(mergedGrants);
         }
         catch (NotSupportedException) { }
         catch (Exception ex)
@@ -689,12 +884,13 @@ public sealed class AdminPanelViewModel : ViewModelBase
             await RoleEditorVm.LoadRolesAsync();
         }
 
+        RebuildGrantRoleOptions();
         await LoadGrantPathOptionsAsync();
 
         GrantSubjectType = "User";
         RebuildGrantSubjectOptions();
-        SelectedGrantRole = RoleEditorVm.Roles.FirstOrDefault(r => r.Id == BuiltInRoles.EditorId)
-            ?? RoleEditorVm.Roles.FirstOrDefault();
+        SelectedGrantRole = GrantRoleOptions.FirstOrDefault(r => r.Id == BuiltInRoles.EditorId)
+            ?? GrantRoleOptions.FirstOrDefault();
         if (SelectedGrantRole == null)
         {
             GrantRoleId = BuiltInRoles.EditorId;
@@ -761,6 +957,63 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
         OnPropertyChanged(nameof(HasGrantPathOptions));
         OnPropertyChanged(nameof(CanConfirmCreateGrant));
+    }
+
+    /// <summary>
+    /// Backend ListGrants without a path only returns system-scope grants (item_id IS NULL),
+    /// so folder-scope grants must be fetched per folder and merged on the client.
+    /// </summary>
+    private async Task<IReadOnlyList<GrantInfo>> LoadItemGrantsAsync()
+    {
+        await LoadGrantPathOptionsAsync();
+        var itemGrants = new List<GrantInfo>();
+        foreach (var folder in GrantPathOptions.ToList())
+        {
+            try
+            {
+                itemGrants.AddRange(await _client.ListGrantsAsync(folder.Id));
+            }
+            catch (NotSupportedException)
+            {
+                break;
+            }
+            catch (Exception)
+            {
+                // Folder may have been removed or is not shareable; skip it and keep the rest.
+            }
+        }
+
+        return itemGrants;
+    }
+
+    private void RebuildGrantRoleOptions()
+    {
+        var previous = SelectedGrantRole;
+        GrantRoleOptions.Clear();
+        foreach (var role in RoleEditorVm.Roles
+                     .OrderBy(r => r.Scope == RoleScope.System ? 1 : 0)
+                     .ThenBy(r => r.BuiltIn ? 0 : 1)
+                     .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            GrantRoleOptions.Add(role);
+        }
+
+        if (previous != null && GrantRoleOptions.Contains(previous))
+        {
+            SelectedGrantRole = previous;
+        }
+    }
+
+    private void RequestRevokeGrant(UiGrantItem grant)
+    {
+        if (!grant.CanRevoke)
+        {
+            SetStatus("Không thể thu hồi quyền kế thừa từ thư mục cha.", isError: true);
+            return;
+        }
+
+        PendingRevokeGrant = grant;
+        IsRevokeGrantConfirmOpen = true;
     }
 
     private async Task ExecuteDeleteGroupAsync(UiGroupItem group)
@@ -865,7 +1118,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             ResolveUserAndGroupDisplayNames();
             RebuildGrantSubjectOptions();
             NotifyListStates();
-            SetStatus($"Đã tạo người dùng '{username}' thành công (Mật khẩu PBKDF2).", isError: false);
+            SetStatus($"Đã tạo người dùng '{username}' thành công. Bạn có thể tạo thư mục riêng trong Trình duyệt tệp và cấp quyền tại mục Phân quyền truy cập.", isError: false);
         }
         catch (Exception ex)
         {
@@ -1045,9 +1298,21 @@ public sealed class AdminPanelViewModel : ViewModelBase
             return;
         }
 
-        IsCreateGrantDialogOpen = false;
         var isSystemRole = SelectedGrantRole?.Scope == RoleScope.System;
         var path = isSystemRole || string.IsNullOrWhiteSpace(GrantPath) ? null : GrantPath.Trim();
+
+        var duplicate = Grants.FirstOrDefault(g =>
+            g.SubjectType == subjectType
+            && string.Equals(g.SubjectId, subjectId, StringComparison.Ordinal)
+            && string.Equals(g.RoleId, GrantRoleId, StringComparison.Ordinal)
+            && string.Equals(g.IsSystemScope ? "" : g.TargetPath, path ?? "", StringComparison.OrdinalIgnoreCase));
+        if (duplicate != null)
+        {
+            SetStatus($"Quyền '{duplicate.RoleDisplay}' của '{duplicate.SubjectCleanName}' trên '{duplicate.TargetDisplay}' đã tồn tại.", isError: true);
+            return;
+        }
+
+        IsCreateGrantDialogOpen = false;
 
         try
         {
@@ -1257,6 +1522,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsGrantsEmpty));
         OnPropertyChanged(nameof(FilteredGrants));
         OnPropertyChanged(nameof(IsFilteredGrantsEmpty));
+        OnPropertyChanged(nameof(HasSelectedGroupGrants));
+        OnPropertyChanged(nameof(SelectedGroupGrants));
         OnPropertyChanged(nameof(TotalUsersCount));
         OnPropertyChanged(nameof(ActiveUsersCount));
         OnPropertyChanged(nameof(DisabledUsersCount));

@@ -16,6 +16,9 @@ public sealed class UserShellViewModel : ViewModelBase
     public UserRef CurrentUser { get; }
     public bool IsSystemAdmin { get; }
     public string RoleBadgeText { get; }
+    public string DisplayRoleBadgeText => IsSystemAdmin
+        ? "Quản trị viên"
+        : (string.Equals(RoleBadgeText, "AUDITOR", StringComparison.OrdinalIgnoreCase) ? "Kiểm toán viên" : "Thành viên");
     public bool CanSwitchToAdmin { get; }
 
     public string ActiveTab
@@ -59,7 +62,8 @@ public sealed class UserShellViewModel : ViewModelBase
         bool isSystemAdmin = false,
         string roleBadgeText = "USER",
         bool canSwitchToAdmin = false,
-        Action? onSwitchToAdminShell = null)
+        Action? onSwitchToAdminShell = null,
+        bool? canInspectInfrastructure = null)
     {
         _client = client;
         CurrentUser = user;
@@ -69,7 +73,8 @@ public sealed class UserShellViewModel : ViewModelBase
         CanSwitchToAdmin = canSwitchToAdmin && onSwitchToAdminShell is not null;
         _onSwitchToAdminShell = onSwitchToAdminShell;
 
-        FileBrowserVm = new FileBrowserViewModel(_client, user, isSystemAdmin, onSwitchToAdminShell);
+        var inspectInfra = canInspectInfrastructure ?? (isSystemAdmin || canSwitchToAdmin);
+        FileBrowserVm = new FileBrowserViewModel(_client, user, isSystemAdmin, onSwitchToAdminShell, inspectInfra);
         TransferManagerVm = new TransferManagerViewModel(_client);
 
         FileBrowserVm.DownloadRequested = item =>
@@ -88,6 +93,7 @@ public sealed class UserShellViewModel : ViewModelBase
         {
             TransferManagerVm.QueueNewUpload(fileName, destinationFolder, sizeBytes, baseVersion, localFilePath);
         };
+        FileBrowserVm.NavigateToTransfersRequested = NavigateToTransfers;
 
         _currentPage = FileBrowserVm;
 
@@ -98,15 +104,17 @@ public sealed class UserShellViewModel : ViewModelBase
             await FileBrowserVm.LoadDirectoryAsync(FileBrowserVm.CurrentPath);
         });
 
-        NavigateTransfersCommand = new RelayCommand(() =>
-        {
-            ActiveTab = "transfers";
-            CurrentPage = TransferManagerVm;
-        });
+        NavigateTransfersCommand = new RelayCommand(NavigateToTransfers);
 
         SwitchToAdminCommand = new RelayCommand(() => _onSwitchToAdminShell?.Invoke());
         LogoutCommand = new RelayCommand(() => _onLogout());
 
         _ = FileBrowserVm.LoadInitialWorkspaceAsync();
+    }
+
+    private void NavigateToTransfers()
+    {
+        ActiveTab = "transfers";
+        CurrentPage = TransferManagerVm;
     }
 }

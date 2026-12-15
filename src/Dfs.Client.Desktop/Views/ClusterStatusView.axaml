@@ -12,11 +12,12 @@
         <!-- 1. Header & Refresh Controls -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
             <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="Trạng thái cụm lưu trữ"
+                <TextBlock Text="Trạng thái cụm máy chủ"
                            FontSize="20"
                            FontWeight="Bold"
                            Foreground="#0F172A" />
-                <TextBlock Text="{Binding MetadataSectionSubtitle}"
+                <TextBlock Text="{Binding DisplayMetadataSectionSubtitle}"
+                           ToolTip.Tip="{Binding MetadataSectionSubtitle}"
                            FontSize="12"
                            Foreground="#64748B" />
             </StackPanel>
@@ -161,14 +162,14 @@
                     Padding="14,12"
                     Margin="0,0,10,0">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="DATA SERVERS" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
-                    <TextBlock Text="{Binding ServerCountSummary}" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
+                    <TextBlock Text="MÁY CHỦ LƯU TRỮ (DATA SERVERS)" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                    <TextBlock Text="{Binding DisplayServerCountSummary}" ToolTip.Tip="{Binding ServerCountSummary}" FontSize="16" FontWeight="Bold" Foreground="#0F172A" />
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <Border Background="#DCFCE7" CornerRadius="4" Padding="6,2">
-                            <TextBlock Text="{Binding AliveBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="#166534" />
+                            <TextBlock Text="{Binding DisplayAliveBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="#166534" />
                         </Border>
                         <Border Background="#FEE2E2" CornerRadius="4" Padding="6,2" IsVisible="{Binding HasDeadServers}">
-                            <TextBlock Text="{Binding DeadBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="#991B1B" />
+                            <TextBlock Text="{Binding DisplayDeadBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="#991B1B" />
                         </Border>
                     </StackPanel>
                 </StackPanel>
@@ -213,9 +214,9 @@
                     Padding="14,12"
                     Margin="0,0,10,0">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="TỔNG SỐ KHỐI (CHUNKS)" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                    <TextBlock Text="DỮ LIỆU ĐÃ LƯU (CHUNKS)" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
                     <TextBlock Text="{Binding TotalChunksText}" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
-                    <TextBlock Text="{Binding ChunksSubtitle}" FontSize="11" Foreground="#64748B" />
+                    <TextBlock Text="{Binding DisplayChunksSubtitle}" ToolTip.Tip="{Binding ChunksSubtitle}" FontSize="11" Foreground="#64748B" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
 
@@ -227,7 +228,7 @@
                     CornerRadius="8"
                     Padding="14,12">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="METADATA CLUSTER" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                    <TextBlock Text="MÁY CHỦ ĐIỀU PHỐI (METADATA)" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
                     <TextBlock Text="{Binding MetadataClusterSummaryText}" FontSize="14" FontWeight="Bold" Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding LastUpdatedText}" FontSize="11" Foreground="#64748B" />
                 </StackPanel>
@@ -239,7 +240,7 @@
                     Spacing="8"
                     Margin="0,0,0,16"
                     IsVisible="{Binding HasMetadataNodes}">
-            <TextBlock Text="CỤM METADATA NODES (RAFT QUORUM)"
+            <TextBlock Text="CỤM MÁY CHỦ ĐIỀU PHỐI (METADATA · RAFT QUORUM)"
                        FontSize="11"
                        FontWeight="Bold"
                        Foreground="#475569" />
@@ -274,7 +275,8 @@
                                                 CornerRadius="4"
                                                 Padding="8,3"
                                                 VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding RoleText}"
+                                            <TextBlock Text="{Binding DisplayRoleText}"
+                                                       ToolTip.Tip="{Binding RoleText}"
                                                        FontSize="10"
                                                        FontWeight="Bold"
                                                        Foreground="{Binding RoleBadgeForeground}" />
@@ -283,7 +285,8 @@
                                                 CornerRadius="4"
                                                 Padding="8,3"
                                                 VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding HealthText}"
+                                            <TextBlock Text="{Binding DisplayHealthText}"
+                                                       ToolTip.Tip="{Binding HealthText}"
                                                        FontSize="10"
                                                        FontWeight="Bold"
                                                        Foreground="{Binding HealthBadgeForeground}" />
@@ -295,7 +298,8 @@
                                            FontFamily="Consolas, Cascadia Mono, monospace"
                                            Foreground="#334155"
                                            TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding TermText}"
+                                <TextBlock Text="{Binding DisplayTermText}"
+                                           ToolTip.Tip="{Binding TermText}"
                                            FontSize="11"
                                            FontWeight="SemiBold"
                                            Foreground="#475569" />
@@ -314,12 +318,12 @@
                 CornerRadius="6,6,0,0"
                 Padding="16,10">
             <Grid ColumnDefinitions="1.2*,2*,1.2*,2.8*,1.1*,1.3*">
-                <TextBlock Grid.Column="0" Text="Node ID" FontWeight="Bold" FontSize="12" Foreground="#334155" />
-                <TextBlock Grid.Column="1" Text="Địa chỉ (IP:Port)" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="0" Text="Tên máy chủ" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="1" Text="Địa chỉ mạng" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="2" Text="Trạng thái" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="3" Text="Dung lượng (Trống / Tổng)" FontWeight="Bold" FontSize="12" Foreground="#334155" />
-                <TextBlock Grid.Column="4" Text="Số chunk" FontWeight="Bold" FontSize="12" Foreground="#334155" TextAlignment="Right" />
-                <TextBlock Grid.Column="5" Text="Nhịp tim cuối" FontWeight="Bold" FontSize="12" Foreground="#334155" TextAlignment="Right" />
+                <TextBlock Grid.Column="4" Text="Số phần tệp" FontWeight="Bold" FontSize="12" Foreground="#334155" TextAlignment="Right" />
+                <TextBlock Grid.Column="5" Text="Tín hiệu cuối" FontWeight="Bold" FontSize="12" Foreground="#334155" TextAlignment="Right" />
             </Grid>
         </Border>
 
@@ -363,7 +367,8 @@
                                                 Padding="8,3"
                                                 HorizontalAlignment="Left"
                                                 VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding StatusText}"
+                                            <TextBlock Text="{Binding DisplayStatusText}"
+                                                       ToolTip.Tip="{Binding StatusText}"
                                                        FontSize="11"
                                                        FontWeight="Bold"
                                                        Foreground="{Binding StatusBadgeForeground}" />
@@ -421,7 +426,7 @@
                             VerticalAlignment="Center"
                             Spacing="8"
                             IsVisible="{Binding HasNoServers}">
-                    <TextBlock Text="🖥️" FontSize="32" HorizontalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconServer}" Width="32" Height="32" Foreground="#94A3B8" HorizontalAlignment="Center" />
                     <TextBlock Text="Chưa có Data Server nào đăng ký với Metadata Server."
                                FontSize="14"
                                FontWeight="SemiBold"
@@ -445,7 +450,7 @@
                 Margin="0,12,0,0">
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0"
-                           Text="Ghi chú: Cụm Metadata vận hành theo Raft quorum; khi Leader thay đổi, client tự động chuyển hướng qua NotLeader. Data Server quá 9 giây (3 chu kỳ heartbeat) không phản hồi sẽ chuyển sang trạng thái DEAD."
+                           Text="Giải thích: Máy chủ điều phối (Leader) xử lý mọi thao tác tạo/sửa/xóa và đồng bộ sang các máy dự phòng (Follower) theo chuẩn Raft. Nếu máy chủ chính gặp sự cố, hệ thống tự bầu máy mới thay thế miễn còn tối thiểu 2/3 máy sống. Máy lưu trữ (Data Server) quá 9 giây không phản hồi sẽ chuyển sang Mất kết nối."
                            FontSize="11"
                            Foreground="#64748B"
                            TextWrapping="Wrap"

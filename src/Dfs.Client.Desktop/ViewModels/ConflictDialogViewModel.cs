@@ -191,8 +191,11 @@ public sealed class ConflictDialogViewModel : ViewModelBase
     public bool CanRequestReload => IsReloadSelected && !IsSubmitting && !IsReloadConfirmationVisible;
     public bool CanConfirmReload => IsReloadSelected && !IsSubmitting && IsReloadConfirmationVisible;
 
+    public string DisplayConflictMessage =>
+        "Trong lúc bạn chuẩn bị tải tệp lên, người khác đã cập nhật tệp này lên phiên bản mới hơn. Hệ thống tạm dừng để tránh ghi đè mất dữ liệu của bạn hoặc người khác.";
+
     public string ReloadWarningText =>
-        $"Hủy bỏ dữ liệu bạn vừa tải lên và tải phiên bản {ServerVersionText} của '{ServerAuthorText}' về máy. Các thay đổi cục bộ chưa lưu sẽ bị thay thế.";
+        $"Hủy bỏ thay đổi bạn vừa tải lên và lấy phiên bản {ServerVersionText} của '{ServerAuthorText}' về máy.";
 
     public ICommand SelectSaveAsCopyCommand { get; }
     public ICommand SelectReloadCommand { get; }

@@ -51,7 +51,7 @@
                                            FontSize="16"
                                            FontWeight="Bold"
                                            Foreground="#F8FAFC" />
-                                <TextBlock Text="Lưu trữ tệp cá nhân"
+                                <TextBlock Text="Kho lưu trữ tệp dùng chung"
                                            FontSize="11"
                                            Foreground="#38BDF8"
                                            FontWeight="SemiBold" />
@@ -93,7 +93,7 @@
                         <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
                             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                                 <PathIcon Data="{StaticResource IconTransfer}" Width="15" Height="15" Foreground="#F8FAFC" VerticalAlignment="Center" />
-                                <TextBlock Text="Quản lý truyền tải"
+                                <TextBlock Text="Tiến độ tải tệp"
                                            Foreground="#F8FAFC"
                                            FontSize="13"
                                            FontWeight="SemiBold"
@@ -129,7 +129,7 @@
                             Cursor="Hand">
                         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                             <PathIcon Data="{StaticResource IconShield}" Width="15" Height="15" Foreground="#C084FC" VerticalAlignment="Center" />
-                            <TextBlock Text="Bảng quản trị (Admin)" Foreground="#C084FC" VerticalAlignment="Center" />
+                            <TextBlock Text="Bảng điều khiển quản trị" Foreground="#C084FC" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -162,7 +162,8 @@
                                        Foreground="#F8FAFC"
                                        TextTrimming="CharacterEllipsis" />
                             <Border Background="#1E293B" CornerRadius="4" Padding="5,2" HorizontalAlignment="Left">
-                                <TextBlock Text="{Binding RoleBadgeText}"
+                                <TextBlock Text="{Binding DisplayRoleBadgeText}"
+                                           ToolTip.Tip="{Binding RoleBadgeText}"
                                            FontSize="9.5"
                                            Foreground="#38BDF8"
                                            FontWeight="SemiBold"

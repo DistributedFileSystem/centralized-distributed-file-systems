@@ -134,9 +134,17 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
         ? $"Cụm Raft {MetadataNodes.Count} Metadata Nodes (Quorum {(MetadataNodes.Count / 2) + 1}/{MetadataNodes.Count})"
         : "Chế độ Stage 1 (1 Metadata Server)";
 
+    public string DisplayMetadataSectionSubtitle => MetadataNodes.Count > 0
+        ? $"Cụm {MetadataNodes.Count} máy chủ điều phối (Raft) — Cần tối thiểu {(MetadataNodes.Count / 2) + 1}/{MetadataNodes.Count} máy chủ hoạt động để tiếp nhận ghi"
+        : "Chế độ đơn nút (1 máy chủ điều phối)";
+
     public string ChunksSubtitle => HasMetadataNodes
         ? "Tổng bản sao chunk (Stage 2 · RF x3)"
         : "Tổng khối dữ liệu (Stage 1)";
+
+    public string DisplayChunksSubtitle => HasMetadataNodes
+        ? "Mỗi phần tệp được sao lưu 3 bản trên nhiều máy"
+        : "Tổng các phần tệp đang lưu trữ";
 
     public bool HasQuorumWarning
     {
@@ -175,6 +183,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
             if (SetProperty(ref _totalServersCount, value))
             {
                 OnPropertyChanged(nameof(ServerCountSummary));
+                OnPropertyChanged(nameof(DisplayServerCountSummary));
             }
         }
     }
@@ -187,7 +196,9 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
             if (SetProperty(ref _aliveServersCount, value))
             {
                 OnPropertyChanged(nameof(ServerCountSummary));
+                OnPropertyChanged(nameof(DisplayServerCountSummary));
                 OnPropertyChanged(nameof(AliveBadgeText));
+                OnPropertyChanged(nameof(DisplayAliveBadgeText));
             }
         }
     }
@@ -201,6 +212,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
             {
                 OnPropertyChanged(nameof(HasDeadServers));
                 OnPropertyChanged(nameof(DeadBadgeText));
+                OnPropertyChanged(nameof(DisplayDeadBadgeText));
                 OnPropertyChanged(nameof(DeadServerWarningText));
             }
         }
@@ -208,9 +220,12 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
 
     public bool HasDeadServers => _deadServersCount > 0;
     public string ServerCountSummary => $"{_aliveServersCount} / {_totalServersCount} Alive";
+    public string DisplayServerCountSummary => $"{_aliveServersCount} / {_totalServersCount} đang chạy";
     public string AliveBadgeText => $"{_aliveServersCount} Alive";
+    public string DisplayAliveBadgeText => $"{_aliveServersCount} Đang chạy";
     public string DeadBadgeText => $"{_deadServersCount} Dead";
-    public string DeadServerWarningText => $"Cảnh báo: Phát hiện {_deadServersCount} Data Server mất kết nối (Dead)!";
+    public string DisplayDeadBadgeText => $"{_deadServersCount} Mất kết nối";
+    public string DeadServerWarningText => $"Cảnh báo: Phát hiện {_deadServersCount} máy chủ lưu trữ mất kết nối — Hệ thống đang tự động sao chép bù sang máy khác.";
 
     public long TotalCapacityBytes
     {
@@ -470,7 +485,9 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(HasMetadataNodes));
         OnPropertyChanged(nameof(MetadataClusterSummaryText));
         OnPropertyChanged(nameof(MetadataSectionSubtitle));
+        OnPropertyChanged(nameof(DisplayMetadataSectionSubtitle));
         OnPropertyChanged(nameof(ChunksSubtitle));
+        OnPropertyChanged(nameof(DisplayChunksSubtitle));
         OnPropertyChanged(nameof(HasQuorumWarning));
 
         TotalServersCount = items.Count;

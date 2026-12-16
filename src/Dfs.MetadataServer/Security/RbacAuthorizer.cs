@@ -62,14 +62,16 @@ public sealed class RbacAuthorizer(IMetadataStore store) : IAuthorizer
             _ => false,
         };
 
-        // Organization isolation: System Admin manages high-level platform entities only
-        // and does NOT receive automatic wildcard permissions inside private organizations (/orgs/<slug>).
-        // Inside an organization, System Admin is evaluated strictly by their explicit organization/item grants.
-        var isInsideOrg = item is not null && item.Path.StartsWith("/orgs/", StringComparison.Ordinal);
+        // Tenant isolation: System Admin manages high-level platform entities (/, /home, /orgs) only
+        // and does NOT receive automatic wildcard permissions inside private organizations (/orgs/<slug>)
+        // or private user workspaces (/home/<user>). Inside them, System Admin is evaluated strictly by explicit grants.
+        var isTenantIsolated = item is not null &&
+            (item.Path.StartsWith("/orgs/", StringComparison.Ordinal) ||
+             item.Path.StartsWith("/home/", StringComparison.Ordinal));
 
         foreach (var grant in grants.Where(g => g.ItemId is null && BelongsToUser(g)))
         {
-            if (grant.RoleId == BuiltInRoles.AdminId && roles.ContainsKey(BuiltInRoles.AdminId) && !isInsideOrg)
+            if (grant.RoleId == BuiltInRoles.AdminId && roles.ContainsKey(BuiltInRoles.AdminId) && !isTenantIsolated)
                 return AuthorizationResult.Allow("Admin system grant.");
             if (isSystem && roles.TryGetValue(grant.RoleId, out var role) &&
                 role.Scope == RoleScope.System && role.Permissions.Contains(permission))

@@ -146,8 +146,14 @@ public sealed class NamespaceHandler
 
         var children = await _store.ListChildrenAsync(folderId, cancellationToken).ConfigureAwait(false);
         var visible = new List<ItemInfo>();
+        var isAdminContainerListing = folderId == SqliteMetadataState.HomeRootId || folderId == SqliteMetadataState.OrgsRootId;
         foreach (var child in children)
         {
+            if (isAdminContainerListing)
+            {
+                visible.Add(child);
+                continue;
+            }
             if (navigationPaths.Count > 0)
             {
                 if (navigationPaths.Contains(child.Path)) visible.Add(child);

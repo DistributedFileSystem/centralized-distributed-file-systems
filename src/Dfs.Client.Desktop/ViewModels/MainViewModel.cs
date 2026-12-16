@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Dfs.Client.Core;
@@ -269,10 +270,15 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void ExecuteLogout() => _ = ExecuteLogoutAsync();
+    private Task _pendingLogoutTask = Task.CompletedTask;
+
+    internal Task PendingLogoutTask => _pendingLogoutTask;
+
+    private void ExecuteLogout() => _pendingLogoutTask = ExecuteLogoutAsync();
 
     private async Task ExecuteLogoutAsync()
     {
+        LoginVm.IsBusy = true;
         var previousPage = _currentPage;
         _activeLogin = null;
         LoginVm.ResetForLogout();
@@ -284,13 +290,27 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             disposable.Dispose();
         }
 
+        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         try
         {
-            await _client.LogoutAsync();
+            var logoutTask = _client.LogoutAsync(timeoutCts.Token);
+            var completed = await Task.WhenAny(logoutTask, Task.Delay(TimeSpan.FromSeconds(3), timeoutCts.Token));
+            if (completed == logoutTask)
+            {
+                await logoutTask;
+            }
+            else
+            {
+                timeoutCts.Cancel();
+            }
         }
         catch
         {
-            // Ignore logout exceptions in UI
+            // Ignore logout exceptions or timeouts in UI
+        }
+        finally
+        {
+            LoginVm.IsBusy = false;
         }
     }
 }

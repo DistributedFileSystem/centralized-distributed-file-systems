@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Dfs.Client.Desktop.Models;
@@ -29,6 +30,8 @@ public sealed class AuditLogViewModel : ViewModelBase
     private bool _loadFailed;
     private string _statusMessage = "";
     private bool _statusIsError;
+    private int _loadGeneration;
+    private CancellationTokenSource? _loadCts;
 
     public ObservableCollection<UiAuditEntryItem> Entries { get; } = [];
     public ObservableCollection<UiAuditUserOption> UserFilterOptions { get; } = [];
@@ -90,13 +93,25 @@ public sealed class AuditLogViewModel : ViewModelBase
     public DateTime? FromDate
     {
         get => _fromDate;
-        set => SetProperty(ref _fromDate, value);
+        set
+        {
+            if (SetProperty(ref _fromDate, value))
+            {
+                NotifyEmptyStates();
+            }
+        }
     }
 
     public DateTime? ToDate
     {
         get => _toDate;
-        set => SetProperty(ref _toDate, value);
+        set
+        {
+            if (SetProperty(ref _toDate, value))
+            {
+                NotifyEmptyStates();
+            }
+        }
     }
 
     public string StatusFilter
@@ -278,13 +293,17 @@ public sealed class AuditLogViewModel : ViewModelBase
 
     public async Task LoadAuditAsync()
     {
-        if (IsBusy) return;
-
         if (!TryParseDateBounds(out var fromUtc, out var toUtc, out var dateError))
         {
             SetStatus(dateError, isError: true);
             return;
         }
+
+        var gen = Interlocked.Increment(ref _loadGeneration);
+        var previousCts = Interlocked.Exchange(ref _loadCts, new CancellationTokenSource());
+        try { previousCts?.Cancel(); } catch { }
+        previousCts?.Dispose();
+        var ct = _loadCts!.Token;
 
         IsBusy = true;
         _loadFailed = false;
@@ -294,9 +313,17 @@ public sealed class AuditLogViewModel : ViewModelBase
         try
         {
             await TryRefreshUserDirectoryAsync();
+            if (gen != Volatile.Read(ref _loadGeneration) || ct.IsCancellationRequested)
+            {
+                return;
+            }
 
             var userId = string.IsNullOrWhiteSpace(UserFilter) ? null : UserFilter.Trim();
-            var raw = await _client.ListAuditAsync(fromUtc, toUtc, userId, SelectedLimit);
+            var raw = await _client.ListAuditAsync(fromUtc, toUtc, userId, SelectedLimit, ct);
+            if (gen != Volatile.Read(ref _loadGeneration) || ct.IsCancellationRequested)
+            {
+                return;
+            }
 
             Entries.Clear();
             foreach (var entry in raw.OrderByDescending(e => e.Seq))
@@ -308,8 +335,13 @@ public sealed class AuditLogViewModel : ViewModelBase
             RebuildUserFilterOptions();
             NotifyEntriesChanged();
         }
+        catch (OperationCanceledException) when (gen != Volatile.Read(ref _loadGeneration))
+        {
+            // Superseded by a newer filter load.
+        }
         catch (NotSupportedException ex)
         {
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
             Debug.WriteLine($"[AuditLog] ListAuditAsync not supported: {ex}");
             if (IsDemoFakeClient(_client))
             {
@@ -324,18 +356,23 @@ public sealed class AuditLogViewModel : ViewModelBase
         }
         catch (DfsException ex)
         {
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
             Debug.WriteLine($"[AuditLog] DfsException ({ex.Code}): {ex.Message}");
             HandleLoadFailure(MapAuditErrorMessage(ex));
         }
         catch (Exception ex)
         {
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
             Debug.WriteLine($"[AuditLog] Unexpected error loading audit log: {ex}");
             HandleLoadFailure(MapAuditErrorMessage(ex));
         }
         finally
         {
-            IsBusy = false;
-            NotifyEmptyStates();
+            if (gen == Volatile.Read(ref _loadGeneration))
+            {
+                IsBusy = false;
+                NotifyEmptyStates();
+            }
         }
     }
 

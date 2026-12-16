@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Dfs.Client.Desktop.Models;
@@ -18,6 +19,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
     private bool _usersAreFallback = true;
     private bool _groupsAreFallback = true;
     private bool _grantsAreFallback = true;
+    private int _loadGeneration;
     private int _selectedTabIndex;
     private string _statusMessage = "";
     private bool _statusIsError;
@@ -959,32 +961,37 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
     public async Task LoadDataAsync()
     {
+        var gen = Interlocked.Increment(ref _loadGeneration);
         StatusMessage = "Đang đồng bộ dữ liệu quản trị từ Metadata Server...";
         StatusIsError = false;
 
         IReadOnlyList<UserInfo>? rawUsers = null;
         IReadOnlyList<GroupInfo>? rawGroups = null;
         IReadOnlyList<GrantInfo>? rawGrants = null;
+        string? orgLoadError = null;
 
         try
         {
             rawUsers = await _client.ListUsersAsync();
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
             _usersAreFallback = false;
             Users.Clear();
             foreach (var u in rawUsers) Users.Add(new UiUserItem(u));
         }
-        catch (NotSupportedException)
+        catch (NotSupportedException) when (IsFakeOrTestClient(_client))
         {
             // Demo client fallback
         }
         catch (Dfs.Shared.Messages.DfsException ex) when (ex.Code is Dfs.Shared.Messages.ErrorCode.Forbidden or Dfs.Shared.Messages.ErrorCode.Unauthorized)
         {
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
             // Regular users without user.manage still load their own Groups & Organizations
             _usersAreFallback = false;
             Users.Clear();
         }
         catch (Exception ex)
         {
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
             ClearRemainingFallbackData();
             StatusMessage = $"Lỗi đồng bộ người dùng: {ex.Message}";
             StatusIsError = true;
@@ -995,6 +1002,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
         try
         {
             rawGroups = await _client.ListGroupsAsync();
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
             _groupsAreFallback = false;
             var prevGroupId = SelectedGroup?.Id;
             Groups.Clear();
@@ -1004,6 +1012,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             {
                 var prevOrgId = SelectedOrganization?.Id;
                 var rawOrgs = await _client.ListOrganizationsAsync();
+                if (gen != Volatile.Read(ref _loadGeneration)) return;
                 Organizations.Clear();
                 foreach (var o in rawOrgs) Organizations.Add(o);
                 RoleEditorVm.EnableItemRoleManagement(Organizations.Count > 0);
@@ -1013,11 +1022,17 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 OnPropertyChanged(nameof(HasSelectedOrganization));
                 OnPropertyChanged(nameof(SelectedOrgMemberCountText));
             }
-            catch { }
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
+            catch (Exception ex)
+            {
+                if (gen != Volatile.Read(ref _loadGeneration)) return;
+                orgLoadError = $"Lỗi đồng bộ tổ chức: {ex.Message}";
+            }
         }
         catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
         catch (Exception ex)
         {
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
             ClearRemainingFallbackData();
             StatusMessage = $"Lỗi đồng bộ nhóm: {ex.Message}";
             StatusIsError = true;
@@ -1025,26 +1040,32 @@ public sealed class AdminPanelViewModel : ViewModelBase
             return;
         }
 
+        if (gen != Volatile.Read(ref _loadGeneration)) return;
+
         if (!RoleEditorVm.HasUnsavedChanges)
         {
             await RoleEditorVm.LoadRolesAsync();
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
         }
 
         try
         {
             rawGrants = await _client.ListGrantsAsync();
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
             _grantsAreFallback = false;
             RebuildGrantsWithDisplayNames(rawGrants);
         }
         catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
         catch (Dfs.Shared.Messages.DfsException ex) when (ex.Code is Dfs.Shared.Messages.ErrorCode.Forbidden or Dfs.Shared.Messages.ErrorCode.Unauthorized)
         {
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
             // Regular users without role/grant permissions skip system grant listing
             _grantsAreFallback = false;
             Grants.Clear();
         }
         catch (Exception ex)
         {
+            if (gen != Volatile.Read(ref _loadGeneration)) return;
             ClearRemainingFallbackData();
             StatusMessage = $"Lỗi đồng bộ quyền: {ex.Message}";
             StatusIsError = true;
@@ -1052,16 +1073,27 @@ public sealed class AdminPanelViewModel : ViewModelBase
             return;
         }
 
+        if (gen != Volatile.Read(ref _loadGeneration)) return;
+
         ResolveUserAndGroupDisplayNames();
         RebuildCreateUserGroupOptions();
         RebuildGrantSubjectOptions();
         NotifyListStates();
         await LoadSelectedOrgIamAsync();
 
-        StatusMessage = !RoleEditorVm.HasUnsavedChanges
-            ? "Đồng bộ dữ liệu Quản trị viên thành công."
-            : "Đã đồng bộ Users/Groups/Grants (giữ nguyên thay đổi vai trò chưa lưu).";
-        StatusIsError = false;
+        if (gen != Volatile.Read(ref _loadGeneration)) return;
+
+        if (orgLoadError is not null)
+        {
+            SetStatus(orgLoadError, isError: true);
+        }
+        else
+        {
+            StatusMessage = !RoleEditorVm.HasUnsavedChanges
+                ? "Đồng bộ dữ liệu Quản trị viên thành công."
+                : "Đã đồng bộ Users/Groups/Grants (giữ nguyên thay đổi vai trò chưa lưu).";
+            StatusIsError = false;
+        }
     }
 
     private async Task OpenCreateGrantDialogAsync()
@@ -1204,7 +1236,6 @@ public sealed class AdminPanelViewModel : ViewModelBase
             return;
         }
 
-        IsCreateUserDialogOpen = false;
         var selectedGroupId = SelectedCreateUserGroup?.Id;
         var groupLabel = string.IsNullOrWhiteSpace(selectedGroupId)
             ? (string.IsNullOrWhiteSpace(NewUserGroup) ? "Không có" : NewUserGroup.Trim())
@@ -1230,7 +1261,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
                     catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
                 }
             }
-            catch (NotSupportedException)
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client))
             {
                 var groups = string.IsNullOrWhiteSpace(NewUserGroup) ? Array.Empty<string>() : [NewUserGroup.Trim()];
                 created = new UserInfo($"u-{Guid.NewGuid():N}"[..8], username, false, new ValueList<string>(groups));
@@ -1246,6 +1277,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             Users.Insert(0, uiUser);
             ResolveUserAndGroupDisplayNames();
             RebuildGrantSubjectOptions();
+            IsCreateUserDialogOpen = false;
             NotifyListStates();
             SetStatus($"Đã tạo người dùng '{username}' thành công (Mật khẩu PBKDF2).", isError: false);
         }
@@ -1320,8 +1352,6 @@ public sealed class AdminPanelViewModel : ViewModelBase
             return;
         }
 
-        IsCreateGroupDialogOpen = false;
-
         try
         {
             GroupInfo created;
@@ -1329,11 +1359,12 @@ public sealed class AdminPanelViewModel : ViewModelBase
             {
                 created = await _client.CreateGroupAsync(groupName);
             }
-            catch (NotSupportedException)
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client))
             {
                 created = new GroupInfo($"g-{Guid.NewGuid():N}"[..8], groupName, new ValueList<string>());
             }
 
+            IsCreateGroupDialogOpen = false;
             Groups.Insert(0, new UiGroupItem(created));
             RebuildCreateUserGroupOptions();
             RebuildGrantSubjectOptions();
@@ -1361,7 +1392,6 @@ public sealed class AdminPanelViewModel : ViewModelBase
             return;
         }
 
-        IsAddMemberDialogOpen = false;
         var grp = SelectedGroup;
 
         try
@@ -1372,6 +1402,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             }
             catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
 
+            IsAddMemberDialogOpen = false;
             if (!grp.Members.Contains(memberId))
             {
                 grp.Members.Add(memberId);
@@ -1432,7 +1463,6 @@ public sealed class AdminPanelViewModel : ViewModelBase
             return;
         }
 
-        IsCreateGrantDialogOpen = false;
         var isSystemRole = SelectedGrantRole?.Scope == RoleScope.System;
         var path = isSystemRole || string.IsNullOrWhiteSpace(GrantPath) ? null : GrantPath.Trim();
 
@@ -1443,7 +1473,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             {
                 created = await _client.CreateGrantAsync(GrantRoleId, subjectType, subjectId, path);
             }
-            catch (NotSupportedException)
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client))
             {
                 created = new GrantInfo(
                     Id: $"grant-{Guid.NewGuid():N}"[..8],
@@ -1454,6 +1484,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
                     ItemId: null);
             }
 
+            IsCreateGrantDialogOpen = false;
             var roleName = RoleEditorVm.Roles.FirstOrDefault(r => r.Id == created.RoleId)?.Name;
             var subjectDisplay = ResolveSubjectDisplayName(created.SubjectType, created.SubjectId);
             Grants.Insert(0, new UiGrantItem(created, roleName, subjectDisplay));
@@ -1961,6 +1992,16 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 var subjectDisplay = ResolveSubjectDisplayName(g.SubjectType, g.SubjectId);
                 var abstractedPath = AbstractOrgGrantPath(g.Path, org.RootPath);
                 SelectedOrgGrants.Add(new UiGrantItem(g.Id, roleDisplay, subjectDisplay, abstractedPath, true, "Trực tiếp"));
+            }
+        }
+        catch (Exception ex)
+        {
+            if (gen == _orgIamLoadGeneration)
+            {
+                IsCurrentUserSelectedOrgAdmin = false;
+                SelectedOrgMembers.Clear();
+                SelectedOrgGrants.Clear();
+                SetStatus($"Lỗi đồng bộ IAM tổ chức: {ex.Message}", isError: true);
             }
         }
         finally

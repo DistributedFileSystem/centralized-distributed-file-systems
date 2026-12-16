@@ -367,6 +367,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
             _newRoleScope = _canManageSystemRoles ? target.Scope : RoleScope.Item;
             OnPropertyChanged(nameof(IsNewRoleSystemScope));
             OnPropertyChanged(nameof(IsNewRoleItemScope));
+            OnPropertyChanged(nameof(IsOrganizationScope));
             RebuildNewRolePermissions();
             foreach (var perm in NewRolePermissions)
             {
@@ -523,7 +524,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
                     new ValueList<string>(chosenPermissions));
             }
 
-            var uiItem = new UiRoleItem(created);
+            var uiItem = new UiRoleItem(created) { SelectionChanged = NotifyCheckedRolesChanged };
             Roles.Add(uiItem);
             OnPropertyChanged(nameof(FilteredRoles));
             SetSelectedRoleDirect(uiItem);
@@ -550,19 +551,19 @@ public sealed class RoleEditorViewModel : ViewModelBase
         if (Roles.Count == 0)
         {
             Roles.Add(new UiRoleItem(new RoleInfo(BuiltInRoles.AdminId, BuiltInRoles.Admin, RoleScope.System, true,
-                new ValueList<string>([Permission.UserManage, Permission.GroupManage, Permission.RoleManage, Permission.ClusterView, Permission.ClusterManage, Permission.AuditView]))));
+                new ValueList<string>([Permission.UserManage, Permission.GroupManage, Permission.RoleManage, Permission.ClusterView, Permission.ClusterManage, Permission.AuditView]))) { SelectionChanged = NotifyCheckedRolesChanged });
             Roles.Add(new UiRoleItem(new RoleInfo(BuiltInRoles.AuditorId, BuiltInRoles.Auditor, RoleScope.System, true,
-                new ValueList<string>([Permission.ClusterView, Permission.AuditView]))));
+                new ValueList<string>([Permission.ClusterView, Permission.AuditView]))) { SelectionChanged = NotifyCheckedRolesChanged });
             Roles.Add(new UiRoleItem(new RoleInfo(BuiltInRoles.OwnerId, BuiltInRoles.Owner, RoleScope.Item, true,
-                new ValueList<string>([Permission.ItemList, Permission.FileRead, Permission.FileWrite, Permission.ItemCreate, Permission.ItemRename, Permission.ItemDelete, Permission.ItemShare, Permission.VersionManage]))));
+                new ValueList<string>([Permission.ItemList, Permission.FileRead, Permission.FileWrite, Permission.ItemCreate, Permission.ItemRename, Permission.ItemDelete, Permission.ItemShare, Permission.VersionManage]))) { SelectionChanged = NotifyCheckedRolesChanged });
             Roles.Add(new UiRoleItem(new RoleInfo(BuiltInRoles.EditorId, BuiltInRoles.Editor, RoleScope.Item, true,
-                new ValueList<string>([Permission.ItemList, Permission.FileRead, Permission.FileWrite, Permission.ItemCreate, Permission.ItemRename, Permission.ItemDelete]))));
+                new ValueList<string>([Permission.ItemList, Permission.FileRead, Permission.FileWrite, Permission.ItemCreate, Permission.ItemRename, Permission.ItemDelete]))) { SelectionChanged = NotifyCheckedRolesChanged });
             Roles.Add(new UiRoleItem(new RoleInfo(BuiltInRoles.ViewerId, BuiltInRoles.Viewer, RoleScope.Item, true,
-                new ValueList<string>([Permission.ItemList, Permission.FileRead]))));
+                new ValueList<string>([Permission.ItemList, Permission.FileRead]))) { SelectionChanged = NotifyCheckedRolesChanged });
             Roles.Add(new UiRoleItem(new RoleInfo("r-custom-01", "Custom_Auditor", RoleScope.System, false,
-                new ValueList<string>([Permission.ClusterView, Permission.AuditView]))));
+                new ValueList<string>([Permission.ClusterView, Permission.AuditView]))) { SelectionChanged = NotifyCheckedRolesChanged });
             Roles.Add(new UiRoleItem(new RoleInfo("r-custom-02", "Project_Reviewer", RoleScope.Item, false,
-                new ValueList<string>([Permission.ItemList, Permission.FileRead]))));
+                new ValueList<string>([Permission.ItemList, Permission.FileRead]))) { SelectionChanged = NotifyCheckedRolesChanged });
         }
 
         OnPropertyChanged(nameof(FilteredRoles));
@@ -596,7 +597,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
             }
         }
 
-        var replacement = new UiRoleItem(updated);
+        var replacement = new UiRoleItem(updated) { SelectionChanged = NotifyCheckedRolesChanged };
         if (idx >= 0)
         {
             Roles[idx] = replacement;
@@ -675,6 +676,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
         _newRoleScope = RoleScope.Item;
         OnPropertyChanged(nameof(IsNewRoleSystemScope));
         OnPropertyChanged(nameof(IsNewRoleItemScope));
+        OnPropertyChanged(nameof(IsOrganizationScope));
         RebuildNewRolePermissions();
         IsCreateRoleDialogOpen = true;
     }
@@ -704,7 +706,11 @@ public sealed class RoleEditorViewModel : ViewModelBase
 
         foreach (var (key, desc, scope) in AllPermissionCatalog)
         {
-            if (scope != _selectedRole.Scope) continue;
+            if (_selectedRole.Scope == RoleScope.Organization)
+            {
+                if (scope == RoleScope.System) continue;
+            }
+            else if (scope != _selectedRole.Scope) continue;
 
             VisiblePermissions.Add(new UiPermissionItem(
                 key,

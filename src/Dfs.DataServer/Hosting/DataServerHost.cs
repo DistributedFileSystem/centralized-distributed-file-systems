@@ -162,6 +162,7 @@ public sealed class DataServerHost : IAsyncDisposable
             try
             {
                 var client = await _listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
+                client.NoDelay = true;
                 var connectionTask = Task.Run(() => HandleConnectionAsync(client, cancellationToken), CancellationToken.None);
                 _activeConnections.TryAdd(connectionTask, true);
                 _ = connectionTask.ContinueWith(
@@ -401,7 +402,7 @@ public sealed class DataServerHost : IAsyncDisposable
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(20));
         try
         {
-            using var client = new TcpClient();
+            using var client = new TcpClient { NoDelay = true };
             await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
             await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,
                 Config.TlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);
@@ -471,7 +472,7 @@ public sealed class DataServerHost : IAsyncDisposable
         ChunkFrame<ReadChunkResponse>? chunkFrame;
         try
         {
-            using var client = new TcpClient();
+            using var client = new TcpClient { NoDelay = true };
             await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
             await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,
                 Config.TlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);

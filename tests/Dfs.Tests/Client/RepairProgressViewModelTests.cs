@@ -1241,6 +1241,71 @@ public sealed class RepairProgressViewModelTests
         Assert.Null(vm.SelectedReplicationStatusVm);
     }
 
+    [Fact]
+    public void DefaultAutoRefreshInterval_IsFiveSeconds_AndFormatsToggleText()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(5), RepairProgressViewModel.DefaultAutoRefreshInterval);
+
+        using var defaultVm = new RepairProgressViewModel(new StubRepairClient());
+        Assert.Equal("Tự động làm mới (5s)", defaultVm.AutoRefreshToggleText);
+        Assert.Equal("Đang bật (5s)", defaultVm.AutoRefreshStatusText);
+
+        using var customVm = new RepairProgressViewModel(new StubRepairClient(), pollInterval: TimeSpan.FromSeconds(8));
+        Assert.Equal("Tự động làm mới (8s)", customVm.AutoRefreshToggleText);
+        Assert.Equal("Đang bật (8s)", customVm.AutoRefreshStatusText);
+    }
+
+    [Fact]
+    public async Task AutoRefreshPolling_WaitsAfterSlowCycleCompletes()
+    {
+        var timestamps = new List<long>();
+        var callCount = 0;
+
+        var stub = new StubRepairClient
+        {
+            OnClusterStatusDetails = async ct =>
+            {
+                var n = Interlocked.Increment(ref callCount);
+                lock (timestamps)
+                {
+                    timestamps.Add(Environment.TickCount64);
+                }
+
+                if (n == 1)
+                {
+                    return new ClusterStatusResponse("req", new ValueList<DataServerInfo>([AliveServer("ds-1")]));
+                }
+
+                // Slow cycle exceeds 60ms poll interval; next tick should still wait ~60ms AFTER completion.
+                await Task.Delay(110, ct);
+                return new ClusterStatusResponse("req", new ValueList<DataServerInfo>([AliveServer("ds-1")]));
+            },
+            OnListDir = (_, _) => Task.FromResult<IReadOnlyList<ItemInfo>>([])
+        };
+
+        using var vm = new RepairProgressViewModel(stub, pollInterval: TimeSpan.FromMilliseconds(60));
+        await vm.ActivateAsync();
+
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (DateTime.UtcNow < deadline)
+        {
+            lock (timestamps)
+            {
+                if (timestamps.Count >= 3) break;
+            }
+            await Task.Delay(15);
+        }
+
+        vm.Deactivate();
+
+        lock (timestamps)
+        {
+            Assert.True(timestamps.Count >= 3, $"Expected at least 3 polls, saw {timestamps.Count}");
+            var gapAfterSlowPollMs = timestamps[2] - timestamps[1];
+            Assert.True(gapAfterSlowPollMs >= 145, $"Expected poll #3 to wait after 110ms poll #2 + 60ms delay, but gap was {gapAfterSlowPollMs}ms.");
+        }
+    }
+
     private sealed class StubRepairClient : IDfsClient
     {
         public int ClusterStatusCalls { get; private set; }

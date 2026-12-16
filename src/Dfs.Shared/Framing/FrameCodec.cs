@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using Dfs.Shared.Messages;
 
@@ -60,6 +61,31 @@ public static class FrameCodec
             throw new DfsException(
                 ErrorCode.BadRequest,
                 $"Frame payload length {payload.Length} bytes exceeds the maximum limit of {ProtocolConstants.MaxPayloadLength} bytes.");
+        }
+
+        const int maxCoalescedPayloadBytes = 65536;
+        if (payload.Length <= maxCoalescedPayloadBytes)
+        {
+            var totalLength = ProtocolConstants.FrameHeaderLength + payload.Length;
+            var rented = ArrayPool<byte>.Shared.Rent(totalLength);
+            try
+            {
+                BinaryPrimitives.WriteUInt32BigEndian(rented.AsSpan(0, 4), (uint)payload.Length);
+                rented[4] = (byte)type;
+                if (!payload.IsEmpty)
+                {
+                    payload.Span.CopyTo(rented.AsSpan(ProtocolConstants.FrameHeaderLength));
+                }
+
+                await stream.WriteAsync(rented.AsMemory(0, totalLength), cancellationToken).ConfigureAwait(false);
+                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+
+            return;
         }
 
         var header = new byte[ProtocolConstants.FrameHeaderLength];

@@ -473,6 +473,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
             try
             {
                 var client = await _listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
+                client.NoDelay = true;
                 var connectionTask = Task.Run(() => HandleConnectionAsync(client, cancellationToken), CancellationToken.None);
 
                 _activeConnections.TryAdd(connectionTask, true);

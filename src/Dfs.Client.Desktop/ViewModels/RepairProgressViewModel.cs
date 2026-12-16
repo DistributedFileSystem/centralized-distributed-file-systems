@@ -15,7 +15,7 @@ namespace Dfs.Client.Desktop.ViewModels;
 
 public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
 {
-    public static readonly TimeSpan DefaultAutoRefreshInterval = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan DefaultAutoRefreshInterval = TimeSpan.FromSeconds(5);
     public const int DefaultStallThresholdPolls = 20;
 
     private readonly object _ctsLock = new();
@@ -133,6 +133,9 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
             }
         }
     }
+
+    public string AutoRefreshToggleText =>
+        $"Tự động làm mới ({Math.Max(1, (int)Math.Round(_pollInterval.TotalSeconds))}s)";
 
     public string AutoRefreshStatusText => IsAutoRefreshEnabled
         ? $"Đang bật ({Math.Max(1, (int)Math.Round(_pollInterval.TotalSeconds))}s)"
@@ -1251,12 +1254,15 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
     private async Task RunAutoRefreshLoopAsync(CancellationTokenSource cts)
     {
         var token = cts.Token;
-        using var timer = new PeriodicTimer(_pollInterval);
 
         try
         {
-            while (await timer.WaitForNextTickAsync(token))
+            while (!token.IsCancellationRequested)
             {
+                // Wait after the previous cycle completes rather than using a fixed-rate timer,
+                // so slow crawls never queue back-to-back refreshes with zero rest gap.
+                await Task.Delay(_pollInterval, token);
+
                 if (!_isActive || !_isAutoRefreshEnabled || _isDisposed)
                     break;
 

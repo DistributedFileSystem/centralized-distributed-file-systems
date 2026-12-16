@@ -401,6 +401,7 @@ public sealed class UiUserItem : INotifyPropertyChanged
 
 public sealed class UiGroupItem : INotifyPropertyChanged
 {
+    public string? OrganizationId { get; }
     private string _name = "";
     private string _memberCountText = "";
 
@@ -441,6 +442,7 @@ public sealed class UiGroupItem : INotifyPropertyChanged
     public UiGroupItem(GroupInfo raw)
     {
         Id = raw.Id;
+        OrganizationId = raw.OrganizationId;
         _name = raw.Name;
         foreach (var m in raw.MemberIds) Members.Add(m);
         _memberCountText = $"{Members.Count} thành viên";
@@ -480,7 +482,8 @@ public sealed class UiGrantItem
     public string TargetPath { get; }
     public string InheritText { get; }
     public string SourceText { get; }
-    public bool CanRevoke => !SourceText.StartsWith("Kế thừa", StringComparison.OrdinalIgnoreCase);
+    public bool IsProtected { get; init; }
+    public bool CanRevoke => !IsProtected && !SourceText.StartsWith("Kế thừa", StringComparison.OrdinalIgnoreCase);
 
     public bool IsGroupGrant => SubjectType == Dfs.Shared.Messages.SubjectType.Group
         || Subject.StartsWith("Group:", StringComparison.OrdinalIgnoreCase);

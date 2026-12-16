@@ -104,6 +104,10 @@ public interface IDfsClient
     /// <returns>The new group.</returns>
     Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default);
 
+    /// <summary>Create a group scoped to an organization.</summary>
+    Task<GroupInfo> CreateOrganizationGroupAsync(string name, string organizationId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
     /// <summary>Deletes a group together with its memberships and grants.</summary>
     Task DeleteGroupAsync(string groupId, CancellationToken cancellationToken = default);
 

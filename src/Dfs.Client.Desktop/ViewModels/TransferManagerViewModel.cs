@@ -30,6 +30,7 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
     private bool _isUploadDialogOpen;
 
     public Action? TransferCompleted { get; set; }
+    public Action<string>? UploadPermissionDenied { get; set; }
 
     public ObservableCollection<UiTransferItem> Transfers { get; } = [];
 
@@ -455,6 +456,15 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
             item.Status = "Đã hủy bởi người dùng";
             item.Speed = "0 MB/s";
             item.EtaText = "--";
+        }
+        catch (DfsException ex) when (ex.Code == ErrorCode.Forbidden && item.Direction == "Upload")
+        {
+            item.IsActive = false;
+            item.IsFailed = true;
+            item.Status = "Bạn không có quyền tải tệp lên vị trí này.";
+            item.Speed = "0 MB/s";
+            item.EtaText = "--";
+            UploadPermissionDenied?.Invoke($"Bạn không có quyền tải lên '{item.FileName}' tại '{item.DestinationPath}'.");
         }
         catch (DfsException ex) when (ex.Code == ErrorCode.QuotaExceeded)
         {

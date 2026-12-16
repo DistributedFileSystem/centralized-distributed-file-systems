@@ -16,7 +16,7 @@ public sealed record UserInfo(string Id, string Username, bool Disabled, ValueLi
 /// <param name="Id">Id of the group.</param>
 /// <param name="Name">Name of the group.</param>
 /// <param name="MemberIds">Ids of the member users.</param>
-public sealed record GroupInfo(string Id, string Name, ValueList<string> MemberIds);
+public sealed record GroupInfo(string Id, string Name, ValueList<string> MemberIds, string? OrganizationId = null);
 
 /// <summary>Role with its permissions.</summary>
 /// <param name="Id">Id of the role.</param>

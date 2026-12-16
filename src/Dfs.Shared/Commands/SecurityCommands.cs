@@ -27,7 +27,7 @@ public sealed record ResetPassword(string UserId, string PasswordHash, string Sa
 /// <param name="GroupId">Id of the new group.</param>
 /// <param name="Name">Name of the group.</param>
 /// <param name="At">UTC time decided before logging.</param>
-public sealed record CreateGroup(string GroupId, string Name, DateTime At) : IMetadataCommand;
+public sealed record CreateGroup(string GroupId, string Name, DateTime At, string? OrganizationId = null) : IMetadataCommand;
 
 /// <summary>Delete a group, its memberships and grants in one operation.</summary>
 public sealed record DeleteGroup(string GroupId, DateTime At) : IMetadataCommand;

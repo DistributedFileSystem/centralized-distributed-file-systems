@@ -48,7 +48,7 @@ public sealed record ResetPasswordResponse(string RequestId);
 /// <param name="RequestId">Correlation id (GUID string).</param>
 /// <param name="Session">Session token.</param>
 /// <param name="Name">Name of the new group.</param>
-public sealed record CreateGroup(string RequestId, string Session, string Name);
+public sealed record CreateGroup(string RequestId, string Session, string Name, string? OrganizationId = null);
 
 /// <summary>Response to <see cref="CreateGroup"/> (0xE4).</summary>
 /// <param name="RequestId">Correlation id of the request.</param>

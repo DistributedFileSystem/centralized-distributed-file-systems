@@ -114,6 +114,7 @@ public sealed class NamespaceHandler
         }
 
         string folderId;
+        var navigationPaths = new HashSet<string>(StringComparer.Ordinal);
         if (segments.Length == 0)
         {
             await AuthorizeAsync(userId, Permission.ItemList, SqliteMetadataState.RootId, cancellationToken).ConfigureAwait(false);
@@ -121,8 +122,21 @@ public sealed class NamespaceHandler
         }
         else
         {
-            var item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
-                _store, _authorizer, userId, segments, Permission.ItemList, Permission.ItemList, cancellationToken).ConfigureAwait(false);
+            var path = "/" + string.Join('/', segments);
+            var candidate = await _store.FindItemByPathAsync(path, cancellationToken).ConfigureAwait(false);
+            ItemInfo item;
+            if (candidate is not null && !(await _authorizer.AuthorizeAsync(userId, Permission.ItemList, candidate.Id, cancellationToken).ConfigureAwait(false)).Allowed)
+            {
+                navigationPaths = await GetOrganizationNavigationPathsAsync(userId, path, cancellationToken).ConfigureAwait(false);
+                if (navigationPaths.Count == 0)
+                    throw new DfsException(ErrorCode.Forbidden, "Access denied.");
+                item = candidate;
+            }
+            else
+            {
+                item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+                    _store, _authorizer, userId, segments, Permission.ItemList, Permission.ItemList, cancellationToken).ConfigureAwait(false);
+            }
             if (item.Kind != ItemKind.Folder)
             {
                 throw new DfsException(ErrorCode.BadRequest, $"Path '{request.Path}' is not a folder.");
@@ -134,6 +148,11 @@ public sealed class NamespaceHandler
         var visible = new List<ItemInfo>();
         foreach (var child in children)
         {
+            if (navigationPaths.Count > 0)
+            {
+                if (navigationPaths.Contains(child.Path)) visible.Add(child);
+                continue;
+            }
             var decision = await _authorizer.AuthorizeAsync(userId, Permission.ItemList, child.Id, cancellationToken)
                 .ConfigureAwait(false);
             if (decision.Allowed) visible.Add(child);
@@ -146,6 +165,29 @@ public sealed class NamespaceHandler
             }
         }
         return new ListDirResponse(request.RequestId, new ValueList<ItemInfo>(visible));
+    }
+
+    // Expose only the path leading to an explicitly accessible item inside the user's organization.
+    private async Task<HashSet<string>> GetOrganizationNavigationPathsAsync(string userId, string path, CancellationToken cancellationToken)
+    {
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        var org = (await _store.ListOrganizationsAsync(cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(o => o.MemberIds.Contains(userId) &&
+                (path == o.RootPath || path.StartsWith(o.RootPath + "/", StringComparison.Ordinal)));
+        if (org is null) return paths;
+        var groups = (await _store.ListGroupsAsync(cancellationToken).ConfigureAwait(false))
+            .Where(g => g.MemberIds.Contains(userId)).Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
+        var grants = await _store.ListGrantsAsync(null, null, false, cancellationToken).ConfigureAwait(false);
+        foreach (var grant in grants)
+        {
+            if (grant.ItemId is null || grant.Path is null || !grant.Path.StartsWith(path + "/", StringComparison.Ordinal)) continue;
+            if (!(grant.SubjectType == SubjectType.User && grant.SubjectId == userId) &&
+                !(grant.SubjectType == SubjectType.Group && groups.Contains(grant.SubjectId))) continue;
+            if (!(await _authorizer.AuthorizeAsync(userId, Permission.ItemList, grant.ItemId, cancellationToken).ConfigureAwait(false)).Allowed) continue;
+            var nextSlash = grant.Path.IndexOf('/', path.Length + 1);
+            paths.Add(nextSlash < 0 ? grant.Path : grant.Path[..nextSlash]);
+        }
+        return paths;
     }
 
     /// <summary>Returns metadata for an item path (or the synthetic root item for <c>"/"</c>).</summary>

@@ -1245,8 +1245,9 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
         IsUploadDialogOpen = false;
         UploadRequested?.Invoke(fileName, targetFolder, _uploadFileSizeBytes, baseVersion, UploadLocalPath);
-        ShowNotification($"Đã bắt đầu tải lên '{fileName}' vào {UploadDestinationDisplay}.", isError: false);
     }
+
+    public void ShowUploadPermissionDenied(string message) => ShowNotification(message, isError: true);
 
     private UiFileItem CreateUiFileItem(ItemInfo item)
     {

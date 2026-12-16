@@ -985,6 +985,16 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<GroupInfo> CreateOrganizationGroupAsync(string name, string organizationId, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<CreateGroup, CreateGroupResponse>(requestId,
+            MessageType.CreateGroup, MessageType.CreateGroupResponse,
+            session => new CreateGroup(requestId, session!, name, organizationId), true, cancellationToken).ConfigureAwait(false);
+        return response.Group;
+    }
+
+    /// <inheritdoc />
     public async Task DeleteGroupAsync(string groupId, CancellationToken cancellationToken = default)
     {
         var requestId = Guid.NewGuid().ToString("D");

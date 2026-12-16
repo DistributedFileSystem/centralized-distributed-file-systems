@@ -31,6 +31,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(IsShowingLoginPage));
                 OnPropertyChanged(nameof(ShowB2Login));
                 OnPropertyChanged(nameof(ShowClassicLogin));
+                OnPropertyChanged(nameof(ActiveB2LoginVm));
+                OnPropertyChanged(nameof(ActiveClassicLoginVm));
             }
         }
     }
@@ -51,6 +53,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(IsClassicUi));
                 OnPropertyChanged(nameof(ShowB2Login));
                 OnPropertyChanged(nameof(ShowClassicLogin));
+                OnPropertyChanged(nameof(ActiveB2LoginVm));
+                OnPropertyChanged(nameof(ActiveClassicLoginVm));
                 OnPropertyChanged(nameof(IsShowingClassicLoggedInShell));
             }
         }
@@ -60,6 +64,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public bool IsShowingLoginPage => ReferenceEquals(_currentPage, LoginVm);
     public bool ShowB2Login => IsShowingLoginPage && _useBackblazeUi;
     public bool ShowClassicLogin => IsShowingLoginPage && !_useBackblazeUi;
+    public LoginViewModel? ActiveB2LoginVm => ShowB2Login ? LoginVm : null;
+    public LoginViewModel? ActiveClassicLoginVm => ShowClassicLogin ? LoginVm : null;
     public bool IsShowingClassicLoggedInShell => !IsShowingLoginPage && !_useBackblazeUi;
 
     public LoginViewModel LoginVm { get; }
@@ -72,7 +78,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _clientFactory = clientFactory;
         _useBackblazeUi = useBackblazeUi;
-        _windowTitle = useBackblazeUi ? "StrataFS - Đăng nhập" : "Centralized DFS - Đăng nhập";
+        _windowTitle = useBackblazeUi ? "StrataFS - Đăng nhập" : "StrataFS - Đăng nhập";
         LoginVm = new LoginViewModel(_client, OnLoginSuccess, ResolveClientForEndpoint);
         _currentPage = LoginVm;
 
@@ -104,7 +110,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         {
             WindowTitle = useBackblazeUi
                 ? "StrataFS - Đăng nhập"
-                : "Centralized DFS - Đăng nhập";
+                : "StrataFS - Đăng nhập";
         }
     }
 
@@ -230,7 +236,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                 }
             });
         CurrentPage = adminShell;
-        WindowTitle = $"Centralized DFS - Quản trị hệ thống [{response.User.Username}]";
+        WindowTitle = $"StrataFS - Quản trị hệ thống [{response.User.Username}]";
     }
 
     private void OpenUserShell(LoginResponse response)
@@ -259,7 +265,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                 }
                 : null);
         CurrentPage = userShell;
-        WindowTitle = $"Centralized DFS - Không gian tệp [{response.User.Username}]";
+        WindowTitle = $"StrataFS - Không gian tệp [{response.User.Username}]";
     }
 
     private void DisposeCurrentPageIfDisposable()
@@ -283,7 +289,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _activeLogin = null;
         LoginVm.ResetForLogout();
         CurrentPage = LoginVm;
-        WindowTitle = UseBackblazeUi ? "StrataFS - Đăng nhập" : "Centralized DFS - Đăng nhập";
+        WindowTitle = UseBackblazeUi ? "StrataFS - Đăng nhập" : "StrataFS - Đăng nhập";
 
         if (previousPage is IDisposable disposable)
         {

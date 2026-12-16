@@ -44,7 +44,7 @@
             Padding="24"
             Margin="24"
             MaxWidth="920"
-            MaxHeight="680"
+            MaxHeight="580"
             HorizontalAlignment="Center"
             VerticalAlignment="Center">
         <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
@@ -148,17 +148,15 @@
                             Margin="0,0,8,4" />
                 </WrapPanel>
 
-                <Button Grid.Column="1"
-                        Content="🔄 Làm mới"
-                        Command="{Binding RefreshCommand}"
+                <Button Grid.Column="1" Command="{Binding RefreshCommand}"
                         Padding="12,5"
                         FontSize="12"
                         FontWeight="SemiBold"
                         CornerRadius="4"
-                        Background="#0284C7"
+                        Background="{StaticResource ActionBlueBrush}"
                         Foreground="#FFFFFF"
                         Cursor="Hand"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Top" ><StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource IconRefresh}" Width="13" Height="13" Foreground="#FFFFFF" VerticalAlignment="Center" /><TextBlock Text="Làm mới" VerticalAlignment="Center" /></StackPanel></Button>
             </Grid>
 
             <!-- Loading / Error Banners -->
@@ -209,18 +207,9 @@
                         </Grid>
                     </Border>
 
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                        <StackPanel>
-                            <TextBlock IsVisible="{Binding IsEmptyChunks}"
-                                       Text="Không có chunk nào khớp bộ lọc hiện tại (hoặc tệp rỗng 0 byte)."
-                                       FontSize="12"
-                                       FontStyle="Italic"
-                                       Foreground="#64748B"
-                                       HorizontalAlignment="Center"
-                                       Margin="0,24" />
-
-                            <ItemsControl ItemsSource="{Binding FilteredChunks}">
-                                <ItemsControl.ItemTemplate>
+                    <Panel Grid.Row="1">
+                        <ListBox Classes="flat-virtualized" ItemsSource="{Binding FilteredChunks}" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListBox.ItemTemplate>
                                     <DataTemplate x:DataType="models:UiReplicationChunkItem">
                                         <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,8">
                                             <Grid ColumnDefinitions="65,120,80,95,80,125,*">
@@ -302,10 +291,10 @@
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </ScrollViewer>
+                                </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock IsVisible="{Binding IsEmptyChunks}" Text="Không có chunk nào khớp bộ lọc hiện tại (hoặc tệp rỗng 0 byte)." FontSize="12" FontStyle="Italic" Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,24" />
+                    </Panel>
                 </Grid>
                 </ScrollViewer>
             </Border>
@@ -324,6 +313,7 @@
                 <Button Grid.Column="1"
                         Content="Đóng"
                         Command="{Binding CloseCommand}"
+                        IsCancel="True"
                         Padding="20,8"
                         Background="#F1F5F9"
                         Foreground="#334155"

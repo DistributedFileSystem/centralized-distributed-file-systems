@@ -46,7 +46,8 @@
                 BorderThickness="0,0,1,0">
             <Grid RowDefinitions="*,Auto">
                 <!-- Admin Navigation Buttons List -->
-                <StackPanel Grid.Row="0" Spacing="6" Margin="12,18,12,14">
+                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="6" Margin="12,18,12,14">
                     <Button Classes="sidebar-nav"
                             Command="{Binding NavigateUsersCommand}"
                             IsVisible="{Binding HasAdminPanelAccess}"
@@ -207,6 +208,7 @@
                         </StackPanel>
                     </Button>
                 </StackPanel>
+                </ScrollViewer>
 
                 <!-- Bottom Admin Profile Card -->
                 <Border Grid.Row="1"

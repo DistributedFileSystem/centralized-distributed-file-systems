@@ -20,7 +20,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     private bool _workspaceRootInitialized;
 
     private string _activeSection = "files";
-    private string _sectionTitle = "Organizations";
+    private string _sectionTitle = "Tổ chức";
     private string _sectionSubtitle = "Enterprise distributed storage explorer (Personal Workspace & Organization roots)";
     private string _quotaSummary = "Đang tải...";
     private double _quotaPercent;
@@ -46,6 +46,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     public TransferManagerViewModel TransferManagerVm { get; }
     public AdminPanelViewModel? AdminPanelVm { get; }
     public ClusterStatusViewModel? ClusterStatusVm { get; }
+    public RepairProgressViewModel? RepairProgressVm { get; }
     public AuditLogViewModel? AuditLogVm { get; }
 
     public ObservableCollection<OrganizationInfo> QuickOrganizations { get; } = [];
@@ -67,8 +68,11 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(IsGrantsActive));
                 OnPropertyChanged(nameof(IsRolesActive));
                 OnPropertyChanged(nameof(IsClusterActive));
+                OnPropertyChanged(nameof(IsRepairActive));
+                OnPropertyChanged(nameof(ActiveOrgSpaceRoleEditorVm));
                 OnPropertyChanged(nameof(IsAuditActive));
                 OnPropertyChanged(nameof(IsOrgSpaceActive));
+                OnPropertyChanged(nameof(ActiveOrgSpaceRoleEditorVm));
                 OnPropertyChanged(nameof(IsOrgSpaceIamPanelVisible));
                 OnPropertyChanged(nameof(ShowBucketsOverview));
                 OnPropertyChanged(nameof(ShowFileBrowser));
@@ -104,6 +108,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(GrantsSubTabBg));
                 OnPropertyChanged(nameof(GrantsSubTabFg));
                 OnPropertyChanged(nameof(ClusterNavBg));
+                OnPropertyChanged(nameof(RepairNavBg));
                 OnPropertyChanged(nameof(AuditNavBg));
             }
         }
@@ -145,6 +150,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
             if (SetProperty(ref _activeOrganization, value))
             {
                 OnPropertyChanged(nameof(IsOrgSpaceActive));
+                OnPropertyChanged(nameof(ActiveOrgSpaceRoleEditorVm));
                 OnPropertyChanged(nameof(IsOrgSpaceIamPanelVisible));
                 OnPropertyChanged(nameof(ShowFileBrowser));
                 OnPropertyChanged(nameof(IsWorkspacesTabActive));
@@ -166,6 +172,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(IsOrgSpaceGroupsTab));
                 OnPropertyChanged(nameof(IsOrgSpaceGrantsTab));
                 OnPropertyChanged(nameof(IsOrgSpaceRolesTab));
+                OnPropertyChanged(nameof(ActiveOrgSpaceRoleEditorVm));
                 OnPropertyChanged(nameof(IsOrgSpaceIamPanelVisible));
                 OnPropertyChanged(nameof(ShowFileBrowser));
                 OnPropertyChanged(nameof(OrgFilesTabBg));
@@ -248,6 +255,36 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         set { SetProperty(ref _quickOrgError, value); OnPropertyChanged(nameof(HasQuickOrgError)); }
     }
     public bool HasQuickOrgError => !string.IsNullOrEmpty(_quickOrgError);
+
+    private bool _isDeleteOrgConfirmOpen;
+    private OrganizationInfo? _pendingDeleteOrg;
+    private string _deleteOrgError = "";
+    public bool IsDeleteOrgConfirmOpen
+    {
+        get => _isDeleteOrgConfirmOpen;
+        set => SetProperty(ref _isDeleteOrgConfirmOpen, value);
+    }
+    public OrganizationInfo? PendingDeleteOrg
+    {
+        get => _pendingDeleteOrg;
+        set
+        {
+            if (SetProperty(ref _pendingDeleteOrg, value))
+            {
+                OnPropertyChanged(nameof(PendingDeleteOrgDisplay));
+            }
+        }
+    }
+    public string PendingDeleteOrgDisplay => _pendingDeleteOrg is null
+        ? ""
+        : $"{_pendingDeleteOrg.Name} ({_pendingDeleteOrg.Slug})";
+    public string DeleteOrgError
+    {
+        get => _deleteOrgError;
+        set { SetProperty(ref _deleteOrgError, value); OnPropertyChanged(nameof(HasDeleteOrgError)); }
+    }
+    public bool HasDeleteOrgError => !string.IsNullOrEmpty(_deleteOrgError);
+
     public string PrimaryBucketTitle => _personalWorkspacePath == "/" ? "System Workspace" : "Personal Workspace";
     public string PrimaryBucketSubtitle => _personalWorkspacePath == "/"
         ? "Không gian lưu trữ trung tâm dành cho quản trị hệ thống"
@@ -268,6 +305,8 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     public bool IsRolesActive => _activeSection == "roles";
     public bool IsAdminSectionActive => _activeSection is "orgs" or "users" or "groups" or "grants" or "roles";
     public bool IsClusterActive => _activeSection == "cluster";
+    public bool IsRepairActive => _activeSection == "repair";
+    public RoleEditorViewModel? ActiveOrgSpaceRoleEditorVm => IsOrgSpaceActive && IsOrgSpaceRolesTab ? AdminPanelVm?.RoleEditorVm : null;
     public bool IsAuditActive => _activeSection == "audit";
     public string FilesNavBg => IsFilesActive ? "#1E293B" : "Transparent";
     public string SharedNavBg => IsSharedActive ? "#1E293B" : "Transparent";
@@ -284,6 +323,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     public string GrantsSubTabBg => IsGrantsActive ? "#EFF6FF" : "Transparent";
     public string GrantsSubTabFg => IsGrantsActive ? "#1D4ED8" : "#475569";
     public string ClusterNavBg => IsClusterActive ? "#1E293B" : "Transparent";
+    public string RepairNavBg => IsRepairActive ? "#1E293B" : "Transparent";
     public string AuditNavBg => IsAuditActive ? "#1E293B" : "Transparent";
 
     public string SectionTitle
@@ -347,11 +387,14 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     public ICommand SelectOrgSpaceTabCommand { get; }
     public ICommand BackToOrganizationsCommand { get; }
     public ICommand DeleteActiveOrganizationCommand { get; }
+    public ICommand ConfirmDeleteOrgCommand { get; }
+    public ICommand CancelDeleteOrgCommand { get; }
     public ICommand NavigateUsersCommand { get; }
     public ICommand NavigateGroupsCommand { get; }
     public ICommand NavigateGrantsCommand { get; }
     public ICommand NavigateRolesCommand { get; }
     public ICommand NavigateClusterCommand { get; }
+    public ICommand NavigateRepairCommand { get; }
     public ICommand NavigateAuditCommand { get; }
     public ICommand OpenPersonalWorkspaceCommand { get; }
     public ICommand OpenOrganizationRootCommand { get; }
@@ -428,7 +471,8 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
 
         if (canViewCluster)
         {
-            ClusterStatusVm = new ClusterStatusViewModel(_client);
+            RepairProgressVm = new RepairProgressViewModel(_client);
+            ClusterStatusVm = new ClusterStatusViewModel(_client, onOpenRepairProgress: () => _ = OpenRepairSectionAsync());
         }
 
         if (canViewAudit)
@@ -455,6 +499,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         {
             _userNavigated = true;
             ClusterStatusVm?.Deactivate();
+        RepairProgressVm?.Deactivate();
             ActiveSection = "transfers";
             SectionTitle = "Truyền tải";
             SectionSubtitle = "Theo dõi tiến trình tải lên và tải xuống theo thời gian thực";
@@ -487,23 +532,41 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
             }
         });
         BackToOrganizationsCommand = new RelayCommand(ShowBucketsOverviewPage);
-        DeleteActiveOrganizationCommand = new AsyncRelayCommand(async () =>
+        DeleteActiveOrganizationCommand = new RelayCommand(() =>
         {
-            if (ActiveOrganization is null || AdminPanelVm is null) return;
-            var target = ActiveOrganization;
+            if (ActiveOrganization is null) return;
+            PendingDeleteOrg = ActiveOrganization;
+            DeleteOrgError = "";
+            IsDeleteOrgConfirmOpen = true;
+        });
+        CancelDeleteOrgCommand = new RelayCommand(() =>
+        {
+            IsDeleteOrgConfirmOpen = false;
+            PendingDeleteOrg = null;
+            DeleteOrgError = "";
+        });
+        ConfirmDeleteOrgCommand = new AsyncRelayCommand(async () =>
+        {
+            var target = PendingDeleteOrg ?? ActiveOrganization;
+            if (target is null || AdminPanelVm is null) return;
+            DeleteOrgError = "";
             try
             {
                 await _client.DeleteOrganizationAsync(target.Id);
+                IsDeleteOrgConfirmOpen = false;
+                PendingDeleteOrg = null;
                 await RefreshDashboardMetricsAsync();
                 await AdminPanelVm.LoadDataAsync();
                 ShowBucketsOverviewPage();
             }
             catch (Exception ex)
             {
-                AdminPanelVm.StatusMessage = $"Không thể xóa tổ chức: {ex.Message}";
+                DeleteOrgError = $"Không thể xóa tổ chức: {ex.Message}";
+                AdminPanelVm.StatusMessage = DeleteOrgError;
                 AdminPanelVm.StatusIsError = true;
             }
         });
+
         NavigateUsersCommand = new AsyncRelayCommand(
             async () => { _userNavigated = true; await OpenAdminTabAsync("users", 0, "Người dùng", "Tạo tài khoản, quản lý trạng thái và đặt lại mật khẩu"); },
             canExecute: () => HasAdminPanelAccess);
@@ -521,6 +584,9 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
             canExecute: () => HasAdminPanelAccess);
         NavigateClusterCommand = new AsyncRelayCommand(
             async () => { _userNavigated = true; await OpenClusterSectionAsync(); },
+            canExecute: () => CanViewCluster);
+        NavigateRepairCommand = new AsyncRelayCommand(
+            async () => { _userNavigated = true; await OpenRepairSectionAsync(); },
             canExecute: () => CanViewCluster);
         NavigateAuditCommand = new AsyncRelayCommand(
             async () => { _userNavigated = true; await OpenAuditSectionAsync(); },
@@ -718,16 +784,18 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     private void ShowBucketsOverviewPage()
     {
         ClusterStatusVm?.Deactivate();
+        RepairProgressVm?.Deactivate();
         ActiveOrganization = null;
         ActiveSection = "files";
         IsBucketsOverviewVisible = true;
-        SectionTitle = "Organizations";
+        SectionTitle = "Tổ chức";
         SectionSubtitle = "Chọn tổ chức để mở không gian làm việc và quản trị IAM độc lập";
     }
 
     private async Task OpenOrganizationSpaceAsync(OrganizationInfo org, int initialTabIndex = 0)
     {
         ClusterStatusVm?.Deactivate();
+        RepairProgressVm?.Deactivate();
         ActiveOrganization = org;
         ActiveSection = "org-space";
         OrgSpaceTabIndex = initialTabIndex;
@@ -754,6 +822,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     private async Task OpenFilesSectionAsync(string targetPath, string? rootLabel = null)
     {
         ClusterStatusVm?.Deactivate();
+        RepairProgressVm?.Deactivate();
         ActiveOrganization = null;
         ActiveSection = "files";
         IsBucketsOverviewVisible = false;
@@ -768,6 +837,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     private async Task OpenSharedSectionAsync()
     {
         ClusterStatusVm?.Deactivate();
+        RepairProgressVm?.Deactivate();
         ActiveSection = "shared";
         SectionTitle = "Shared With Me";
         SectionSubtitle = "Folders and files shared via User or Group Role Bindings";
@@ -778,6 +848,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     {
         if (AdminPanelVm is null) return;
         ClusterStatusVm?.Deactivate();
+        RepairProgressVm?.Deactivate();
         ActiveSection = "orgs";
         SectionTitle = "Tổ chức & IAM";
         SectionSubtitle = "Quản trị độc lập thành viên, phân quyền tài nguyên và vai trò cho từng tổ chức";
@@ -789,6 +860,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     {
         if (!HasAdminPanelAccess || AdminPanelVm is null) return;
         ClusterStatusVm?.Deactivate();
+        RepairProgressVm?.Deactivate();
         ActiveSection = sectionKey;
         SectionTitle = title;
         SectionSubtitle = subtitle;
@@ -803,16 +875,29 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     private async Task OpenClusterSectionAsync()
     {
         if (ClusterStatusVm is null) return;
+        RepairProgressVm?.Deactivate();
         ActiveSection = "cluster";
         SectionTitle = "Trạng thái cụm lưu trữ";
         SectionSubtitle = "Giám sát tình trạng các nút Metadata và Data Server theo thời gian thực";
         await ClusterStatusVm.ActivateAsync();
     }
 
+    private async Task OpenRepairSectionAsync()
+    {
+        if (!CanViewCluster || RepairProgressVm is null) return;
+        ClusterStatusVm?.Deactivate();
+        ActiveSection = "repair";
+        SectionTitle = "Tiến độ phục hồi";
+        SectionSubtitle = "Theo dõi và kích hoạt tiến trình tái nhân bản chunk trên các nút lưu trữ";
+        await RepairProgressVm.ActivateAsync();
+    }
+
+
     private async Task OpenAuditSectionAsync()
     {
         if (!CanViewAudit || AuditLogVm is null) return;
         ClusterStatusVm?.Deactivate();
+        RepairProgressVm?.Deactivate();
         ActiveSection = "audit";
         SectionTitle = "Nhật ký kiểm toán";
         SectionSubtitle = "Lịch sử kiểm tra quyền truy cập và thao tác quản trị hệ thống";
@@ -849,7 +934,9 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         if (_disposed) return;
         _disposed = true;
         ClusterStatusVm?.Deactivate();
+        RepairProgressVm?.Deactivate();
         if (ClusterStatusVm is IDisposable c) c.Dispose();
+        if (RepairProgressVm is IDisposable r) r.Dispose();
         TransferManagerVm.Dispose();
         FileBrowserVm.Dispose();
     }

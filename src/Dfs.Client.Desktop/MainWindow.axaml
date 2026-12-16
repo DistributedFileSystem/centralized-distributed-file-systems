@@ -42,9 +42,21 @@
 
         <Panel Grid.Row="1">
             <!-- Backblaze B2 Enterprise Login -->
-            <views:B2LoginView DataContext="{Binding LoginVm}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowB2Login}" />
+            <ContentControl Content="{Binding ActiveB2LoginVm}" IsVisible="{Binding ShowB2Login}">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="vm:LoginViewModel">
+                        <views:B2LoginView />
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
             <!-- Classic Login (Old GUI preserved intact) -->
-            <views:LoginView DataContext="{Binding LoginVm}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowClassicLogin}" />
+            <ContentControl Content="{Binding ActiveClassicLoginVm}" IsVisible="{Binding ShowClassicLogin}">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="vm:LoginViewModel">
+                        <views:LoginView />
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
             <!-- Logged-in Shell (Enterprise B2 OR Classic AdminShell/UserShell) -->
             <ContentControl Content="{Binding CurrentPage}" IsVisible="{Binding !IsShowingLoginPage}" />
         </Panel>

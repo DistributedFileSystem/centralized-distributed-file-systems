@@ -67,7 +67,9 @@ public partial class FileBrowserView : UserControl
     {
         if (DataContext is not FileBrowserViewModel vm) return;
 
-        var topLevel = TopLevel.GetTopLevel(this);
+        try
+        {
+            var topLevel = TopLevel.GetTopLevel(this);
         if (topLevel?.StorageProvider == null)
         {
             vm.SetUploadLocalPath(null, "Trình chọn tệp hệ thống không khả dụng.");
@@ -90,6 +92,11 @@ public partial class FileBrowserView : UserControl
         }
 
         vm.SetUploadLocalPath(localPath);
+        }
+        catch (Exception ex)
+        {
+            vm.SetUploadLocalPath(null, $"Lỗi chọn tệp: {ex.Message}");
+        }
     }
 
     private void OnFileRowPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -130,9 +137,19 @@ public partial class FileBrowserView : UserControl
         _dragPressedArgs = null;
         _dragCandidate = null;
 
-        var data = new DataTransfer();
+        try
+        {
+            var data = new DataTransfer();
         data.Add(DataTransferItem.Create(DfsItemPathFormat, itemToDrag.Path));
         await DragDrop.DoDragDropAsync(pressedArgs, data, DragDropEffects.Move);
+        }
+        catch (Exception ex)
+        {
+            if (DataContext is FileBrowserViewModel vm)
+            {
+                vm.ReportUiError($"Lỗi kéo thả tệp: {ex.Message}");
+            }
+        }
     }
 
     private void OnFileRowPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -167,7 +184,9 @@ public partial class FileBrowserView : UserControl
             return;
         }
 
-        if (e.DataTransfer.Contains(DfsItemPathFormat))
+        try
+        {
+            if (e.DataTransfer.Contains(DfsItemPathFormat))
         {
             var draggedPath = e.DataTransfer.TryGetValue(DfsItemPathFormat);
             var draggedItem = vm.Items.FirstOrDefault(i =>
@@ -194,6 +213,11 @@ public partial class FileBrowserView : UserControl
                 vm.UploadDroppedFiles(paths);
                 e.Handled = true;
             }
+        }
+        }
+        catch (Exception ex)
+        {
+            vm.ReportUiError($"Lỗi thả tệp: {ex.Message}");
         }
     }
 

@@ -152,6 +152,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 OnPropertyChanged(nameof(IsOrgMembersSubTabSelected));
                 OnPropertyChanged(nameof(IsOrgGrantsSubTabSelected));
                 OnPropertyChanged(nameof(IsOrgRolesSubTabSelected));
+                OnPropertyChanged(nameof(ActiveOrgRoleEditorVm));
             }
         }
     }
@@ -388,6 +389,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 OnPropertyChanged(nameof(IsOrganizationsTabSelected));
                 OnPropertyChanged(nameof(IsGrantsTabSelected));
                 OnPropertyChanged(nameof(IsRolesTabSelected));
+                OnPropertyChanged(nameof(ActiveSystemRoleEditorVm));
+                OnPropertyChanged(nameof(ActiveOrgRoleEditorVm));
                 OnPropertyChanged(nameof(CurrentSectionTitle));
                 OnPropertyChanged(nameof(CurrentSectionDescription));
             }
@@ -417,6 +420,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public bool IsOrganizationsTabSelected => _selectedTabIndex == 4;
     public bool IsGrantsTabSelected => _selectedTabIndex == 2;
     public bool IsRolesTabSelected => _selectedTabIndex == 3;
+    public RoleEditorViewModel? ActiveOrgRoleEditorVm => IsOrganizationsTabSelected && IsOrgRolesSubTabSelected ? RoleEditorVm : null;
+    public RoleEditorViewModel? ActiveSystemRoleEditorVm => IsRolesTabSelected ? RoleEditorVm : null;
 
     public RoleEditorViewModel RoleEditorVm { get; }
 
@@ -785,6 +790,31 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ICommand CancelCreateGroupCommand { get; }
     public ICommand CreateOrganizationCommand { get; }
     public ICommand DeleteOrganizationCommand { get; }
+    public ICommand ConfirmDeleteOrganizationCommand { get; }
+    public ICommand CancelDeleteOrganizationCommand { get; }
+
+    private bool _isDeleteOrgConfirmOpen;
+    private OrganizationInfo? _pendingDeleteOrg;
+    public bool IsDeleteOrgConfirmOpen
+    {
+        get => _isDeleteOrgConfirmOpen;
+        set => SetProperty(ref _isDeleteOrgConfirmOpen, value);
+    }
+    public OrganizationInfo? PendingDeleteOrg
+    {
+        get => _pendingDeleteOrg;
+        set
+        {
+            if (SetProperty(ref _pendingDeleteOrg, value))
+            {
+                OnPropertyChanged(nameof(PendingDeleteOrgDisplay));
+            }
+        }
+    }
+    public string PendingDeleteOrgDisplay => _pendingDeleteOrg is null
+        ? ""
+        : $"{_pendingDeleteOrg.Name} ({_pendingDeleteOrg.Slug})";
+
     public ICommand DeleteGroupCommand { get; }
 
     public ICommand OpenAddMemberDialogCommand { get; }
@@ -898,7 +928,30 @@ public sealed class AdminPanelViewModel : ViewModelBase
         CreateOrganizationGroupCommand = new AsyncRelayCommand(async () => await CreateSelectedOrganizationGroupAsync());
         CancelCreateGroupCommand = new RelayCommand(() => IsCreateGroupDialogOpen = false);
         CreateOrganizationCommand = new AsyncRelayCommand(async () => await ExecuteCreateOrganizationAsync());
-        DeleteOrganizationCommand = new AsyncRelayCommand(async param => { if (param is OrganizationInfo org) await ExecuteDeleteOrganizationAsync(org); });
+        DeleteOrganizationCommand = new RelayCommand(param =>
+        {
+            if (param is OrganizationInfo org)
+            {
+                PendingDeleteOrg = org;
+                IsDeleteOrgConfirmOpen = true;
+            }
+        });
+        CancelDeleteOrganizationCommand = new RelayCommand(() =>
+        {
+            IsDeleteOrgConfirmOpen = false;
+            PendingDeleteOrg = null;
+        });
+        ConfirmDeleteOrganizationCommand = new AsyncRelayCommand(async () =>
+        {
+            var target = PendingDeleteOrg;
+            IsDeleteOrgConfirmOpen = false;
+            PendingDeleteOrg = null;
+            if (target is not null)
+            {
+                await ExecuteDeleteOrganizationAsync(target);
+            }
+        });
+
         SelectOrgIamSubTabCommand = new RelayCommand(param =>
         {
             if (param is string s && int.TryParse(s, out var idx))

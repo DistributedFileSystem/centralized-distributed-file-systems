@@ -16,7 +16,6 @@
         <KeyBinding Gesture="Ctrl+D5" Command="{Binding NavigateUsersCommand}" />
         <KeyBinding Gesture="Ctrl+D6" Command="{Binding NavigateGroupsCommand}" />
         <KeyBinding Gesture="Ctrl+D7" Command="{Binding NavigateAccessControlCommand}" />
-        <KeyBinding Gesture="Ctrl+D8" Command="{Binding NavigateOrgsCommand}" />
         <KeyBinding Gesture="Ctrl+D9" Command="{Binding NavigateClusterCommand}" />
         <KeyBinding Gesture="Ctrl+D0" Command="{Binding NavigateAuditCommand}" />
         <KeyBinding Gesture="Ctrl+Shift+R" Command="{Binding NavigateRepairCommand}" />
@@ -114,22 +113,6 @@
                             </Grid>
                         </Button>
 
-                                                <!-- COLLABORATION SECTION (Self-Service for ALL authenticated users) -->
-                        </StackPanel>
-
-                        <StackPanel IsVisible="{Binding !HasAdminPanelAccess}" Margin="0,14,0,0" Spacing="4">
-                            <TextBlock Text="CỘNG TÁC" FontSize="10" FontWeight="Bold" Foreground="#64748B" LetterSpacing="1.1" Margin="10,4,0,6" />
-
-                            <Button Command="{Binding NavigateGroupsCommand}"
-                                    Background="{Binding GroupsNavBg}"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                    Padding="8,9" CornerRadius="6" BorderThickness="0">
-                                <Grid ColumnDefinitions="11,Auto,*">
-                                    <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" HorizontalAlignment="Left" IsVisible="{Binding IsGroupsActive}" />
-                                    <PathIcon Grid.Column="1" Data="{StaticResource IconUsers}" Width="15" Height="15" Foreground="#94A3B8" Margin="0,0,10,0" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="2" Text="Nhóm" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
-                                </Grid>
-                            </Button>
                         </StackPanel>
 
                         <!-- SYSTEM IAM SECTION (Admin / IAM Admin only) -->
@@ -391,22 +374,17 @@
                                 <TextBlock Text="Tổ chức" FontSize="19" FontWeight="Bold" Foreground="#0F172A" />
                                 <TextBlock Text="Chọn không gian tổ chức để truy cập và quản lý tệp tin." FontSize="12" Foreground="#64748B" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <Button Command="{Binding OpenQuickCreateOrgCommand}"
-                                        Background="#E21E26" Foreground="#FFFFFF"
-                                        CornerRadius="8" Padding="14,9" FontSize="12" FontWeight="Bold">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <PathIcon Data="{StaticResource IconOrg}" Width="14" Height="14" Foreground="#FFFFFF" />
-                                        <TextBlock Text="Tạo Tổ chức" Foreground="#FFFFFF" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
-                                <Button Command="{Binding NavigateOrgsCommand}"
-                                        IsVisible="{Binding CanManageOrgs}"
-                                        Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
-                                        CornerRadius="8" Padding="12,9" FontSize="12" FontWeight="SemiBold">
-                                    <TextBlock Text="Quản lý Tổ chức" Foreground="#334155" VerticalAlignment="Center" />
-                                </Button>
-                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Command="{Binding OpenQuickCreateOrgCommand}"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Background="#E21E26" Foreground="#FFFFFF"
+                                    CornerRadius="8" Padding="14,9" FontSize="12" FontWeight="Bold">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <PathIcon Data="{StaticResource IconOrg}" Width="14" Height="14" Foreground="#FFFFFF" />
+                                    <TextBlock Text="Tạo Tổ chức" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                         </Grid>
 
                         <!-- Organization Workspaces -->

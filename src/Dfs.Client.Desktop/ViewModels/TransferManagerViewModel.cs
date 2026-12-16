@@ -32,7 +32,6 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
     public UiTransferItem? LastCompletedTransfer { get; private set; }
     public Action? TransferCompleted { get; set; }
     public Action<string>? UploadPermissionDenied { get; set; }
-    public UiTransferItem? LastCompletedTransfer { get; private set; }
 
     public ObservableCollection<UiTransferItem> Transfers { get; } = [];
 

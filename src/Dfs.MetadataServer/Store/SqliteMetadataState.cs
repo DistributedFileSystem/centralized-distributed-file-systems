@@ -408,9 +408,10 @@ internal sealed class SqliteMetadataState : IDisposable
                 Exec("DELETE FROM uploads WHERE id = $id", ("$id", c.UploadId));
                 break;
             case RecordAudit c:
-                Exec("INSERT INTO audit_log (time, user_id, action, target, allowed) VALUES ($time, $user, $action, $target, $allowed)",
+                Exec("INSERT INTO audit_log (time, user_id, action, target, allowed, details) VALUES ($time, $user, $action, $target, $allowed, $details)",
                     ("$time", Format(c.At)), ("$user", c.UserId), ("$action", c.Action),
-                    ("$target", c.Target), ("$allowed", c.Allowed ? 1 : 0));
+                    ("$target", c.Target), ("$allowed", c.Allowed ? 1 : 0),
+                    ("$details", c.Details is null ? DBNull.Value : c.Details));
                 break;
             default:
                 throw new InvalidOperationException($"Unsupported command {command.GetType().Name}.");
@@ -440,7 +441,7 @@ internal sealed class SqliteMetadataState : IDisposable
     public IReadOnlyList<AuditEntry> ListAudit(DateTime? from, DateTime? to, string? userId, int limit)
     {
         using var cmd = Command("""
-            SELECT seq, time, user_id, action, target, allowed FROM audit_log
+            SELECT seq, time, user_id, action, target, allowed, details FROM audit_log
             WHERE ($from IS NULL OR time >= $from) AND ($to IS NULL OR time <= $to)
               AND ($user IS NULL OR user_id = $user)
             ORDER BY seq DESC LIMIT $limit
@@ -452,7 +453,8 @@ internal sealed class SqliteMetadataState : IDisposable
         var entries = new List<AuditEntry>();
         while (reader.Read())
             entries.Add(new AuditEntry(reader.GetInt64(0), Parse(reader.GetString(1)), reader.GetString(2),
-                reader.GetString(3), reader.GetString(4), reader.GetInt64(5) != 0));
+                reader.GetString(3), reader.GetString(4), reader.GetInt64(5) != 0,
+                reader.IsDBNull(6) ? null : reader.GetString(6)));
         return entries;
     }
 

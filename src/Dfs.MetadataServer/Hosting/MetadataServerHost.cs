@@ -682,10 +682,22 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     {
                         var attemptedUser = string.IsNullOrWhiteSpace(request.Username) ? "anonymous" : request.Username.Trim();
                         var existing = await Store.FindUserByNameAsync(attemptedUser, cancellationToken).ConfigureAwait(false);
-                        await RecordAuditEntryAsync(existing?.Id ?? attemptedUser, nameof(MessageType.Login), "session", false, cancellationToken).ConfigureAwait(false);
+                        var failDetails = JsonSerializer.Serialize(new
+                        {
+                            leaderNodeId = Config.NodeId,
+                            username = attemptedUser,
+                            errorCode = ex.Code.ToString(),
+                            reason = ex.Message
+                        });
+                        await RecordAuditEntryAsync(existing?.Id ?? attemptedUser, nameof(MessageType.Login), "session", false, cancellationToken, failDetails).ConfigureAwait(false);
                         throw;
                     }
-                    await RecordAuditEntryAsync(response.User.Id, nameof(MessageType.Login), "session", true, cancellationToken).ConfigureAwait(false);
+                    var loginDetails = JsonSerializer.Serialize(new
+                    {
+                        leaderNodeId = Config.NodeId,
+                        username = response.User.Username
+                    });
+                    await RecordAuditEntryAsync(response.User.Id, nameof(MessageType.Login), "session", true, cancellationToken, loginDetails).ConfigureAwait(false);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.LoginResponse, response, cancellationToken).ConfigureAwait(false);
                     return;
                 }
@@ -697,7 +709,10 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         : await Store.FindSessionAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     var response = await _sessions.LogoutAsync(request, cancellationToken).ConfigureAwait(false);
                     if (sessionRecord is not null)
-                        await RecordAuditEntryAsync(sessionRecord.UserId, nameof(MessageType.Logout), "session", true, cancellationToken).ConfigureAwait(false);
+                    {
+                        var logoutDetails = JsonSerializer.Serialize(new { leaderNodeId = Config.NodeId });
+                        await RecordAuditEntryAsync(sessionRecord.UserId, nameof(MessageType.Logout), "session", true, cancellationToken, logoutDetails).ConfigureAwait(false);
+                    }
                     await FrameCodec.WriteMessageAsync(stream, MessageType.LogoutResponse, response, cancellationToken).ConfigureAwait(false);
                     return;
                 }
@@ -1454,7 +1469,11 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     if (TransferHandler.CanHandle(frame.Type))
                     {
                         var response = await _transferHandler.HandleAsync(frame, cancellationToken).ConfigureAwait(false);
-                        if (IsAuditedMutation(frame.Type)) await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
+                        if (IsAuditedMutation(frame.Type))
+                        {
+                            var (targetOverride, detailsJson) = await BuildTransferAuditDetailsAsync(frame, response, cancellationToken).ConfigureAwait(false);
+                            await RecordRequestAuditAsync(frame, true, cancellationToken, targetOverride: targetOverride, detailsJson: detailsJson).ConfigureAwait(false);
+                        }
                         await FrameCodec.WriteRawFrameAsync(stream, response.Type, response.Payload, cancellationToken).ConfigureAwait(false);
                         Log($"OK   {frame.Type} -> {response.Type} reqId={reqId} ({sw.ElapsedMilliseconds}ms)");
                         return;
@@ -1468,7 +1487,15 @@ public sealed class MetadataServerHost : IAsyncDisposable
         {
             Log($"ERR  {frame.Type} reqId={reqId} code={ex.Code} msg=\"{ex.Message}\" ({sw.ElapsedMilliseconds}ms)");
             if (ex.Code == ErrorCode.Forbidden)
-                await RecordRequestAuditAsync(frame, false, cancellationToken).ConfigureAwait(false);
+            {
+                var deniedDetails = JsonSerializer.Serialize(new
+                {
+                    leaderNodeId = Config.NodeId,
+                    errorCode = ex.Code.ToString(),
+                    reason = ex.Message
+                });
+                await RecordRequestAuditAsync(frame, false, cancellationToken, detailsJson: deniedDetails).ConfigureAwait(false);
+            }
             await WriteErrorAsync(stream, reqId, ex.Code, ex.Message, ex.Details, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -1660,8 +1687,123 @@ public sealed class MetadataServerHost : IAsyncDisposable
             throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Role change failed.", result.Details);
     }
 
+    private async Task<(string? TargetOverride, string? DetailsJson)> BuildTransferAuditDetailsAsync(
+        RawFrame requestFrame, RawFrame responseFrame, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var servers = await Store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
+            var nodeLabelByAddress = servers.ToDictionary(
+                s => s.Address,
+                s => $"{s.NodeId} ({s.Address})",
+                StringComparer.OrdinalIgnoreCase);
+
+            string FormatNode(string addr) => nodeLabelByAddress.TryGetValue(addr, out var label) ? label : addr;
+
+            if (requestFrame.Type == MessageType.Open)
+            {
+                var openRes = FrameSerialization.DeserializeJson<OpenResponse>(responseFrame.Payload);
+                var dataNodes = openRes.Chunks
+                    .SelectMany(c => c.Servers)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Select(FormatNode)
+                    .ToList();
+                var chunks = openRes.Chunks.Select(c => new
+                {
+                    index = c.Index,
+                    chunkId = c.ChunkId,
+                    size = c.Size,
+                    sha256 = c.Sha256,
+                    servers = c.Servers.Select(FormatNode).ToList()
+                }).ToList();
+                var json = JsonSerializer.Serialize(new
+                {
+                    leaderNodeId = Config.NodeId,
+                    filePath = openRes.Item.Path,
+                    version = openRes.Version,
+                    fileSize = openRes.Size,
+                    chunkCount = openRes.Chunks.Count,
+                    dataNodes,
+                    chunks
+                });
+                var target = openRes.Version > 0 ? $"{openRes.Item.Path} (v{openRes.Version})" : openRes.Item.Path;
+                return (target, json);
+            }
+
+            if (requestFrame.Type == MessageType.CreateUpload)
+            {
+                var req = FrameSerialization.DeserializeJson<CreateUpload>(requestFrame.Payload);
+                var res = FrameSerialization.DeserializeJson<CreateUploadResponse>(responseFrame.Payload);
+                var dataNodes = res.Chunks
+                    .SelectMany(c => c.Servers)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Select(FormatNode)
+                    .ToList();
+                var chunks = res.Chunks.Select(c => new
+                {
+                    index = c.Index,
+                    chunkId = c.ChunkId,
+                    size = c.Index == res.Chunks.Count - 1
+                        ? Math.Max(0, req.Size - (long)c.Index * res.ChunkSize)
+                        : (long)res.ChunkSize,
+                    sha256 = "",
+                    servers = c.Servers.Select(FormatNode).ToList()
+                }).ToList();
+                var json = JsonSerializer.Serialize(new
+                {
+                    leaderNodeId = Config.NodeId,
+                    filePath = req.Path,
+                    uploadId = res.UploadId,
+                    fileSize = req.Size,
+                    chunkCount = res.Chunks.Count,
+                    dataNodes,
+                    chunks
+                });
+                return (req.Path, json);
+            }
+
+            if (requestFrame.Type == MessageType.CommitUpload)
+            {
+                var req = FrameSerialization.DeserializeJson<Dfs.Shared.Messages.CommitUpload>(requestFrame.Payload);
+                var res = FrameSerialization.DeserializeJson<CommitUploadResponse>(responseFrame.Payload);
+                var versionChunks = await Store.GetVersionChunksAsync(res.Item.Id, res.Version, cancellationToken).ConfigureAwait(false);
+                var dataNodes = versionChunks
+                    .SelectMany(c => c.Servers)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Select(FormatNode)
+                    .ToList();
+                var chunks = versionChunks.Select(c => new
+                {
+                    index = c.Index,
+                    chunkId = c.ChunkId,
+                    size = c.Size,
+                    sha256 = c.Sha256,
+                    servers = c.Servers.Select(FormatNode).ToList()
+                }).ToList();
+                var json = JsonSerializer.Serialize(new
+                {
+                    leaderNodeId = Config.NodeId,
+                    filePath = res.Item.Path,
+                    uploadId = req.UploadId,
+                    version = res.Version,
+                    fileSize = res.Item.Size,
+                    chunkCount = versionChunks.Count,
+                    dataNodes,
+                    chunks
+                });
+                return ($"{res.Item.Path} (v{res.Version})", json);
+            }
+
+            return (null, JsonSerializer.Serialize(new { leaderNodeId = Config.NodeId }));
+        }
+        catch
+        {
+            return (null, JsonSerializer.Serialize(new { leaderNodeId = Config.NodeId }));
+        }
+    }
+
     private async Task RecordRequestAuditAsync(RawFrame frame, bool allowed, CancellationToken cancellationToken,
-        string? targetOverride = null, string? actorIdOverride = null)
+        string? targetOverride = null, string? actorIdOverride = null, string? detailsJson = null)
     {
         using var document = JsonDocument.Parse(frame.Payload);
         var root = document.RootElement;
@@ -1696,14 +1838,15 @@ public sealed class MetadataServerHost : IAsyncDisposable
                 target = $"{target} (v{version})";
             }
         }
-        await RecordAuditEntryAsync(actorId, frame.Type.ToString(), target, allowed, cancellationToken).ConfigureAwait(false);
+        var effectiveDetails = detailsJson ?? JsonSerializer.Serialize(new { leaderNodeId = Config.NodeId });
+        await RecordAuditEntryAsync(actorId, frame.Type.ToString(), target, allowed, cancellationToken, effectiveDetails).ConfigureAwait(false);
     }
 
     private async Task RecordAuditEntryAsync(string actorId, string action, string target, bool allowed,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? details = null)
     {
         var result = await Store.SubmitAsync(new RecordAudit(actorId, action, target,
-            allowed, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+            allowed, _timeProvider.GetUtcNow().UtcDateTime, details), cancellationToken).ConfigureAwait(false);
         if (!result.Success)
             throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Failed to record audit.", result.Details);
     }

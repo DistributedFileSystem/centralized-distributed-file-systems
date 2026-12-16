@@ -42,7 +42,7 @@ public sealed record GrantInfo(string Id, string RoleId, SubjectType SubjectType
 /// <param name="Action">Name of the message.</param>
 /// <param name="Target">Path or id the action was applied to.</param>
 /// <param name="Allowed">True when the action was allowed.</param>
-public sealed record AuditEntry(long Seq, DateTime Time, string UserId, string Action, string Target, bool Allowed);
+public sealed record AuditEntry(long Seq, DateTime Time, string UserId, string Action, string Target, bool Allowed, string? Details = null);
 
 /// <summary>State of a Data Server as seen by the Metadata Server.</summary>
 /// <param name="NodeId">Id of the Data Server.</param>

@@ -430,6 +430,39 @@ public sealed class AuditLogViewModelTests
         Assert.Equal("Open", vm.FilteredEntries.Single().Action);
     }
 
+    [Fact]
+    public async Task SelectedEntry_ParsesDetailsJsonWithDataNodesAndChunks()
+    {
+        var details = """
+            {
+              "leaderNodeId": "m1",
+              "filePath": "/home/nguyen1/demo.pdf",
+              "version": 2,
+              "fileSize": 6710886,
+              "chunkCount": 2,
+              "dataNodes": ["ds-1 (100.64.0.2:7001)", "ds-3 (100.64.0.3:7001)"],
+              "chunks": [
+                { "index": 0, "chunkId": "ck-1111222233334444", "size": 4194304, "sha256": "abcdef1234567890", "servers": ["ds-1 (100.64.0.2:7001)", "ds-3 (100.64.0.3:7001)"] }
+              ]
+            }
+            """;
+        var entries = new[] { new AuditEntry(18, DateTime.UtcNow, "u-02", "Open", "/home/nguyen1/demo.pdf (v2)", true, details) };
+        var stub = new AuditStubClient(_fakeClient, (_, _, _, _) => Task.FromResult<IReadOnlyList<AuditEntry>>(entries));
+        var vm = new AuditLogViewModel(stub);
+        await vm.LoadAuditAsync();
+
+        Assert.False(vm.IsDetailOpen);
+        vm.SelectedEntry = vm.Entries[0];
+        Assert.True(vm.IsDetailOpen);
+        Assert.Equal("m1", vm.SelectedEntry.LeaderNode);
+        Assert.Contains("ds-1", vm.SelectedEntry.DataNodesSummary);
+        Assert.Single(vm.SelectedEntry.ChunkDetails);
+        Assert.True(vm.SelectedEntry.HasPrettyDetailsJson);
+
+        vm.CloseDetailCommand.Execute(null);
+        Assert.False(vm.IsDetailOpen);
+    }
+
     [Theory]
     [InlineData(true, false, false, true)]   // Admin -> AdminShell
     [InlineData(false, true, false, true)]   // Auditor -> AdminShell (Audit view)

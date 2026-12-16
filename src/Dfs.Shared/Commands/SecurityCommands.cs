@@ -85,7 +85,7 @@ public sealed record DeleteSession(string SessionToken, DateTime At) : IMetadata
 /// <param name="Target">Path or id the action was applied to.</param>
 /// <param name="Allowed">True when the action was allowed.</param>
 /// <param name="At">UTC time decided before logging.</param>
-public sealed record RecordAudit(string UserId, string Action, string Target, bool Allowed, DateTime At) : IMetadataCommand;
+public sealed record RecordAudit(string UserId, string Action, string Target, bool Allowed, DateTime At, string? Details = null) : IMetadataCommand;
 
 /// <summary>Create an organization and its <c>/orgs/&lt;slug&gt;</c> root folder.</summary>
 /// <param name="OrganizationId">Unique organization id.</param>

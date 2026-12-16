@@ -26,6 +26,22 @@ public sealed class AuditLogViewModel : ViewModelBase
     private DateTime? _toDate;
     private string _statusFilter = "all"; // "all" | "allowed" | "denied"
     private UiAuditActionFilterOption _selectedActionFilter = DefaultActionFilterOptions[0];
+    private UiAuditEntryItem? _selectedEntry;
+
+    public UiAuditEntryItem? SelectedEntry
+    {
+        get => _selectedEntry;
+        set
+        {
+            if (SetProperty(ref _selectedEntry, value))
+            {
+                OnPropertyChanged(nameof(IsDetailOpen));
+            }
+        }
+    }
+
+    public bool IsDetailOpen => _selectedEntry is not null;
+    public ICommand CloseDetailCommand { get; }
 
     private static readonly IReadOnlyList<UiAuditActionFilterOption> DefaultActionFilterOptions =
     [
@@ -321,6 +337,7 @@ public sealed class AuditLogViewModel : ViewModelBase
             }
         });
         DismissStatusCommand = new RelayCommand(() => StatusMessage = "");
+        CloseDetailCommand = new RelayCommand(() => SelectedEntry = null);
     }
 
     public async Task LoadAuditAsync()

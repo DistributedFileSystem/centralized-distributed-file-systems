@@ -171,7 +171,8 @@ public static class MetadataSchema
           user_id TEXT NOT NULL,
           action TEXT NOT NULL,
           target TEXT NOT NULL,
-          allowed INTEGER NOT NULL
+          allowed INTEGER NOT NULL,
+          details TEXT
         );
         """;
 
@@ -187,6 +188,7 @@ public static class MetadataSchema
 
         EnsureColumnExists(connection, "uploads", "workspace_user_id", "TEXT NOT NULL DEFAULT ''");
         EnsureColumnExists(connection, "groups", "organization_id", "TEXT");
+        EnsureColumnExists(connection, "audit_log", "details", "TEXT");
         MigrateGroupNameIndex(connection);
     }
 

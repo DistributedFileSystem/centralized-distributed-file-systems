@@ -8,6 +8,7 @@
              x:Class="Dfs.Client.Desktop.Views.AuditLogView"
              x:DataType="vm:AuditLogViewModel">
 
+    <Panel>
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Background="#FFFFFF" Margin="24">
         <!-- 1. Header -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,14">
@@ -302,7 +303,7 @@
                 CornerRadius="0,0,6,6"
                 Background="#FFFFFF">
             <Panel>
-                <ListBox Classes="flat-virtualized" ItemsSource="{Binding FilteredEntries}" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                <ListBox Classes="flat-virtualized" ItemsSource="{Binding FilteredEntries}" SelectedItem="{Binding SelectedEntry, Mode=TwoWay}" ScrollViewer.VerticalScrollBarVisibility="Auto">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="m:UiAuditEntryItem">
                                 <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="14,10">
@@ -446,9 +447,160 @@
         <!-- 6. Footer Note -->
         <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="6" Margin="0,10,0,0" VerticalAlignment="Center">
             <PathIcon Data="{StaticResource IconInfo}" Width="13" Height="13" Foreground="#64748B" />
-            <TextBlock Text="Chỉ tài khoản có quyền 'audit.view' (Admin / Auditor) mới xem được nhật ký kiểm toán."
+            <TextBlock Text="Nhấn vào bất kỳ dòng nhật ký nào để mở hộp xem chi tiết DataNode / Chunk. Chỉ tài khoản có quyền 'audit.view' mới xem được."
                        FontSize="11"
                        Foreground="#64748B" />
         </StackPanel>
     </Grid>
+
+    <!-- 7. Audit Detail Box Modal Overlay -->
+    <Border IsVisible="{Binding IsDetailOpen}"
+            Background="#7F0F172A"
+            Padding="28">
+        <Border Background="#FFFFFF"
+                BorderBrush="#CBD5E1"
+                BorderThickness="1"
+                CornerRadius="12"
+                MaxWidth="820"
+                MaxHeight="660"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                BoxShadow="0 20 50 0 #40000000">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <!-- Modal Header -->
+                <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" CornerRadius="12,12,0,0" Padding="20,14">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Grid.Column="0" Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SelectedEntry.SeqText, StringFormat='Chi tiết nhật ký {0}'}"
+                                           FontSize="16" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" />
+                                <Border Background="#E0F2FE" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding SelectedEntry.ActionTooltip}" FontSize="11" FontWeight="SemiBold" Foreground="#0369A1" />
+                                </Border>
+                                <Border Background="{Binding SelectedEntry.ResultBadgeBackground}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding SelectedEntry.ResultText}" FontSize="11" FontWeight="Bold" Foreground="{Binding SelectedEntry.ResultBadgeForeground}" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="{Binding SelectedEntry.FormattedTime, StringFormat='Thời gian (Local): {0}'}"
+                                       FontSize="12" Foreground="#64748B" />
+                        </StackPanel>
+                        <Button Grid.Column="1"
+                                Content="Đóng"
+                                Command="{Binding CloseDetailCommand}"
+                                Background="#FFFFFF"
+                                BorderBrush="#CBD5E1"
+                                BorderThickness="1"
+                                Foreground="#334155"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Padding="12,6"
+                                CornerRadius="6"
+                                VerticalAlignment="Center"
+                                Cursor="Hand" />
+                    </Grid>
+                </Border>
+
+                <!-- Modal Body -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="20,16">
+                    <StackPanel Spacing="14">
+                        <!-- Summary Grid -->
+                        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="10">
+                            <Border Grid.Row="0" Grid.Column="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="Người dùng" FontSize="11" Foreground="#64748B" />
+                                    <TextBlock Text="{Binding SelectedEntry.UserTooltip}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="0" Grid.Column="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="Metadata Leader xử lý" FontSize="11" Foreground="#64748B" />
+                                    <TextBlock Text="{Binding SelectedEntry.LeaderNode}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" FontFamily="Consolas, Cascadia Mono, monospace" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="Mục tiêu (Target)" FontSize="11" Foreground="#64748B" />
+                                    <TextBlock Text="{Binding SelectedEntry.Target}" FontSize="13" Foreground="#0F172A" FontFamily="Consolas, Cascadia Mono, monospace" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="2" Grid.Column="0" IsVisible="{Binding SelectedEntry.HasDataNodes}" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="DataNodes phục vụ / lưu trữ" FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding SelectedEntry.DataNodesSummary}" FontSize="12" Foreground="#1E3A8A" FontFamily="Consolas, Cascadia Mono, monospace" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Row="2" Grid.Column="1" IsVisible="{Binding SelectedEntry.HasFileMeta}" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="Thông tin tệp (Dung lượng · Phiên bản · Chunk)" FontSize="11" Foreground="#64748B" />
+                                    <TextBlock Text="{Binding SelectedEntry.FileMetaSummary}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Denied Reason Banner -->
+                        <Border IsVisible="{Binding SelectedEntry.HasReason}" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Lý do từ chối" FontSize="11" FontWeight="SemiBold" Foreground="#991B1B" />
+                                <TextBlock Text="{Binding SelectedEntry.ReasonText}" FontSize="12" Foreground="#7F1D1D" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Chunks & DataNodes Table -->
+                        <StackPanel IsVisible="{Binding SelectedEntry.HasChunkDetails}" Spacing="6">
+                            <TextBlock Text="Chi tiết phân phối Chunk và DataNode" FontSize="13" FontWeight="Bold" Foreground="#0F172A" />
+                            <Border BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8">
+                                <StackPanel>
+                                    <Border Background="#F1F5F9" Padding="12,8" CornerRadius="8,8,0,0">
+                                        <Grid ColumnDefinitions="155,*,85,115">
+                                            <TextBlock Grid.Column="0" Text="Chunk" FontSize="11" FontWeight="Bold" Foreground="#334155" />
+                                            <TextBlock Grid.Column="1" Text="DataNodes (Replica)" FontSize="11" FontWeight="Bold" Foreground="#334155" />
+                                            <TextBlock Grid.Column="2" Text="Kích thước" FontSize="11" FontWeight="Bold" Foreground="#334155" />
+                                            <TextBlock Grid.Column="3" Text="SHA-256" FontSize="11" FontWeight="Bold" Foreground="#334155" />
+                                        </Grid>
+                                    </Border>
+                                    <ItemsControl ItemsSource="{Binding SelectedEntry.ChunkDetails}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="m:UiAuditChunkDetail">
+                                                <Border BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="12,8">
+                                                    <Grid ColumnDefinitions="155,*,85,115">
+                                                        <TextBlock Grid.Column="0" Text="{Binding ChunkLabel}" FontSize="11" FontFamily="Consolas, Cascadia Mono, monospace" Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding DataNodes}" FontSize="11" FontFamily="Consolas, Cascadia Mono, monospace" Foreground="#0369A1" TextWrapping="Wrap" Margin="0,0,8,0" />
+                                                        <TextBlock Grid.Column="2" Text="{Binding SizeText}" FontSize="11" Foreground="#334155" />
+                                                        <TextBlock Grid.Column="3" Text="{Binding Sha256Short}" ToolTip.Tip="{Binding Sha256Full}" FontSize="11" FontFamily="Consolas, Cascadia Mono, monospace" Foreground="#475569" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Raw JSON Details -->
+                        <StackPanel IsVisible="{Binding SelectedEntry.HasPrettyDetailsJson}" Spacing="6">
+                            <TextBlock Text="Dữ liệu chi tiết gốc (JSON)" FontSize="12" FontWeight="Bold" Foreground="#475569" />
+                            <TextBox Text="{Binding SelectedEntry.PrettyDetailsJson, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     AcceptsReturn="True"
+                                     TextWrapping="Wrap"
+                                     MaxHeight="180"
+                                     FontFamily="Consolas, Cascadia Mono, monospace"
+                                     FontSize="11"
+                                     Background="#F8FAFC"
+                                     BorderBrush="#E2E8F0"
+                                     CornerRadius="6"
+                                     Padding="10" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Modal Footer -->
+                <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" CornerRadius="0,0,12,12" Padding="20,10">
+                    <TextBlock Text="Mẹo: Bạn có thể bôi đen và Ctrl+C trực tiếp trong khung JSON để sao chép chi tiết kiểm toán."
+                               FontSize="11" Foreground="#64748B" />
+                </Border>
+            </Grid>
+        </Border>
+    </Border>
+    </Panel>
 </UserControl>

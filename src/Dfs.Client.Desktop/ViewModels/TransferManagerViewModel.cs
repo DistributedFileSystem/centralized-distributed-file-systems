@@ -507,7 +507,11 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
             item.Status = "Lỗi: Máy chủ dữ liệu không khả dụng (Unavailable)";
             item.Speed = "0 MB/s";
             item.EtaText = "--";
-            UnavailableAlert = $"⚠️ Data Server ngắt kết nối: {ex.Message}";
+            var isMetadataQuorum = ex.Message.Contains("Raft", StringComparison.OrdinalIgnoreCase)
+                || ex.Message.Contains("quorum", StringComparison.OrdinalIgnoreCase);
+            UnavailableAlert = isMetadataQuorum
+                ? $"⚠️ Metadata Server mất quorum (Raft): {ex.Message}"
+                : $"⚠️ Data Server ngắt kết nối: {ex.Message}";
         }
         catch (Exception ex)
         {

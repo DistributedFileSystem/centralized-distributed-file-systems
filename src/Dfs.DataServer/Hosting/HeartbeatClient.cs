@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using Dfs.DataServer.Config;
 using Dfs.DataServer.Storage;
+using Dfs.Shared.Diagnostics;
 using Dfs.Shared.Framing;
 using Dfs.Shared.Messages;
 using Dfs.Shared.Security;
@@ -221,7 +222,17 @@ public sealed class HeartbeatClient : IAsyncDisposable
     }
 
     private void Log(string message)
-        => Console.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] [Heartbeat:{_config.NodeId}] {message}");
+    {
+        Console.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] [Heartbeat:{_config.NodeId}] {message}");
+        if (!message.StartsWith("Heartbeat OK", StringComparison.Ordinal))
+        {
+            var level = message.Contains("error", StringComparison.OrdinalIgnoreCase) || message.Contains("fail", StringComparison.OrdinalIgnoreCase)
+                ? "WARN"
+                : "INFO";
+            if (level == "WARN") NodeMetricsCollector.Shared.IncrementError();
+            NodeMetricsCollector.Shared.RecordLog(level, message);
+        }
+    }
 
     private async Task RunSessionAsync(string endpoint, Action onRegistered, CancellationToken cancellationToken)
     {
@@ -276,7 +287,8 @@ public sealed class HeartbeatClient : IAsyncDisposable
                 _config.NodeId,
                 currentFree,
                 chunkCount,
-                _tokenHelper.CreateNodeToken(_config.NodeId));
+                _tokenHelper.CreateNodeToken(_config.NodeId),
+                NodeMetricsCollector.Shared.Capture());
 
             using var hbCts = CreateTimeoutCts(cancellationToken);
             try

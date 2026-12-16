@@ -53,8 +53,55 @@ public sealed record AuditEntry(long Seq, DateTime Time, string UserId, string A
 /// <param name="CapacityBytes">Total capacity in bytes.</param>
 /// <param name="FreeBytes">Free bytes.</param>
 /// <param name="ChunkCount">Number of chunks stored.</param>
+/// <summary>Single heartbeat sample point for real-time node health sparklines.</summary>
+/// <param name="Timestamp">UTC timestamp of the heartbeat sample.</param>
+/// <param name="IntervalSeconds">Seconds elapsed since the previous heartbeat (or nominal interval).</param>
+/// <param name="Alive">True when the node was reachable at this sample.</param>
+public sealed record HeartbeatSample(DateTime Timestamp, double IntervalSeconds, bool Alive);
+
+/// <summary>Live process and container resource telemetry reported by a cluster node.</summary>
+/// <param name="CpuPercent">Process CPU utilization percentage (0-100).</param>
+/// <param name="RamUsedBytes">Process working set in bytes.</param>
+/// <param name="RamTotalBytes">Container/host available memory limit in bytes.</param>
+/// <param name="NetRxBytesPerSec">Network receive throughput in bytes per second.</param>
+/// <param name="NetTxBytesPerSec">Network transmit throughput in bytes per second.</param>
+/// <param name="UptimeSeconds">Node process uptime in seconds.</param>
+/// <param name="ActiveRequests">Current number of in-flight requests/connections.</param>
+/// <param name="ErrorCount">Cumulative error count since process startup.</param>
+/// <param name="CapturedAt">UTC timestamp when this snapshot was captured.</param>
+/// <param name="RecentLogs">Ring buffer of recent important infrastructure log lines.</param>
+public sealed record NodeTelemetry(
+    double CpuPercent,
+    long RamUsedBytes,
+    long RamTotalBytes,
+    long NetRxBytesPerSec,
+    long NetTxBytesPerSec,
+    long UptimeSeconds,
+    int ActiveRequests,
+    long ErrorCount,
+    DateTime CapturedAt,
+    ValueList<string> RecentLogs);
+
+/// <summary>State of a Data Server as seen by the Metadata Server.</summary>
+/// <param name="NodeId">Id of the Data Server.</param>
+/// <param name="Address">ADVERTISE_HOST:PORT of the Data Server.</param>
+/// <param name="Status">Alive or Dead.</param>
+/// <param name="CapacityBytes">Total capacity in bytes.</param>
+/// <param name="FreeBytes">Free bytes.</param>
+/// <param name="ChunkCount">Number of chunks stored.</param>
 /// <param name="LastHeartbeat">UTC time of the last heartbeat.</param>
-public sealed record DataServerInfo(string NodeId, string Address, DataServerStatus Status, long CapacityBytes, long FreeBytes, int ChunkCount, DateTime LastHeartbeat);
+/// <param name="Telemetry">Last reported resource telemetry (frozen when Dead).</param>
+/// <param name="HeartbeatHistory">Recent heartbeat timeline samples (up to 30).</param>
+public sealed record DataServerInfo(
+    string NodeId,
+    string Address,
+    DataServerStatus Status,
+    long CapacityBytes,
+    long FreeBytes,
+    int ChunkCount,
+    DateTime LastHeartbeat,
+    NodeTelemetry? Telemetry = null,
+    ValueList<HeartbeatSample>? HeartbeatHistory = null);
 
 /// <summary>State of a Metadata Server node in the Raft cluster (stage 2).</summary>
 /// <param name="NodeId">Id of the Metadata Server node.</param>
@@ -64,7 +111,18 @@ public sealed record DataServerInfo(string NodeId, string Address, DataServerSta
 /// <param name="Term">Current Raft term.</param>
 /// <param name="Health">Reachability / health status (<see cref="MetadataNodeHealth"/>); defaults to <see cref="MetadataNodeHealth.Unknown"/> when omitted.</param>
 /// <param name="AppliedSeq">Last applied Raft metadata log sequence number (0 when unavailable or down).</param>
-public sealed record MetadataNodeInfo(string NodeId, string Address, MetadataNodeRole Role, bool IsLeader, long Term, MetadataNodeHealth Health = MetadataNodeHealth.Unknown, long AppliedSeq = 0);
+/// <param name="Telemetry">Live resource telemetry when available (always populated for the responding Leader).</param>
+/// <param name="HeartbeatHistory">Recent availability timeline samples (up to 30).</param>
+public sealed record MetadataNodeInfo(
+    string NodeId,
+    string Address,
+    MetadataNodeRole Role,
+    bool IsLeader,
+    long Term,
+    MetadataNodeHealth Health = MetadataNodeHealth.Unknown,
+    long AppliedSeq = 0,
+    NodeTelemetry? Telemetry = null,
+    ValueList<HeartbeatSample>? HeartbeatHistory = null);
 
 /// <summary>File or folder.</summary>
 /// <param name="Id">Id of the item.</param>

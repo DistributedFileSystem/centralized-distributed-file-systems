@@ -276,10 +276,38 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
 
     public string TotalChunksText => $"{_totalChunksCount:N0} chunks";
 
+    private UiNodeDetailModel? _selectedNodeDetail;
+    private string? _selectedNodeId;
+    private bool _selectedNodeIsMetadata;
+    private string _copyLogsFeedback = "";
+
+    public UiNodeDetailModel? SelectedNodeDetail
+    {
+        get => _selectedNodeDetail;
+        private set
+        {
+            if (SetProperty(ref _selectedNodeDetail, value))
+            {
+                OnPropertyChanged(nameof(IsNodeDetailOpen));
+            }
+        }
+    }
+
+    public bool IsNodeDetailOpen => _selectedNodeDetail is not null;
+
+    public string CopyLogsFeedback
+    {
+        get => _copyLogsFeedback;
+        set => SetProperty(ref _copyLogsFeedback, value);
+    }
+
     public ICommand RefreshCommand { get; }
     public ICommand DismissErrorCommand { get; }
     public ICommand DismissLeaderChangeCommand { get; }
     public ICommand OpenRepairProgressCommand { get; }
+    public ICommand SelectDataServerCommand { get; }
+    public ICommand SelectMetadataNodeCommand { get; }
+    public ICommand CloseNodeDetailCommand { get; }
     public bool CanOpenRepairProgress => _onOpenRepairProgress is not null;
 
     public ClusterStatusViewModel(IDfsClient client, Action? onOpenRepairProgress = null)
@@ -309,6 +337,33 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
         DismissErrorCommand = new RelayCommand(() => ErrorMessage = "");
         DismissLeaderChangeCommand = new RelayCommand(() => LeaderChangeMessage = "");
         OpenRepairProgressCommand = new RelayCommand(() => _onOpenRepairProgress?.Invoke());
+        SelectDataServerCommand = new RelayCommand(param =>
+        {
+            if (param is UiDataServerItem ds)
+            {
+                _selectedNodeId = ds.NodeId;
+                _selectedNodeIsMetadata = false;
+                CopyLogsFeedback = "";
+                SelectedNodeDetail = UiNodeDetailModel.FromDataServer(ds);
+            }
+        });
+        SelectMetadataNodeCommand = new RelayCommand(param =>
+        {
+            if (param is UiMetadataNodeItem mn)
+            {
+                _selectedNodeId = mn.NodeId;
+                _selectedNodeIsMetadata = true;
+                CopyLogsFeedback = "";
+                var leaderSeq = MetadataNodes.Where(n => n.IsLeader).Select(n => n.AppliedSeq).FirstOrDefault();
+                SelectedNodeDetail = UiNodeDetailModel.FromMetadataNode(mn, leaderSeq);
+            }
+        });
+        CloseNodeDetailCommand = new RelayCommand(() =>
+        {
+            _selectedNodeId = null;
+            CopyLogsFeedback = "";
+            SelectedNodeDetail = null;
+        });
     }
 
     public async Task ActivateAsync()
@@ -533,6 +588,27 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
         else if (currentTerm > _lastKnownTerm)
         {
             _lastKnownTerm = currentTerm;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_selectedNodeId))
+        {
+            if (_selectedNodeIsMetadata)
+            {
+                var mn = MetadataNodes.FirstOrDefault(n => string.Equals(n.NodeId, _selectedNodeId, StringComparison.OrdinalIgnoreCase));
+                if (mn is not null)
+                {
+                    var leaderSeq = MetadataNodes.Where(n => n.IsLeader).Select(n => n.AppliedSeq).FirstOrDefault();
+                    SelectedNodeDetail = UiNodeDetailModel.FromMetadataNode(mn, leaderSeq);
+                }
+            }
+            else
+            {
+                var ds = DataServers.FirstOrDefault(s => string.Equals(s.NodeId, _selectedNodeId, StringComparison.OrdinalIgnoreCase));
+                if (ds is not null)
+                {
+                    SelectedNodeDetail = UiNodeDetailModel.FromDataServer(ds);
+                }
+            }
         }
     }
 

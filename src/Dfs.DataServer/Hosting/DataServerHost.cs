@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Dfs.DataServer.Config;
 using Dfs.DataServer.Storage;
+using Dfs.Shared.Diagnostics;
 using Dfs.Shared.Framing;
 using Dfs.Shared.Messages;
 using Dfs.Shared.Security;
@@ -223,7 +224,14 @@ public sealed class DataServerHost : IAsyncDisposable
     }
 
     private void Log(string message)
-        => Console.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] [Data:{Config.NodeId}] {message}");
+    {
+        Console.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] [Data:{Config.NodeId}] {message}");
+        if (message.StartsWith("CONN ", StringComparison.Ordinal) || message.StartsWith("REQ ", StringComparison.Ordinal))
+            return;
+        var isErr = message.StartsWith("ERR", StringComparison.Ordinal) || message.Contains("timeout", StringComparison.OrdinalIgnoreCase);
+        if (isErr) NodeMetricsCollector.Shared.IncrementError();
+        NodeMetricsCollector.Shared.RecordLog(isErr ? "ERR" : "INFO", message);
+    }
 
     private static CancellationTokenSource CreateLinkedTimeoutCts(CancellationToken cancellationToken, TimeSpan timeout)
     {
@@ -328,6 +336,7 @@ public sealed class DataServerHost : IAsyncDisposable
 
     private async Task DispatchFrameAsync(Stream stream, RawFrame frame, NodeType peerNodeType, string remote, CancellationToken cancellationToken)
     {
+        NodeMetricsCollector.Shared.IncrementActive();
         var sw = Stopwatch.StartNew();
         string? currentRequestId = null;
         try
@@ -456,6 +465,10 @@ public sealed class DataServerHost : IAsyncDisposable
             var reqId = !string.IsNullOrWhiteSpace(currentRequestId) ? currentRequestId : ExtractRequestId(frame);
             Log($"FAIL {frame.Type} reqId={reqId} from={remote} {ex.GetType().Name}: {ex.Message} ({sw.ElapsedMilliseconds}ms)");
             await WriteErrorAsync(stream, reqId, ErrorCode.Internal, "Internal server error.", null, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            NodeMetricsCollector.Shared.DecrementActive();
         }
     }
 

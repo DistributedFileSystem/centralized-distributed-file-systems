@@ -10,6 +10,7 @@ using Dfs.MetadataServer.Handlers;
 using Dfs.MetadataServer.Security;
 using Dfs.MetadataServer.Store;
 using Dfs.Shared.Commands;
+using Dfs.Shared.Diagnostics;
 using Dfs.Shared.Framing;
 using Dfs.Shared.Messages;
 using Dfs.Shared.Metadata;
@@ -67,6 +68,11 @@ public sealed class MetadataServerHost : IAsyncDisposable
     public static readonly TimeSpan DefaultLeaderElectionGracePeriod = TimeSpan.FromSeconds(10);
 
     private readonly ConcurrentDictionary<Task, bool> _activeConnections = new();
+    private readonly ConcurrentDictionary<string, NodeTelemetry> _dataNodeTelemetry = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Queue<HeartbeatSample>> _heartbeatHistory = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTime> _lastDataNodeHeartbeatUtc = new(StringComparer.Ordinal);
+    private readonly object _telemetryLock = new();
+    private const int MaxHeartbeatHistoryPoints = 30;
     private readonly SemaphoreSlim _connectionSlots = new(DefaultMaxConcurrentConnections, DefaultMaxConcurrentConnections);
     private readonly TimeSpan _leaderElectionGracePeriod;
     private DateTime? _leaderSinceUtc;
@@ -576,7 +582,44 @@ public sealed class MetadataServerHost : IAsyncDisposable
     }
 
     private void Log(string message)
-        => Console.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] [Metadata:{Config.NodeId}] {message}");
+    {
+        Console.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] [Metadata:{Config.NodeId}] {message}");
+        if (message.StartsWith("CONN ", StringComparison.Ordinal) ||
+            message.StartsWith("REQ  Heartbeat", StringComparison.Ordinal) ||
+            message.StartsWith("OK   Heartbeat", StringComparison.Ordinal) ||
+            message.StartsWith("REQ  ClusterStatus", StringComparison.Ordinal))
+            return;
+        var isErr = message.StartsWith("ERR", StringComparison.Ordinal);
+        if (isErr) NodeMetricsCollector.Shared.IncrementError();
+        NodeMetricsCollector.Shared.RecordLog(isErr ? "ERR" : "INFO", message);
+    }
+
+    private void RecordHeartbeatSample(string key, DateTime nowUtc, double intervalSeconds, bool alive)
+    {
+        lock (_telemetryLock)
+        {
+            if (!_heartbeatHistory.TryGetValue(key, out var queue))
+            {
+                queue = new Queue<HeartbeatSample>(MaxHeartbeatHistoryPoints + 1);
+                _heartbeatHistory[key] = queue;
+            }
+            if (queue.Count >= MaxHeartbeatHistoryPoints)
+            {
+                queue.Dequeue();
+            }
+            queue.Enqueue(new HeartbeatSample(nowUtc, Math.Round(Math.Max(0.1, intervalSeconds), 2), alive));
+        }
+    }
+
+    private ValueList<HeartbeatSample>? GetHeartbeatHistorySnapshot(string key)
+    {
+        lock (_telemetryLock)
+        {
+            return _heartbeatHistory.TryGetValue(key, out var queue) && queue.Count > 0
+                ? new ValueList<HeartbeatSample>(queue.ToList())
+                : null;
+        }
+    }
 
     private async Task HandleConnectionAsync(TcpClient client, CancellationToken cancellationToken)
     {
@@ -762,6 +805,17 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     if (!result.Success)
                         throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Heartbeat rejected.", result.Details);
 
+                    var hbNow = _timeProvider.GetUtcNow().UtcDateTime;
+                    if (request.Telemetry is not null)
+                    {
+                        _dataNodeTelemetry[request.NodeId] = request.Telemetry;
+                    }
+                    var intervalSec = _lastDataNodeHeartbeatUtc.TryGetValue(request.NodeId, out var prevHb)
+                        ? Math.Clamp((hbNow - prevHb).TotalSeconds, 0.2, 60.0)
+                        : 3.0;
+                    _lastDataNodeHeartbeatUtc[request.NodeId] = hbNow;
+                    RecordHeartbeatSample($"ds:{request.NodeId}", hbNow, intervalSec, alive: true);
+
                     var response = new HeartbeatResponse(request.RequestId);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.HeartbeatResponse, response, cancellationToken).ConfigureAwait(false);
                     Log($"OK   Heartbeat node={request.NodeId} chunks={request.ChunkCount} free={request.FreeBytes} ({sw.ElapsedMilliseconds}ms)");
@@ -844,10 +898,28 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     if (!auth.Allowed)
                         throw new DfsException(ErrorCode.Forbidden, "Forbidden: requires cluster.view permission.");
 
-                    var servers = await Store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
-                    var metadataNodes = Store is RaftMetadataStore raftStore
-                        ? new ValueList<MetadataNodeInfo>(raftStore.GetMetadataNodes())
-                        : new ValueList<MetadataNodeInfo>(new[]
+                    var statusNow = _timeProvider.GetUtcNow().UtcDateTime;
+                    var rawServers = await Store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
+                    var enrichedServers = new List<DataServerInfo>(rawServers.Count);
+                    foreach (var ds in rawServers)
+                    {
+                        var dsKey = $"ds:{ds.NodeId}";
+                        if (ds.Status == DataServerStatus.Dead)
+                        {
+                            RecordHeartbeatSample(dsKey, statusNow, Math.Max(1.0, (statusNow - ds.LastHeartbeat).TotalSeconds), alive: false);
+                        }
+                        _dataNodeTelemetry.TryGetValue(ds.NodeId, out var dsTel);
+                        enrichedServers.Add(ds with
+                        {
+                            Telemetry = dsTel,
+                            HeartbeatHistory = GetHeartbeatHistorySnapshot(dsKey)
+                        });
+                    }
+
+                    var localMetaTelemetry = NodeMetricsCollector.Shared.Capture();
+                    var rawMetaNodes = Store is RaftMetadataStore raftStore
+                        ? raftStore.GetMetadataNodes()
+                        : new[]
                         {
                             new MetadataNodeInfo(
                                 Config.NodeId,
@@ -856,8 +928,25 @@ public sealed class MetadataServerHost : IAsyncDisposable
                                 IsLeader: true,
                                 Term: 1,
                                 Health: MetadataNodeHealth.Alive)
+                        };
+                    var enrichedMetaNodes = new List<MetadataNodeInfo>(rawMetaNodes.Count);
+                    foreach (var mn in rawMetaNodes)
+                    {
+                        var metaKey = $"meta:{mn.NodeId}";
+                        var isAlive = mn.Health == MetadataNodeHealth.Alive;
+                        RecordHeartbeatSample(metaKey, statusNow, 3.0, alive: isAlive);
+                        var isSelf = string.Equals(mn.NodeId, Config.NodeId, StringComparison.Ordinal);
+                        enrichedMetaNodes.Add(mn with
+                        {
+                            Telemetry = isSelf ? localMetaTelemetry : null,
+                            HeartbeatHistory = GetHeartbeatHistorySnapshot(metaKey)
                         });
-                    var response = new ClusterStatusResponse(request.RequestId, new ValueList<DataServerInfo>(servers), metadataNodes);
+                    }
+
+                    var response = new ClusterStatusResponse(
+                        request.RequestId,
+                        new ValueList<DataServerInfo>(enrichedServers),
+                        new ValueList<MetadataNodeInfo>(enrichedMetaNodes));
                     await FrameCodec.WriteMessageAsync(stream, MessageType.ClusterStatusResponse, response, cancellationToken).ConfigureAwait(false);
                     return;
                 }

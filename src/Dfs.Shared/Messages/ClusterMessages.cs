@@ -20,7 +20,8 @@ public sealed record RegisterResponse(string RequestId, int HeartbeatIntervalSec
 /// <param name="FreeBytes">Free bytes.</param>
 /// <param name="ChunkCount">Number of chunks stored.</param>
 /// <param name="Token">Signed data-server cluster authentication token.</param>
-public sealed record Heartbeat(string RequestId, string NodeId, long FreeBytes, int ChunkCount, string? Token = null);
+/// <param name="Telemetry">Optional live process/container telemetry snapshot.</param>
+public sealed record Heartbeat(string RequestId, string NodeId, long FreeBytes, int ChunkCount, string? Token = null, NodeTelemetry? Telemetry = null);
 
 /// <summary>Response to <see cref="Heartbeat"/> (0xD1).</summary>
 /// <param name="RequestId">Correlation id of the request.</param>

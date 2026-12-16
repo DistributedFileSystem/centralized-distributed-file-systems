@@ -97,11 +97,10 @@
                 <!-- Submit Button -->
                 <Button Content="ĐĂNG NHẬP"
                         IsDefault="True"
-                        HotKey="Enter"
                         Command="{Binding LoginCommand}"
                         IsEnabled="{Binding !IsBusy}"
                         Height="40"
-                        Background="#0284C7"
+                        Background="{StaticResource ActionBlueBrush}"
                         Foreground="#FFFFFF"
                         FontWeight="Bold"
                         FontSize="13"

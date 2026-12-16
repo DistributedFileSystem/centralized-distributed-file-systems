@@ -372,9 +372,8 @@
                 Background="#FFFFFF"
                 IsVisible="{Binding ShowDataContent}">
             <Panel>
-                <ScrollViewer>
-                    <ItemsControl ItemsSource="{Binding FilteredChunks}">
-                        <ItemsControl.ItemTemplate>
+                <ListBox Classes="flat-virtualized" ItemsSource="{Binding FilteredChunks}" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                    <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type m:UiRepairChunkItem}">
                                 <Border BorderBrush="#E2E8F0"
                                         BorderThickness="0,0,0,1"
@@ -508,9 +507,8 @@
                                     </Grid>
                                 </Border>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
+                        </ListBox.ItemTemplate>
+                </ListBox>
 
                 <!-- Empty State -->
                 <StackPanel HorizontalAlignment="Center"

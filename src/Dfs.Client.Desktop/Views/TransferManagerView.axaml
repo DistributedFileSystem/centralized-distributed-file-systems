@@ -9,7 +9,8 @@
              x:Class="Dfs.Client.Desktop.Views.TransferManagerView"
              x:DataType="vm:TransferManagerViewModel">
 
-    <Grid RowDefinitions="Auto,Auto,Auto,*" Background="#FFFFFF" Margin="20,16,20,14">
+    <Panel Background="#FFFFFF">
+    <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="20,16,20,14">
         <!-- 1. Clean Header & Actions Toolbar -->
         <Grid Grid.Row="0" Margin="0,0,0,14">
             <Grid.ColumnDefinitions>
@@ -140,9 +141,8 @@
                 </StackPanel>
             </Border>
 
-            <ScrollViewer IsVisible="{Binding Transfers.Count}">
-                <ItemsControl ItemsSource="{Binding FilteredTransfers}">
-                    <ItemsControl.ItemTemplate>
+            <ListBox Classes="flat-virtualized" IsVisible="{Binding Transfers.Count}" ItemsSource="{Binding FilteredTransfers}" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="m:UiTransferItem">
                             <Border Background="#FFFFFF"
                                     BorderBrush="#E2E8F0"
@@ -259,13 +259,14 @@
                                 </StackPanel>
                             </Border>
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
+                    </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+
         </Grid>
 
         <!-- MODAL OVERLAY: Upload Dialog (Read-only local path, no BaseVersion) -->
-        <Border Grid.RowSpan="4"
+        <Border
                 Background="#80000000"
                 IsVisible="{Binding IsUploadDialogOpen}"
                 HorizontalAlignment="Stretch"
@@ -324,13 +325,15 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
                         <Button Content="Hủy"
                                 Command="{Binding CancelUploadDialogCommand}"
+                                IsCancel="True"
                                 Padding="14,6"
                                 Background="#F1F5F9"
                                 CornerRadius="4" />
                         <Button Content="Tải lên"
                                 Command="{Binding ConfirmUploadCommand}"
+                                IsDefault="True"
                                 Padding="14,6"
-                                Background="#0284C7"
+                                Background="{StaticResource ActionBlueBrush}"
                                 Foreground="#FFFFFF"
                                 FontWeight="SemiBold"
                                 CornerRadius="4" />
@@ -340,7 +343,7 @@
         </Border>
 
         <!-- MODAL OVERLAY: Conflict Resolution Dialog -->
-        <views:ConflictDialogView Grid.RowSpan="4"
+        <views:ConflictDialogView
                                   DataContext="{Binding ConflictDialogVm}" />
-    </Grid>
+    </Panel>
 </UserControl>

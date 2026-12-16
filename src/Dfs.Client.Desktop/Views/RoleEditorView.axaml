@@ -34,7 +34,7 @@
                                 IsVisible="{Binding CanManageRoles}"
                                 IsEnabled="{Binding CanCreateRole}"
                                 Padding="14,7"
-                                Background="#0284C7"
+                                Background="{StaticResource ActionBlueBrush}"
                                 Foreground="#FFFFFF"
                                 FontWeight="SemiBold"
                                 FontSize="12"
@@ -103,7 +103,7 @@
                             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding CheckedRolesSummary}" FontSize="12" FontWeight="Bold" Foreground="#1D4ED8" VerticalAlignment="Center" />
                                 <Button Content="Xem / Sửa quyền" Command="{Binding InspectRoleCommand}"
-                                        Padding="10,4" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="5" FontSize="11" />
+                                        Padding="10,4" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="5" FontSize="11" />
                                 <Button Content="Nhân bản tùy chỉnh" Command="{Binding CloneSelectedRoleCommand}"
                                         IsEnabled="{Binding CanCreateRole}"
                                         Padding="10,4" Background="#FFFFFF" BorderBrush="#93C5FD" BorderThickness="1" Foreground="#1D4ED8" FontWeight="SemiBold" CornerRadius="5" FontSize="11" />
@@ -170,7 +170,7 @@
                         <StackPanel IsVisible="{Binding IsNoRolesEmptyState}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
                             <TextBlock Text="Chưa có vai trò nào." FontSize="13" Foreground="#64748B" HorizontalAlignment="Center" />
                             <Button Content="Tạo vai trò mới" Command="{Binding OpenCreateRoleDialogCommand}" IsEnabled="{Binding CanCreateRole}"
-                                    Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="6" Padding="14,7" HorizontalAlignment="Center" />
+                                    Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="6" Padding="14,7" HorizontalAlignment="Center" />
                         </StackPanel>
 
                         <TextBlock IsVisible="{Binding IsSearchEmptyState}" Text="Không tìm thấy vai trò khớp từ khóa."
@@ -224,7 +224,7 @@
                                     Padding="12,8" Background="#F1F5F9" Foreground="#334155" FontWeight="SemiBold" CornerRadius="6" FontSize="12" />
                             <Button Content="Lưu thay đổi quyền" Command="{Binding SaveRolePermissionsCommand}"
                                     IsEnabled="{Binding CanSaveChanges}"
-                                    Padding="14,8" Background="#0284C7" Foreground="#FFFFFF" FontWeight="Bold" CornerRadius="6" FontSize="12" />
+                                    Padding="14,8" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="Bold" CornerRadius="6" FontSize="12" />
                         </StackPanel>
                     </Grid>
                 </Grid>
@@ -259,6 +259,7 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
                         <Button Content="Ở lại"
                                 Command="{Binding CancelPendingNavigationCommand}"
+                                IsCancel="True"
                                 Padding="12,7"
                                 Background="#F1F5F9"
                                 Foreground="#334155"
@@ -274,7 +275,7 @@
                         <Button Content="Lưu &amp; Tiếp tục"
                                 Command="{Binding SaveAndContinueCommand}"
                                 Padding="14,7"
-                                Background="#0284C7"
+                                Background="{StaticResource ActionBlueBrush}"
                                 Foreground="#FFFFFF"
                                 FontWeight="SemiBold"
                                 CornerRadius="6" />
@@ -366,14 +367,16 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
                         <Button Content="Hủy"
                                 Command="{Binding CancelCreateRoleDialogCommand}"
+                                IsCancel="True"
                                 Padding="14,7"
                                 Background="#F1F5F9"
                                 Foreground="#334155"
                                 CornerRadius="6" />
                         <Button Content="Tạo vai trò"
                                 Command="{Binding ConfirmCreateRoleCommand}"
+                                IsDefault="True"
                                 Padding="16,7"
-                                Background="#0284C7"
+                                Background="{StaticResource ActionBlueBrush}"
                                 Foreground="#FFFFFF"
                                 FontWeight="SemiBold"
                                 CornerRadius="6" />

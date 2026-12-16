@@ -207,9 +207,6 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
         ? $"/home/{_currentUser.Username}"
         : "/";
 
-    public ObservableCollection<UiDirectoryNode> SharedWorkspaces { get; } = [];
-    public bool HasNoSharedWorkspaces => SharedWorkspaces.Count == 0;
-
     public string CurrentPath
     {
         get => _currentPath;
@@ -1122,6 +1119,8 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
             }
         }
     }
+
+    public void ReportUiError(string message) => ShowNotification(message, isError: true);
 
     public void SetUploadLocalPath(string? localPath, string? overrideError = null)
     {

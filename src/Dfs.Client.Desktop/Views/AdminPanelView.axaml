@@ -22,7 +22,8 @@
         </Style>
     </UserControl.Styles>
 
-    <Grid RowDefinitions="Auto,Auto,*" Background="#FFFFFF" Margin="24">
+    <Panel Background="#FFFFFF">
+    <Grid RowDefinitions="Auto,Auto,*" Margin="24">
         <!-- 1. Header & Global Sync Action -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16" VerticalAlignment="Center">
             <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
@@ -89,7 +90,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                         <TextBox VerticalContentAlignment="Center" Text="{Binding NewOrgName, Mode=TwoWay}" PlaceholderText="Tên tổ chức, ví dụ Acme Corp" Width="220" Height="34" CornerRadius="6" FontSize="12" />
                         <TextBox VerticalContentAlignment="Center" Text="{Binding NewOrgSlug, Mode=TwoWay}" PlaceholderText="Định danh, ví dụ acme" Width="150" Height="34" CornerRadius="6" FontSize="12" />
-                        <Button Content="Tạo tổ chức" Command="{Binding CreateOrganizationCommand}" Padding="14,7" Background="#0284C7" Foreground="#FFFFFF" FontWeight="Bold" CornerRadius="6" FontSize="12" />
+                        <Button Content="Tạo tổ chức" Command="{Binding CreateOrganizationCommand}" Padding="14,7" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="Bold" CornerRadius="6" FontSize="12" />
                     </StackPanel>
                 </Border>
 
@@ -119,7 +120,7 @@
                                                     <TextBlock Text="{Binding MemberIds.Count, StringFormat='{}{0} TV'}" FontSize="11" Foreground="#475569" />
                                                 </StackPanel>
                                             </StackPanel>
-                                            <Button Grid.Column="2" Content="Xóa" Padding="8,3" Background="#FEE2E2" Foreground="#DC2626" CornerRadius="4" FontSize="11" VerticalAlignment="Center"
+                                            <Button Grid.Column="2" Content="Xóa" Padding="8,3" Background="{StaticResource DangerBgBrush}" Foreground="{StaticResource DangerTextBrush}" CornerRadius="4" FontSize="11" VerticalAlignment="Center"
                                                     Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).DeleteOrganizationCommand}"
                                                     CommandParameter="{Binding}" />
                                         </Grid>
@@ -191,7 +192,7 @@
                                                     </ComboBox.ItemTemplate>
                                                 </ComboBox>
                                                 <Button Content="Thêm vào tổ chức" Command="{Binding AddOrgMemberCommand}"
-                                                        Padding="12,7" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="6" FontSize="12" />
+                                                        Padding="12,7" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="6" FontSize="12" />
                                             </StackPanel>
                                         </Border>
 
@@ -205,7 +206,7 @@
                                                                     <PathIcon Data="{StaticResource IconUser}" Width="13" Height="13" Foreground="#0284C7" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                                 </Border>
                                                                 <TextBlock Grid.Column="1" Text="{Binding DisplayLabel}" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A" VerticalAlignment="Center" />
-                                                                <Button Grid.Column="2" Content="Gỡ" Padding="10,4" Background="#FEE2E2" Foreground="#DC2626" CornerRadius="4" FontSize="11"
+                                                                <Button Grid.Column="2" Content="Gỡ" Padding="10,4" Background="{StaticResource DangerBgBrush}" Foreground="{StaticResource DangerTextBrush}" CornerRadius="4" FontSize="11"
                                                                         Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).RemoveOrgMemberCommand}"
                                                                         CommandParameter="{Binding}" />
                                                             </Grid>
@@ -245,7 +246,7 @@
                                                          PlaceholderText="Đường dẫn từ /, vd /docs"
                                                          Width="165" Height="34" VerticalContentAlignment="Center" Margin="0,0,8,6" FontSize="12" />
                                                 <Button Content="Cấp quyền" Command="{Binding GrantOrgAccessCommand}"
-                                                        Padding="14,7" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="6" FontSize="12" Margin="0,0,0,6" />
+                                                        Padding="14,7" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="6" FontSize="12" Margin="0,0,0,6" />
                                             </WrapPanel>
                                         </Border>
 
@@ -283,7 +284,7 @@
                                                                             <PathIcon Data="{StaticResource IconFolder}" Width="13" Height="13" Foreground="#0284C7" VerticalAlignment="Center" />
                                                                             <TextBlock Text="{Binding TargetDisplay}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#1E293B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                                         </StackPanel>
-                                                                        <Button Grid.Column="3" Content="Thu hồi" HorizontalAlignment="Right" Padding="8,4" Background="#FEE2E2" Foreground="#DC2626" CornerRadius="4" FontSize="11"
+                                                                        <Button Grid.Column="3" Content="Thu hồi" HorizontalAlignment="Right" Padding="8,4" Background="{StaticResource DangerBgBrush}" Foreground="{StaticResource DangerTextBrush}" CornerRadius="4" FontSize="11"
                                                                                 Command="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).RevokeOrgGrantCommand}"
                                                                                 CommandParameter="{Binding}" />
                                                                     </Grid>
@@ -297,8 +298,13 @@
                                     </Grid>
 
                                     <!-- SUB-TAB 2: CUSTOM ITEM ROLES -->
-                                    <views:RoleEditorView DataContext="{Binding RoleEditorVm}"
-                                                          IsVisible="{Binding $parent[UserControl].((vm:AdminPanelViewModel)DataContext).IsOrgRolesSubTabSelected}" />
+                                    <ContentControl Content="{Binding ActiveOrgRoleEditorVm}" IsVisible="{Binding IsOrgRolesSubTabSelected}">
+                                        <ContentControl.ContentTemplate>
+                                            <DataTemplate x:DataType="vm:RoleEditorViewModel">
+                                                <views:RoleEditorView />
+                                            </DataTemplate>
+                                        </ContentControl.ContentTemplate>
+                                    </ContentControl>
                                 </Panel>
                             </Grid>
                         </Panel>
@@ -326,7 +332,7 @@
                                     Content="Tạo tài khoản mới"
                                     Command="{Binding OpenCreateUserDialogCommand}"
                                     Padding="14,7"
-                                    Background="#0284C7"
+                                    Background="{StaticResource ActionBlueBrush}"
                                     Foreground="#FFFFFF"
                                     FontWeight="Bold"
                                     CornerRadius="6"
@@ -656,7 +662,7 @@
                                     Content="Cấp quyền mới"
                                     Command="{Binding OpenCreateGrantDialogCommand}"
                                     Padding="14,7"
-                                    Background="#0284C7"
+                                    Background="{StaticResource ActionBlueBrush}"
                                     Foreground="#FFFFFF"
                                     FontWeight="Bold"
                                     CornerRadius="6"
@@ -783,16 +789,24 @@
 
             <!-- SECTION 4: ROLE EDITOR (S1-10) -->
             <Grid IsVisible="{Binding IsRolesTabSelected}">
-                <views:RoleEditorView DataContext="{Binding RoleEditorVm}" />
+                <ContentControl Content="{Binding ActiveSystemRoleEditorVm}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:RoleEditorViewModel">
+                            <views:RoleEditorView />
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
             </Grid>
         </Panel>
+
+        </Grid>
 
         <!-- ============================================================ -->
         <!-- MODAL OVERLAYS: Dialogs                                      -->
         <!-- ============================================================ -->
 
         <!-- MODAL OVERLAY: Create User Dialog -->
-        <Border Grid.RowSpan="3"
+        <Border
                 Background="#80000000"
                 IsVisible="{Binding IsCreateUserDialogOpen}"
                 HorizontalAlignment="Stretch"
@@ -833,15 +847,15 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
-                        <Button Content="Hủy" Command="{Binding CancelCreateUserCommand}" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
-                        <Button Content="Tạo tài khoản" Command="{Binding ConfirmCreateUserCommand}" Padding="14,6" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
+                        <Button Content="Hủy" Command="{Binding CancelCreateUserCommand}" IsCancel="True" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
+                        <Button Content="Tạo tài khoản" Command="{Binding ConfirmCreateUserCommand}" IsDefault="True" Padding="14,6" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
                     </StackPanel>
                 </StackPanel>
             </Border>
         </Border>
 
         <!-- MODAL OVERLAY: Reset Password Dialog -->
-        <Border Grid.RowSpan="3"
+        <Border
                 Background="#80000000"
                 IsVisible="{Binding IsResetPasswordDialogOpen}"
                 HorizontalAlignment="Stretch"
@@ -863,15 +877,15 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
-                        <Button Content="Hủy" Command="{Binding CancelResetPasswordCommand}" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
-                        <Button Content="Lưu mật khẩu" Command="{Binding ConfirmResetPasswordCommand}" Padding="14,6" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
+                        <Button Content="Hủy" Command="{Binding CancelResetPasswordCommand}" IsCancel="True" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
+                        <Button Content="Lưu mật khẩu" Command="{Binding ConfirmResetPasswordCommand}" IsDefault="True" Padding="14,6" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
                     </StackPanel>
                 </StackPanel>
             </Border>
         </Border>
 
         <!-- MODAL OVERLAY: Create Group Dialog -->
-        <Border Grid.RowSpan="3"
+        <Border
                 Background="#80000000"
                 IsVisible="{Binding IsCreateGroupDialogOpen}"
                 HorizontalAlignment="Stretch"
@@ -892,15 +906,15 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
-                        <Button Content="Hủy" Command="{Binding CancelCreateGroupCommand}" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
-                        <Button Content="Tạo nhóm" Command="{Binding ConfirmCreateGroupCommand}" Padding="14,6" Background="#7C3AED" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
+                        <Button Content="Hủy" Command="{Binding CancelCreateGroupCommand}" IsCancel="True" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
+                        <Button Content="Tạo nhóm" Command="{Binding ConfirmCreateGroupCommand}" IsDefault="True" Padding="14,6" Background="#7C3AED" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
                     </StackPanel>
                 </StackPanel>
             </Border>
         </Border>
 
         <!-- MODAL OVERLAY: Add Member to Group Dialog -->
-        <Border Grid.RowSpan="3"
+        <Border
                 Background="#80000000"
                 IsVisible="{Binding IsAddMemberDialogOpen}"
                 HorizontalAlignment="Stretch"
@@ -933,15 +947,15 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
-                        <Button Content="Hủy" Command="{Binding CancelAddMemberCommand}" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
-                        <Button Content="Thêm vào nhóm" Command="{Binding ConfirmAddMemberCommand}" Padding="14,6" Background="#7C3AED" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
+                        <Button Content="Hủy" Command="{Binding CancelAddMemberCommand}" IsCancel="True" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
+                        <Button Content="Thêm vào nhóm" Command="{Binding ConfirmAddMemberCommand}" IsDefault="True" Padding="14,6" Background="#7C3AED" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
                     </StackPanel>
                 </StackPanel>
             </Border>
         </Border>
 
         <!-- MODAL OVERLAY: Create Grant Dialog -->
-        <Border Grid.RowSpan="3"
+        <Border
                 Background="#80000000"
                 IsVisible="{Binding IsCreateGrantDialogOpen}"
                 HorizontalAlignment="Stretch"
@@ -1046,12 +1060,13 @@
                     </Border>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
-                        <Button Content="Hủy" Command="{Binding CancelCreateGrantCommand}" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
+                        <Button Content="Hủy" Command="{Binding CancelCreateGrantCommand}" IsCancel="True" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
                         <Button Content="Xác nhận cấp quyền"
                                 Command="{Binding ConfirmCreateGrantCommand}"
+                                IsDefault="True"
                                 IsEnabled="{Binding CanConfirmCreateGrant}"
                                 Padding="14,6"
-                                Background="#0284C7"
+                                Background="{StaticResource ActionBlueBrush}"
                                 Foreground="#FFFFFF"
                                 FontWeight="SemiBold"
                                 CornerRadius="4" />
@@ -1061,7 +1076,7 @@
         </Border>
 
         <!-- MODAL OVERLAY: Update User Workspace Quota -->
-        <Border Grid.RowSpan="3" Background="#800F172A" IsVisible="{Binding IsQuotaDialogOpen}">
+        <Border Background="#800F172A" IsVisible="{Binding IsQuotaDialogOpen}">
             <Border Background="#FFFFFF" CornerRadius="10" Padding="24" Width="380"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
                     BoxShadow="0 14 36 0 #330F172A">
@@ -1074,11 +1089,35 @@
                         <TextBlock Text="Nhập 0 để đặt không giới hạn dung lượng." FontSize="11" Foreground="#64748B" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
-                        <Button Content="Hủy" Command="{Binding CancelQuotaDialogCommand}" Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="14,7" FontSize="12" />
-                        <Button Content="Lưu hạn mức" Command="{Binding ConfirmUpdateQuotaCommand}" Background="#0284C7" Foreground="#FFFFFF" CornerRadius="6" Padding="14,7" FontSize="12" FontWeight="Bold" />
+                        <Button Content="Hủy" Command="{Binding CancelQuotaDialogCommand}" IsCancel="True" Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="14,7" FontSize="12" />
+                        <Button Content="Lưu hạn mức" Command="{Binding ConfirmUpdateQuotaCommand}" IsDefault="True" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" CornerRadius="6" Padding="14,7" FontSize="12" FontWeight="Bold" />
                     </StackPanel>
                 </StackPanel>
             </Border>
         </Border>
-    </Grid>
+    
+        <!-- MODAL OVERLAY: Confirm Delete Organization -->
+        <Border Background="#800F172A" IsVisible="{Binding IsDeleteOrgConfirmOpen}">
+            <Border Background="#FFFFFF" CornerRadius="10" Padding="24" Width="440"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 14 36 0 #330F172A">
+                <StackPanel Spacing="14">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconAlert}" Width="18" Height="18" Foreground="{StaticResource DangerTextBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="Xác nhận xóa tổ chức" FontSize="17" FontWeight="Bold" Foreground="{StaticResource DangerTextBrush}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#334155">
+                        <Run Text="Bạn có chắc chắn muốn xóa vĩnh viễn tổ chức " />
+                        <Run Text="{Binding PendingDeleteOrgDisplay}" FontWeight="Bold" Foreground="#0F172A" />
+                        <Run Text="?" />
+                    </TextBlock>
+                    <TextBlock Text="Hành động này sẽ xóa toàn bộ không gian lưu trữ, nhóm và phân quyền của tổ chức và không thể hoàn tác." FontSize="12" Foreground="{StaticResource WarningTextBrush}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+                        <Button Content="Hủy" Command="{Binding CancelDeleteOrganizationCommand}" IsCancel="True" Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="14,7" FontSize="12" />
+                        <Button Content="Xác nhận xóa" Command="{Binding ConfirmDeleteOrganizationCommand}" Background="{StaticResource AccentPrimaryDarkBrush}" Foreground="#FFFFFF" CornerRadius="6" Padding="14,7" FontSize="12" FontWeight="Bold" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+    </Panel>
 </UserControl>

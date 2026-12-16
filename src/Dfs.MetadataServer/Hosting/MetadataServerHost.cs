@@ -57,7 +57,19 @@ public sealed class MetadataServerHost : IAsyncDisposable
     private readonly IAuthorizer _authorizer;
     private readonly DataTokenVerifier _tokenVerifier;
     private readonly TimeProvider _timeProvider;
+    /// <summary>Maximum number of concurrent TCP client/node connections.</summary>
+    public const int DefaultMaxConcurrentConnections = 512;
+
+    /// <summary>Maximum time allowed for TLS + Hello handshake before closing a stalled connection.</summary>
+    public static readonly TimeSpan DefaultHandshakeTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>Grace period after Raft leader election before marking Data Servers dead.</summary>
+    public static readonly TimeSpan DefaultLeaderElectionGracePeriod = TimeSpan.FromSeconds(10);
+
     private readonly ConcurrentDictionary<Task, bool> _activeConnections = new();
+    private readonly SemaphoreSlim _connectionSlots = new(DefaultMaxConcurrentConnections, DefaultMaxConcurrentConnections);
+    private readonly TimeSpan _leaderElectionGracePeriod;
+    private DateTime? _leaderSinceUtc;
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private Task? _acceptLoopTask;
@@ -127,11 +139,13 @@ public sealed class MetadataServerHost : IAsyncDisposable
         var tokenSigner = new DataTokenSigner(Config.TokenKey, _timeProvider);
         _tokenVerifier = new DataTokenVerifier(Config.TokenKey, _timeProvider);
         Func<bool> isLeader = () => Store is not RaftMetadataStore raft || raft.IsLeader;
+        _leaderElectionGracePeriod = Store is RaftMetadataStore ? DefaultLeaderElectionGracePeriod : TimeSpan.Zero;
         GarbageCollector = new ChunkGarbageCollector(
             isLeader: isLeader,
             isChunkLive: IsChunkLive,
             tlsCaCertificatePath: Config.TlsCaCertificatePath,
-            tokenSigner: tokenSigner);
+            tokenSigner: tokenSigner,
+            isReplicaLive: IsReplicaLive);
         _namespaceHandler = new NamespaceHandler(Store, _authorizer, GarbageCollector);
         RepairManager = new RepairManager(
             Store,
@@ -142,7 +156,17 @@ public sealed class MetadataServerHost : IAsyncDisposable
             Config.ReplicationFactor,
             Config.AllowSameHostReplicas,
             tlsCaCertificatePath: Config.TlsCaCertificatePath);
-        _transferHandler = new TransferHandler(Store, tokenSigner, _authorizer, _timeProvider, keepVersions: Config.KeepVersions, garbageCollector: GarbageCollector, replicationFactor: Config.ReplicationFactor, allowSameHostReplicas: Config.AllowSameHostReplicas);
+        _transferHandler = new TransferHandler(
+            Store,
+            tokenSigner,
+            _authorizer,
+            _timeProvider,
+            keepVersions: Config.KeepVersions,
+            garbageCollector: GarbageCollector,
+            replicationFactor: Config.ReplicationFactor,
+            allowSameHostReplicas: Config.AllowSameHostReplicas,
+            onRepairNeeded: () => RepairManager.Signal(),
+            getInFlightReservedBytesByServer: GetInFlightReservedBytesByServer);
         _sessions = new SessionService(Store, _timeProvider);
     }
 
@@ -317,12 +341,21 @@ public sealed class MetadataServerHost : IAsyncDisposable
     /// <returns>The number of data servers marked Dead.</returns>
     public async Task<int> CheckDeadServersAsync(CancellationToken cancellationToken = default)
     {
-        if (Store is RaftMetadataStore { IsLeader: false })
-        {
-            return 0;
-        }
-
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+        if (Store is RaftMetadataStore raft)
+        {
+            if (!raft.IsLeader)
+            {
+                _leaderSinceUtc = null;
+                return 0;
+            }
+
+            _leaderSinceUtc ??= now;
+            if (_leaderElectionGracePeriod > TimeSpan.Zero && now - _leaderSinceUtc.Value < _leaderElectionGracePeriod)
+            {
+                return 0;
+            }
+        }
         var cutoff = now - TimeSpan.FromSeconds(9);
         var servers = await Store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
         var deadIds = servers
@@ -429,6 +462,45 @@ public sealed class MetadataServerHost : IAsyncDisposable
         return false;
     }
 
+    private bool IsReplicaLive(string serverAddress, string chunkId)
+    {
+        if (Store is MetadataStore concreteStore)
+        {
+            return concreteStore.IsReplicaLive(serverAddress, chunkId);
+        }
+        if (_raftStateAdapter is not null)
+        {
+            return _raftStateAdapter.IsReplicaLive(serverAddress, chunkId);
+        }
+        return false;
+    }
+
+    private IReadOnlyList<string> GetMissingChunkIdsForNode(string nodeId, IEnumerable<string> reportedChunkIds)
+    {
+        if (Store is MetadataStore concreteStore)
+        {
+            return concreteStore.GetMissingChunkIdsForNode(nodeId, reportedChunkIds);
+        }
+        if (_raftStateAdapter is not null)
+        {
+            return _raftStateAdapter.GetMissingChunkIdsForNode(nodeId, reportedChunkIds);
+        }
+        return Array.Empty<string>();
+    }
+
+    private IReadOnlyDictionary<string, long> GetInFlightReservedBytesByServer()
+    {
+        if (Store is MetadataStore concreteStore)
+        {
+            return concreteStore.GetInFlightReservedBytesByServer();
+        }
+        if (_raftStateAdapter is not null)
+        {
+            return _raftStateAdapter.GetInFlightReservedBytesByServer();
+        }
+        return new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+    }
+
     private IReadOnlyList<string> GetUnknownChunkIds(IEnumerable<string> chunkIds)
     {
         if (Store is MetadataStore concreteStore)
@@ -473,6 +545,11 @@ public sealed class MetadataServerHost : IAsyncDisposable
             try
             {
                 var client = await _listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
+                if (!_connectionSlots.Wait(0))
+                {
+                    client.Dispose();
+                    continue;
+                }
                 client.NoDelay = true;
                 var connectionTask = Task.Run(() => HandleConnectionAsync(client, cancellationToken), CancellationToken.None);
 
@@ -507,8 +584,10 @@ public sealed class MetadataServerHost : IAsyncDisposable
         using (client)
         try
         {
+        using var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        handshakeCts.CancelAfter(DefaultHandshakeTimeout);
         await using (var stream = await TlsTransport.OpenServerAsync(client.GetStream(),
-            Config.TlsCertificatePath, Config.TlsCertificatePassword, cancellationToken).ConfigureAwait(false))
+            Config.TlsCertificatePath, Config.TlsCertificatePassword, handshakeCts.Token).ConfigureAwait(false))
         {
             try
             {
@@ -517,7 +596,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     stream,
                     Config.NodeId,
                     NodeType.Metadata,
-                    cancellationToken).ConfigureAwait(false);
+                    handshakeCts.Token).ConfigureAwait(false);
 
                 if (hello is null)
                 {
@@ -572,9 +651,13 @@ public sealed class MetadataServerHost : IAsyncDisposable
             }
         }
         }
-        catch (Exception ex) when (ex is AuthenticationException or IOException)
+        catch (Exception ex) when (ex is AuthenticationException or IOException or OperationCanceledException)
         {
-            // Reject connections that do not complete TLS authentication.
+            // Reject connections that do not complete TLS or Hello handshake in time.
+        }
+        finally
+        {
+            _connectionSlots.Release();
         }
     }
 
@@ -674,8 +757,26 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     if (reportingServer is null)
                         throw new DfsException(ErrorCode.NotFound, $"Data server '{request.NodeId}' is not registered.");
 
-                    var unknownChunkIds = GetUnknownChunkIds(request.Chunks.Select(c => c.ChunkId));
-                    var excessChunkIds = GetExcessReplicaChunkIds(request.NodeId, request.Chunks.Select(c => c.ChunkId));
+                    var reportedIds = request.Chunks.Select(c => c.ChunkId).ToList();
+                    var missingChunkIds = GetMissingChunkIdsForNode(request.NodeId, reportedIds);
+                    var removedAnyMissing = false;
+                    foreach (var missingChunkId in missingChunkIds)
+                    {
+                        var removeResult = await Store.SubmitAsync(
+                            new RemoveChunkLocation(request.NodeId, missingChunkId, _timeProvider.GetUtcNow().UtcDateTime),
+                            cancellationToken).ConfigureAwait(false);
+                        if (removeResult.Success)
+                        {
+                            removedAnyMissing = true;
+                        }
+                    }
+                    if (removedAnyMissing)
+                    {
+                        RepairManager.Signal();
+                    }
+
+                    var unknownChunkIds = GetUnknownChunkIds(reportedIds);
+                    var excessChunkIds = GetExcessReplicaChunkIds(request.NodeId, reportedIds);
                     var removableChunkIds = new List<string>();
                     foreach (var chunkId in excessChunkIds)
                     {

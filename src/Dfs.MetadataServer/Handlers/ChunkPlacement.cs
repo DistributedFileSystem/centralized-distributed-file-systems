@@ -7,7 +7,7 @@ namespace Dfs.MetadataServer.Handlers;
 /// Selects replica locations for chunks across distinct Data Server hosts (laptops)
 /// so that multiple replicas of a chunk are never placed on the same machine.
 /// </summary>
-internal static class ChunkPlacement
+public static class ChunkPlacement
 {
     /// <summary>
     /// Extracts a normalized host identifier from a <c>host:port</c> (or <c>[ipv6]:port</c>) address.
@@ -96,6 +96,52 @@ internal static class ChunkPlacement
     /// Selects up to <paramref name="replicationFactor"/> Data Server addresses from distinct placement domains
     /// with at least <paramref name="requiredBytes"/> free capacity, ordered by highest remaining free bytes.
     /// </summary>
+    /// <summary>
+    /// Calculates usable cluster capacity in bytes for a heterogeneous cluster with replication factor
+    /// <paramref name="replicationFactor"/> and fault tolerance of <paramref name="faultToleranceNodes"/> simultaneous node failures.
+    /// </summary>
+    public static long CalculateUsableClusterBytes(
+        IReadOnlyList<DataServerInfo> aliveServers,
+        int replicationFactor,
+        int faultToleranceNodes = 1)
+    {
+        if (aliveServers is null || aliveServers.Count == 0 || replicationFactor < 1 || faultToleranceNodes < 0)
+        {
+            return 0L;
+        }
+
+        if (aliveServers.Count - faultToleranceNodes < replicationFactor)
+        {
+            return 0L;
+        }
+
+        var sorted = aliveServers
+            .Select(s => Math.Max(0L, s.FreeBytes > 0 ? s.FreeBytes : s.CapacityBytes))
+            .OrderByDescending(b => b)
+            .Skip(faultToleranceNodes)
+            .ToArray();
+
+        if (sorted.Length < replicationFactor)
+        {
+            return 0L;
+        }
+
+        long totalSum = 0;
+        foreach (var b in sorted)
+        {
+            totalSum += b;
+        }
+
+        if (replicationFactor == 1)
+        {
+            return totalSum;
+        }
+
+        var maxNode = sorted[0];
+        var withoutMaxSum = totalSum - maxNode;
+        return Math.Min(totalSum / replicationFactor, withoutMaxSum / (replicationFactor - 1));
+    }
+
     public static string[] SelectReplicas(
         IReadOnlyList<DataServerInfo> aliveServers,
         IReadOnlyDictionary<string, long> remainingFreeBytes,
@@ -103,15 +149,20 @@ internal static class ChunkPlacement
         int replicationFactor,
         bool allowSameHostReplicas)
     {
+        static double FreeRatio(DataServerInfo server, long freeBytes) =>
+            server.CapacityBytes > 0 ? (double)freeBytes / server.CapacityBytes : -1.0;
+
         return aliveServers
             .Select(s => (Server: s, FreeBytes: remainingFreeBytes.GetValueOrDefault(s.Address, 0L)))
             .Where(x => x.FreeBytes >= requiredBytes)
             .GroupBy(x => GetPlacementDomain(x.Server.Address, allowSameHostReplicas), StringComparer.OrdinalIgnoreCase)
             .Select(group => group
-                .OrderByDescending(x => x.FreeBytes)
+                .OrderByDescending(x => FreeRatio(x.Server, x.FreeBytes))
+                .ThenByDescending(x => x.FreeBytes)
                 .ThenBy(x => x.Server.Address, StringComparer.OrdinalIgnoreCase)
                 .First())
-            .OrderByDescending(x => x.FreeBytes)
+            .OrderByDescending(x => FreeRatio(x.Server, x.FreeBytes))
+            .ThenByDescending(x => x.FreeBytes)
             .ThenBy(x => x.Server.Address, StringComparer.OrdinalIgnoreCase)
             .Take(replicationFactor)
             .Select(x => x.Server.Address)

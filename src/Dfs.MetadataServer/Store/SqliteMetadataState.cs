@@ -123,6 +123,7 @@ internal sealed class SqliteMetadataState : IDisposable
         UpdateHeartbeat c => ValidateUpdateHeartbeat(c),
         RemoveExcessReplica c => ValidateRemoveExcessReplica(c),
         AddChunkLocation c => ValidateAddChunkLocation(c),
+        RemoveChunkLocation c => ValidateRemoveChunkLocation(c),
         CommandBeginUpload c => ValidateBeginUpload(c),
         CommandCommitUpload c => ValidateCommitUpload(c),
         CommandAbortUpload c => ValidateAbortUpload(c),
@@ -307,6 +308,10 @@ internal sealed class SqliteMetadataState : IDisposable
                 break;
             case AddChunkLocation c:
                 Exec("INSERT OR IGNORE INTO chunk_locations (chunk_id, server_id) VALUES ($chunk, $server)",
+                    ("$chunk", c.ChunkId), ("$server", c.NodeId));
+                break;
+            case RemoveChunkLocation c:
+                Exec("DELETE FROM chunk_locations WHERE chunk_id = $chunk AND server_id = $server",
                     ("$chunk", c.ChunkId), ("$server", c.NodeId));
                 break;
             case CommandBeginUpload c:
@@ -894,6 +899,74 @@ internal sealed class SqliteMetadataState : IDisposable
         Scalar("SELECT 1 FROM chunks WHERE id = $id", ("$id", chunkId)) is not null ||
         GetInFlightUploadChunkIds().Contains(chunkId);
 
+    public bool IsReplicaLive(string serverAddress, string chunkId)
+    {
+        if (GetInFlightUploadChunkIds().Contains(chunkId))
+        {
+            return true;
+        }
+
+        return Scalar(
+            """
+            SELECT 1
+            FROM chunk_locations cl
+            JOIN data_servers ds ON ds.id = cl.server_id
+            WHERE cl.chunk_id = $chunk AND LOWER(ds.address) = LOWER($address)
+            LIMIT 1
+            """,
+            ("$chunk", chunkId),
+            ("$address", serverAddress)) is not null;
+    }
+
+    public IReadOnlyList<string> GetMissingChunkIdsForNode(string nodeId, IEnumerable<string> reportedChunkIds)
+    {
+        var reported = new HashSet<string>(reportedChunkIds, StringComparer.Ordinal);
+        var inFlight = GetInFlightUploadChunkIds();
+        var missing = new List<string>();
+
+        using var cmd = Command("SELECT chunk_id FROM chunk_locations WHERE server_id = $server", ("$server", nodeId));
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var chunkId = r.GetString(0);
+            if (!reported.Contains(chunkId) && !inFlight.Contains(chunkId))
+            {
+                missing.Add(chunkId);
+            }
+        }
+
+        return missing;
+    }
+
+    public IReadOnlyDictionary<string, long> GetInFlightReservedBytesByServer()
+    {
+        var reserved = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        using var cmd = Command("SELECT size, chunk_size, chunks_json FROM uploads");
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var totalSize = r.GetInt64(0);
+            var chunkSize = r.GetInt32(1);
+            var chunksJson = r.GetString(2);
+            if (totalSize <= 0 || chunkSize <= 0) continue;
+            var chunks = JsonSerializer.Deserialize<List<PlannedChunk>>(chunksJson, FrameSerialization.JsonOptions);
+            if (chunks is null) continue;
+            foreach (var chunk in chunks)
+            {
+                var remaining = totalSize - (long)chunk.Index * chunkSize;
+                var chunkBytes = Math.Min((long)chunkSize, remaining);
+                if (chunkBytes <= 0 || chunk.Servers is null) continue;
+                foreach (var server in chunk.Servers)
+                {
+                    if (string.IsNullOrWhiteSpace(server)) continue;
+                    reserved[server] = reserved.GetValueOrDefault(server, 0L) + chunkBytes;
+                }
+            }
+        }
+
+        return reserved;
+    }
+
     private HashSet<string> GetInFlightUploadChunkIds()
     {
         var set = new HashSet<string>(StringComparer.Ordinal);
@@ -1395,6 +1468,13 @@ internal sealed class SqliteMetadataState : IDisposable
             return CommandResult.Fail(ErrorCode.Conflict, "Chunk belongs to an in-flight upload.");
         if (!CanRemoveReplica(c.NodeId, c.ChunkId, c.ReplicationFactor))
             return CommandResult.Fail(ErrorCode.Conflict, "Insufficient healthy replicas remain.");
+        return null;
+    }
+
+    private CommandResult? ValidateRemoveChunkLocation(RemoveChunkLocation c)
+    {
+        if (string.IsNullOrWhiteSpace(c.NodeId) || string.IsNullOrWhiteSpace(c.ChunkId))
+            return CommandResult.Fail(ErrorCode.BadRequest, "NodeId and ChunkId are required.");
         return null;
     }
 

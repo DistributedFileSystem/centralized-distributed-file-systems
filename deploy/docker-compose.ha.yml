@@ -2,6 +2,7 @@ x-dfs-service: &dfs-service
   build:
     context: ..
     dockerfile: deploy/Dockerfile
+  restart: unless-stopped
   networks:
     - dfs-net
 
@@ -27,7 +28,7 @@ services:
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       KEEP_VERSIONS: ${KEEP_VERSIONS:-5}
-      REPLICATION_FACTOR: ${REPLICATION_FACTOR:-1}
+      REPLICATION_FACTOR: ${REPLICATION_FACTOR:-3}
       ALLOW_SAME_HOST_REPLICAS: ${ALLOW_SAME_HOST_REPLICAS:-true}
       SNAPSHOT_INTERVAL_OPS: ${SNAPSHOT_INTERVAL_OPS:-100}
       UPLOAD_TIMEOUT_MINUTES: ${UPLOAD_TIMEOUT_MINUTES:-60}
@@ -59,7 +60,7 @@ services:
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       KEEP_VERSIONS: ${KEEP_VERSIONS:-5}
-      REPLICATION_FACTOR: ${REPLICATION_FACTOR:-1}
+      REPLICATION_FACTOR: ${REPLICATION_FACTOR:-3}
       ALLOW_SAME_HOST_REPLICAS: ${ALLOW_SAME_HOST_REPLICAS:-true}
       SNAPSHOT_INTERVAL_OPS: ${SNAPSHOT_INTERVAL_OPS:-100}
       UPLOAD_TIMEOUT_MINUTES: ${UPLOAD_TIMEOUT_MINUTES:-60}
@@ -91,7 +92,7 @@ services:
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       KEEP_VERSIONS: ${KEEP_VERSIONS:-5}
-      REPLICATION_FACTOR: ${REPLICATION_FACTOR:-1}
+      REPLICATION_FACTOR: ${REPLICATION_FACTOR:-3}
       ALLOW_SAME_HOST_REPLICAS: ${ALLOW_SAME_HOST_REPLICAS:-true}
       SNAPSHOT_INTERVAL_OPS: ${SNAPSHOT_INTERVAL_OPS:-100}
       UPLOAD_TIMEOUT_MINUTES: ${UPLOAD_TIMEOUT_MINUTES:-60}
@@ -114,10 +115,18 @@ services:
       NODE_ROLE: data
       NODE_ID: ds-1
       LISTEN_PORT: "7001"
-      ADVERTISE_HOST: ${DATA_ADVERTISE_HOST:-127.0.0.1}
+      ADVERTISE_HOST: ${DATA1_ADVERTISE_HOST:-data-1}
       METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
       DATA_DIR: /data
+      CAPACITY_BYTES: ${DATA_CAPACITY_BYTES:-10737418240}
+      RESERVED_HEADROOM_PERCENT: ${RESERVED_HEADROOM_PERCENT:-10}
       TOKEN_KEY: ${TOKEN_KEY:-}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/7001'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
 
   data-2:
     <<: *dfs-service
@@ -131,10 +140,18 @@ services:
       NODE_ROLE: data
       NODE_ID: ds-2
       LISTEN_PORT: "7002"
-      ADVERTISE_HOST: ${DATA_ADVERTISE_HOST:-127.0.0.1}
+      ADVERTISE_HOST: ${DATA2_ADVERTISE_HOST:-data-2}
       METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
       DATA_DIR: /data
+      CAPACITY_BYTES: ${DATA_CAPACITY_BYTES:-10737418240}
+      RESERVED_HEADROOM_PERCENT: ${RESERVED_HEADROOM_PERCENT:-10}
       TOKEN_KEY: ${TOKEN_KEY:-}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/7002'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
 
   data-3:
     <<: *dfs-service
@@ -148,10 +165,18 @@ services:
       NODE_ROLE: data
       NODE_ID: ds-3
       LISTEN_PORT: "7003"
-      ADVERTISE_HOST: ${DATA_ADVERTISE_HOST:-127.0.0.1}
+      ADVERTISE_HOST: ${DATA3_ADVERTISE_HOST:-data-3}
       METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
       DATA_DIR: /data
+      CAPACITY_BYTES: ${DATA_CAPACITY_BYTES:-10737418240}
+      RESERVED_HEADROOM_PERCENT: ${RESERVED_HEADROOM_PERCENT:-10}
       TOKEN_KEY: ${TOKEN_KEY:-}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/7003'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
 
   data-4:
     <<: *dfs-service
@@ -165,10 +190,18 @@ services:
       NODE_ROLE: data
       NODE_ID: ds-4
       LISTEN_PORT: "7004"
-      ADVERTISE_HOST: ${DATA_ADVERTISE_HOST:-127.0.0.1}
+      ADVERTISE_HOST: ${DATA4_ADVERTISE_HOST:-data-4}
       METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
       DATA_DIR: /data
+      CAPACITY_BYTES: ${DATA_CAPACITY_BYTES:-10737418240}
+      RESERVED_HEADROOM_PERCENT: ${RESERVED_HEADROOM_PERCENT:-10}
       TOKEN_KEY: ${TOKEN_KEY:-}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/7004'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
 
   data-5:
     <<: *dfs-service
@@ -182,10 +215,18 @@ services:
       NODE_ROLE: data
       NODE_ID: ds-5
       LISTEN_PORT: "7005"
-      ADVERTISE_HOST: ${DATA_ADVERTISE_HOST:-127.0.0.1}
+      ADVERTISE_HOST: ${DATA5_ADVERTISE_HOST:-data-5}
       METADATA_ENDPOINTS: "metadata-1:7000,metadata-2:7000,metadata-3:7000"
       DATA_DIR: /data
+      CAPACITY_BYTES: ${DATA_CAPACITY_BYTES:-10737418240}
+      RESERVED_HEADROOM_PERCENT: ${RESERVED_HEADROOM_PERCENT:-10}
       TOKEN_KEY: ${TOKEN_KEY:-}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/7005'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
 
 networks:
   dfs-net:

@@ -262,6 +262,24 @@ public sealed class SqliteRaftStateAdapter : IMetadataStateApplier
         }
     }
 
+    /// <summary>Returns true if the given server address still holds a live replica of the chunk.</summary>
+    public bool IsReplicaLive(string serverAddress, string chunkId)
+    {
+        lock (_gate) return _state.IsReplicaLive(serverAddress, chunkId);
+    }
+
+    /// <summary>Returns chunk IDs assigned to <paramref name="nodeId"/> that were absent from its chunk report and not in-flight.</summary>
+    public IReadOnlyList<string> GetMissingChunkIdsForNode(string nodeId, IEnumerable<string> reportedChunkIds)
+    {
+        lock (_gate) return _state.GetMissingChunkIdsForNode(nodeId, reportedChunkIds);
+    }
+
+    /// <summary>Returns bytes reserved per Data Server address by currently active in-flight uploads.</summary>
+    public IReadOnlyDictionary<string, long> GetInFlightReservedBytesByServer()
+    {
+        lock (_gate) return _state.GetInFlightReservedBytesByServer();
+    }
+
     private Task<T> Read<T>(Func<T> read, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

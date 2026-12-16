@@ -735,6 +735,50 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
             .ToList();
         var aliveServersCount = dataServers.Count(s => s.Status == DataServerStatus.Alive);
 
+        var chunksById = new Dictionary<string, AggregatedChunkState>(StringComparer.Ordinal);
+        int? replicationFactor = null;
+
+        try
+        {
+            var clusterRep = await _client.GetReplicationStatusAsync("*", 0, cancellationToken).ConfigureAwait(false);
+            if (clusterRep is not null && clusterRep.Item.Kind == ItemKind.Folder && clusterRep.Item.Path == "/")
+            {
+                replicationFactor = clusterRep.ReplicationFactor;
+                foreach (var chunk in clusterRep.Chunks)
+                {
+                    if (!chunksById.TryGetValue(chunk.ChunkId, out var agg))
+                    {
+                        agg = new AggregatedChunkState(chunk);
+                        chunksById[chunk.ChunkId] = agg;
+                    }
+                    else
+                    {
+                        agg.UpdateLatest(chunk);
+                    }
+
+                    var filePath = string.IsNullOrWhiteSpace(chunk.FilePath) ? "/" : chunk.FilePath;
+                    var fileId = string.IsNullOrWhiteSpace(chunk.FileId) ? filePath : chunk.FileId;
+                    var fileName = filePath == "/" ? "/" : filePath.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? filePath;
+                    agg.AddReference(fileId, filePath, fileName, chunk.FileVersion > 0 ? chunk.FileVersion : 1);
+                }
+
+                return new CollectedClusterSnapshot(
+                    dataServers.Count,
+                    aliveServersCount,
+                    deadServerIds,
+                    replicationFactor,
+                    chunksById);
+            }
+        }
+        catch (DfsException ex) when (ex.Code is ErrorCode.NotFound or ErrorCode.BadRequest)
+        {
+            // Older server without cluster-wide '*' support: fall back to BFS traversal.
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not DfsException)
+        {
+            // Unit-test mock without '*' entry: fall back to BFS traversal.
+        }
+
         var visitedFolders = new HashSet<string>(StringComparer.Ordinal);
         var folderQueue = new Queue<string>();
         folderQueue.Enqueue("/");
@@ -753,7 +797,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
             {
                 children = await _client.ListDirAsync(folderPath, cancellationToken).ConfigureAwait(false);
             }
-            catch (DfsException ex) when (ex.Code == ErrorCode.NotFound)
+            catch (DfsException ex) when (ex.Code == ErrorCode.NotFound || (ex.Code == ErrorCode.Forbidden && folderPath != "/"))
             {
                 continue;
             }
@@ -773,9 +817,6 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
                 }
             }
         }
-
-        var chunksById = new Dictionary<string, AggregatedChunkState>(StringComparer.Ordinal);
-        int? replicationFactor = null;
 
         foreach (var file in discoveredFiles.Values.OrderBy(f => f.Path, StringComparer.Ordinal))
         {

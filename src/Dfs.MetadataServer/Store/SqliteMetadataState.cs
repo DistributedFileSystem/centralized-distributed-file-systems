@@ -591,7 +591,12 @@ internal sealed class SqliteMetadataState : IDisposable
     public IReadOnlyList<UserInfo> ListUsers()
     {
         var list = new List<UserInfo>();
-        using var cmd = Command("SELECT id, username, disabled FROM users ORDER BY username");
+        using var cmd = Command("""
+            SELECT u.id, u.username, u.disabled, COALESCE(w.used_bytes, 0), COALESCE(w.quota_limit_bytes, 0)
+            FROM users u
+            LEFT JOIN workspaces w ON w.user_id = u.id
+            ORDER BY u.username
+            """);
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
@@ -600,7 +605,7 @@ internal sealed class SqliteMetadataState : IDisposable
             using var membership = Command("SELECT group_id FROM group_members WHERE user_id = $id ORDER BY group_id", ("$id", id));
             using var memberReader = membership.ExecuteReader();
             while (memberReader.Read()) groups.Add(memberReader.GetString(0));
-            list.Add(new UserInfo(id, r.GetString(1), r.GetInt64(2) != 0, groups));
+            list.Add(new UserInfo(id, r.GetString(1), r.GetInt64(2) != 0, groups, r.GetInt64(3), r.GetInt64(4)));
         }
         return list;
     }
@@ -1769,7 +1774,8 @@ internal sealed class SqliteMetadataState : IDisposable
             p = r.GetString(0);
             parts.Push(r.GetString(1));
         }
-        return new ItemInfo(id, "/" + string.Join('/', parts), name, Enum.Parse<ItemKind>(kind), size, owner, version, Parse(modifiedAt));
+        var ownerUsername = Scalar("SELECT username FROM users WHERE id = $v", ("$v", owner)) as string;
+        return new ItemInfo(id, "/" + string.Join('/', parts), name, Enum.Parse<ItemKind>(kind), size, owner, version, Parse(modifiedAt), ownerUsername);
     }
 
     private UserCredentials? ReadUser(string column, string value)

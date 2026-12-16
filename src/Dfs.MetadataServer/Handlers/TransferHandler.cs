@@ -532,6 +532,11 @@ public sealed class TransferHandler
             throw new DfsException(ErrorCode.BadRequest, "Version cannot be negative.");
         }
 
+        if (string.Equals(request.FileId, "*", StringComparison.Ordinal))
+        {
+            return await GetClusterReplicationStatusAsync(request, userId, cancellationToken).ConfigureAwait(false);
+        }
+
         var item = await _store.FindItemByIdAsync(request.FileId, cancellationToken).ConfigureAwait(false);
         if (item is null)
         {
@@ -612,6 +617,113 @@ public sealed class TransferHandler
             request.RequestId,
             item,
             targetVersion,
+            _replicationFactor,
+            _allowSameHostReplicas,
+            overallStatus,
+            healthyCount,
+            underReplicatedCount,
+            unavailableCount,
+            overReplicatedCount,
+            new ValueList<ChunkReplicationStatus>(chunkStatuses));
+    }
+
+    private async Task<ReplicationStatusResponse> GetClusterReplicationStatusAsync(
+        ReplicationStatus request,
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        await AuthorizeAsync(userId, Permission.ClusterView, null, cancellationToken).ConfigureAwait(false);
+
+        var allServers = await _store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
+        var serversById = allServers.ToDictionary(s => s.NodeId, StringComparer.Ordinal);
+
+        var root = await _store.FindItemByPathAsync("/", cancellationToken).ConfigureAwait(false);
+        var visitedFolders = new HashSet<string>(StringComparer.Ordinal);
+        var folderQueue = new Queue<string>();
+        if (root is not null)
+        {
+            folderQueue.Enqueue(root.Id);
+        }
+
+        var files = new List<ItemInfo>();
+        while (folderQueue.Count > 0)
+        {
+            var folderId = folderQueue.Dequeue();
+            if (!visitedFolders.Add(folderId))
+                continue;
+
+            var children = await _store.ListChildrenAsync(folderId, cancellationToken).ConfigureAwait(false);
+            foreach (var child in children)
+            {
+                if (child.Kind == ItemKind.Folder)
+                {
+                    folderQueue.Enqueue(child.Id);
+                }
+                else if (child.Kind == ItemKind.File)
+                {
+                    files.Add(child);
+                }
+            }
+        }
+
+        var chunkStatuses = new List<ChunkReplicationStatus>();
+        var healthyCount = 0;
+        var underReplicatedCount = 0;
+        var unavailableCount = 0;
+        var overReplicatedCount = 0;
+
+        foreach (var file in files.OrderBy(f => f.Path, StringComparer.Ordinal))
+        {
+            var versions = await _store.ListVersionsAsync(file.Id, cancellationToken).ConfigureAwait(false);
+            var versionNumbers = versions.Count > 0
+                ? versions.Select(v => v.Version).Distinct().OrderByDescending(v => v).ToList()
+                : (file.CurrentVersion > 0 ? [file.CurrentVersion] : new List<int>());
+
+            foreach (var versionNumber in versionNumbers)
+            {
+                var chunkLocations = await _store.GetVersionChunkLocationsAsync(file.Id, versionNumber, cancellationToken).ConfigureAwait(false);
+                foreach (var chunk in chunkLocations)
+                {
+                    var chunkStatus = BuildChunkReplicationStatus(chunk, serversById) with
+                    {
+                        FilePath = file.Path,
+                        FileVersion = versionNumber,
+                        FileId = file.Id
+                    };
+                    chunkStatuses.Add(chunkStatus);
+
+                    switch (chunkStatus.Status)
+                    {
+                        case ReplicationHealth.Healthy:
+                            healthyCount++;
+                            break;
+                        case ReplicationHealth.UnderReplicated:
+                            underReplicatedCount++;
+                            break;
+                        case ReplicationHealth.Unavailable:
+                            unavailableCount++;
+                            break;
+                        case ReplicationHealth.OverReplicated:
+                            overReplicatedCount++;
+                            break;
+                    }
+                }
+            }
+        }
+
+        var overallStatus = unavailableCount > 0
+            ? ReplicationHealth.Unavailable
+            : underReplicatedCount > 0
+                ? ReplicationHealth.UnderReplicated
+                : overReplicatedCount > 0
+                    ? ReplicationHealth.OverReplicated
+                    : ReplicationHealth.Healthy;
+
+        var syntheticRoot = root ?? new ItemInfo("*", "/", "*", ItemKind.Folder, 0, userId, 0, DateTime.UtcNow);
+        return new ReplicationStatusResponse(
+            request.RequestId,
+            syntheticRoot,
+            0,
             _replicationFactor,
             _allowSameHostReplicas,
             overallStatus,

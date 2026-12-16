@@ -103,7 +103,10 @@ public sealed record ChunkReplicationStatus(
     int DistinctAliveHosts,
     bool PlacementSatisfied,
     ReplicationHealth Status,
-    ValueList<ChunkReplicaInfo> Replicas);
+    ValueList<ChunkReplicaInfo> Replicas,
+    string? FilePath = null,
+    int FileVersion = 0,
+    string? FileId = null);
 
 /// <summary>Response to <see cref="ReplicationStatus"/> (0xB5) summarizing file and per-chunk replication health.</summary>
 /// <param name="RequestId">Correlation id of the request.</param>

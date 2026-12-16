@@ -111,6 +111,7 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
         var term = cluster?.Term ?? 0L;
         var members = cluster is IRaftCluster raftCluster ? raftCluster.Members : null;
         var isStoppedOrDisposed = Volatile.Read(ref _stopped) != 0 || Volatile.Read(ref _disposed) != 0;
+        var appliedSeq = isStoppedOrDisposed ? 0L : _state.AppliedSeq();
         var result = new List<MetadataNodeInfo>(_options.Peers.Count);
 
         foreach (var peer in _options.Peers)
@@ -118,7 +119,8 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
             var isLeader = leaderEndPoint is not null && EndpointsEqual(leaderEndPoint, peer.RaftEndPoint);
             var role = isLeader ? MetadataNodeRole.Leader : MetadataNodeRole.Follower;
             var health = ResolvePeerHealth(members, peer.RaftEndPoint, isStoppedOrDisposed);
-            result.Add(new MetadataNodeInfo(peer.NodeId, peer.ClientAddress, role, isLeader, term, health));
+            var nodeAppliedSeq = health == MetadataNodeHealth.Alive ? appliedSeq : 0L;
+            result.Add(new MetadataNodeInfo(peer.NodeId, peer.ClientAddress, role, isLeader, term, health, nodeAppliedSeq));
         }
 
         return result;

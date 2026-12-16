@@ -10,7 +10,9 @@ public sealed record UserRef(string Id, string Username);
 /// <param name="Username">Login name.</param>
 /// <param name="Disabled">True when the user is disabled.</param>
 /// <param name="GroupIds">Ids of the groups of the user.</param>
-public sealed record UserInfo(string Id, string Username, bool Disabled, ValueList<string> GroupIds);
+/// <param name="UsedBytes">Bytes currently used in the user's personal workspace.</param>
+/// <param name="QuotaLimitBytes">Configured quota limit in bytes for the user's personal workspace (0 when no workspace).</param>
+public sealed record UserInfo(string Id, string Username, bool Disabled, ValueList<string> GroupIds, long UsedBytes = 0, long QuotaLimitBytes = 0);
 
 /// <summary>Group with its members.</summary>
 /// <param name="Id">Id of the group.</param>
@@ -61,7 +63,8 @@ public sealed record DataServerInfo(string NodeId, string Address, DataServerSta
 /// <param name="IsLeader">True when this node is the current Raft leader.</param>
 /// <param name="Term">Current Raft term.</param>
 /// <param name="Health">Reachability / health status (<see cref="MetadataNodeHealth"/>); defaults to <see cref="MetadataNodeHealth.Unknown"/> when omitted.</param>
-public sealed record MetadataNodeInfo(string NodeId, string Address, MetadataNodeRole Role, bool IsLeader, long Term, MetadataNodeHealth Health = MetadataNodeHealth.Unknown);
+/// <param name="AppliedSeq">Last applied Raft metadata log sequence number (0 when unavailable or down).</param>
+public sealed record MetadataNodeInfo(string NodeId, string Address, MetadataNodeRole Role, bool IsLeader, long Term, MetadataNodeHealth Health = MetadataNodeHealth.Unknown, long AppliedSeq = 0);
 
 /// <summary>File or folder.</summary>
 /// <param name="Id">Id of the item.</param>
@@ -72,7 +75,8 @@ public sealed record MetadataNodeInfo(string NodeId, string Address, MetadataNod
 /// <param name="OwnerId">Id of the owner user.</param>
 /// <param name="CurrentVersion">Current version; 0 for a folder.</param>
 /// <param name="ModifiedAt">UTC time of the last change.</param>
-public sealed record ItemInfo(string Id, string Path, string Name, ItemKind Kind, long Size, string OwnerId, int CurrentVersion, DateTime ModifiedAt);
+/// <param name="OwnerUsername">Resolved login username of the owner user when available.</param>
+public sealed record ItemInfo(string Id, string Path, string Name, ItemKind Kind, long Size, string OwnerId, int CurrentVersion, DateTime ModifiedAt, string? OwnerUsername = null);
 
 /// <summary>One retained version of a file.</summary>
 /// <param name="Version">Version number starting at 1.</param>

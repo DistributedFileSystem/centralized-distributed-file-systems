@@ -96,7 +96,7 @@ public sealed class UiFileItem
 
     public string SizeString => IsFolder ? "-" : FormatBytes(Raw.Size);
     public string VersionString => IsFolder ? "-" : $"v{Raw.CurrentVersion}";
-    public string OwnerString => _ownerDisplayOverride ?? Raw.OwnerId;
+    public string OwnerString => _ownerDisplayOverride ?? (!string.IsNullOrWhiteSpace(Raw.OwnerUsername) ? Raw.OwnerUsername : Raw.OwnerId);
     public string ModifiedString => Raw.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
     public UiFileItem(ItemInfo raw, string? ownerDisplayOverride = null, bool showAdminInspectOptions = true)
@@ -380,6 +380,22 @@ public sealed class UiUserItem : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    public long UsedBytes { get; }
+    public long QuotaLimitBytes { get; }
+    public bool HasQuota => QuotaLimitBytes > 0;
+    public double UsagePercent => QuotaLimitBytes > 0
+        ? Math.Clamp((double)UsedBytes / QuotaLimitBytes * 100.0, 0.0, 100.0)
+        : 0.0;
+    public string QuotaUsageText => HasQuota
+        ? $"{FormatQuotaBytes(UsedBytes)} / {FormatQuotaBytes(QuotaLimitBytes)}"
+        : "Hệ thống";
+    public string QuotaPercentText => HasQuota ? $"{UsagePercent:0.#}%" : "";
+    public string QuotaBarBrush => UsagePercent >= 90
+        ? "#DC2626"
+        : UsagePercent >= 75
+            ? "#D97706"
+            : "#0284C7";
+
     public UiUserItem(UserInfo raw)
     {
         Id = raw.Id;
@@ -387,19 +403,36 @@ public sealed class UiUserItem : INotifyPropertyChanged
         GroupIds = [.. raw.GroupIds];
         _disabled = raw.Disabled;
         _groupsText = raw.GroupIds.Count > 0 ? string.Join(", ", raw.GroupIds) : "Không có";
+        UsedBytes = raw.UsedBytes;
+        QuotaLimitBytes = raw.QuotaLimitBytes;
     }
 
-    public UiUserItem(string id, string username, bool disabled, string groups)
+    public UiUserItem(string id, string username, bool disabled, string groups, long usedBytes = 0, long quotaLimitBytes = 0)
     {
         Id = id;
         Username = username;
         GroupIds = [];
         _disabled = disabled;
         _groupsText = groups;
+        UsedBytes = usedBytes;
+        QuotaLimitBytes = quotaLimitBytes;
     }
 
     public System.Collections.Generic.List<string> GroupIds { get; }
     public string DisplayLabel => $"{Username} ({Id})";
+
+    private static string FormatQuotaBytes(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double value = Math.Max(0, bytes);
+        int idx = 0;
+        while (value >= 1024 && idx < units.Length - 1)
+        {
+            value /= 1024;
+            idx++;
+        }
+        return idx == 0 ? $"{value:0} {units[idx]}" : $"{value:0.##} {units[idx]}";
+    }
 }
 
 public sealed class UiGroupItem : INotifyPropertyChanged
@@ -836,6 +869,17 @@ public sealed class UiMetadataNodeItem
     };
 
     public string TermText => $"Term {Term}";
+    public long AppliedSeq => Raw.AppliedSeq;
+    public string SyncText => IsDown
+        ? "Mất kết nối"
+        : AppliedSeq > 0
+            ? $"Seq #{AppliedSeq:N0}"
+            : "—";
+    public string SyncForeground => IsDown
+        ? "#DC2626"
+        : AppliedSeq > 0
+            ? "#0369A1"
+            : "#64748B";
 
     public string RoleBadgeBackground => IsLeader
         ? "#FEF3C7"

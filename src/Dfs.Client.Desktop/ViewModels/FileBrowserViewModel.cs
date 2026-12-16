@@ -1296,6 +1296,10 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
         {
             ownerDisplay = $"{_currentUser.Username} (Bạn)";
         }
+        else if (!string.IsNullOrWhiteSpace(item.OwnerUsername))
+        {
+            ownerDisplay = item.OwnerUsername;
+        }
 
         return new UiFileItem(item, ownerDisplay, _canInspectInfrastructure);
     }

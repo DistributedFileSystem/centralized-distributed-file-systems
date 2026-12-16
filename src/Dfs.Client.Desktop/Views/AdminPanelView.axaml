@@ -358,10 +358,10 @@
                             BorderThickness="1"
                             CornerRadius="6,6,0,0"
                             Padding="16,10">
-                        <Grid ColumnDefinitions="2.5*,2*,2*,3*,2.5*">
+                        <Grid ColumnDefinitions="2*,1.4*,2.5*,2.3*,2.8*">
                             <TextBlock Grid.Column="0" Text="Tài khoản" FontWeight="Bold" FontSize="12" Foreground="#334155" />
-                            <TextBlock Grid.Column="1" Text="Mã User ID" FontWeight="Bold" FontSize="12" Foreground="#334155" />
-                            <TextBlock Grid.Column="2" Text="Trạng thái" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                            <TextBlock Grid.Column="1" Text="Trạng thái" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                            <TextBlock Grid.Column="2" Text="Dung lượng / Quota" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                             <TextBlock Grid.Column="3" Text="Nhóm trực thuộc" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                             <TextBlock Grid.Column="4" Text="Thao tác" FontWeight="Bold" FontSize="12" Foreground="#334155" TextAlignment="Right" />
                         </Grid>
@@ -376,15 +376,12 @@
                                  Background="#FFFFFF">
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="m:UiUserItem">
-                                    <Grid ColumnDefinitions="2.5*,2*,2*,3*,2.5*" VerticalAlignment="Center" Margin="0,6">
+                                    <Grid ColumnDefinitions="2*,1.4*,2.5*,2.3*,2.8*" VerticalAlignment="Center" Margin="0,6">
                                         <!-- Col 0: Username -->
                                         <TextBlock Grid.Column="0" Text="{Binding Username}" ToolTip.Tip="{Binding DisplayLabel}" FontWeight="Bold" FontSize="13" Foreground="#0F172A" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-                                        <!-- Col 1: ID -->
-                                        <TextBlock Grid.Column="1" Text="{Binding Id}" ToolTip.Tip="{Binding Id}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-
-                                        <!-- Col 2: Status Pill Badge -->
-                                        <Border Grid.Column="2"
+                                        <!-- Col 1: Status Pill Badge -->
+                                        <Border Grid.Column="1"
                                                 Background="{Binding StatusBadgeBackground}"
                                                 CornerRadius="12"
                                                 Padding="10,3"
@@ -395,6 +392,15 @@
                                                        FontWeight="Bold"
                                                        FontSize="11" />
                                         </Border>
+
+                                        <!-- Col 2: Storage Used / Quota -->
+                                        <StackPanel Grid.Column="2" Spacing="3" VerticalAlignment="Center" Margin="0,0,14,0">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBlock Grid.Column="0" Text="{Binding QuotaUsageText}" FontSize="11" FontWeight="SemiBold" Foreground="#334155" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="1" Text="{Binding QuotaPercentText}" FontSize="11" Foreground="#64748B" Margin="6,0,0,0" IsVisible="{Binding HasQuota}" />
+                                            </Grid>
+                                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding UsagePercent}" Height="5" CornerRadius="3" Foreground="{Binding QuotaBarBrush}" Background="#E2E8F0" IsVisible="{Binding HasQuota}" />
+                                        </StackPanel>
 
                                         <!-- Col 3: Groups -->
                                         <Border Grid.Column="3"

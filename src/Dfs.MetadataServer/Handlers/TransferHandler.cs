@@ -548,7 +548,12 @@ public sealed class TransferHandler
             throw new DfsException(ErrorCode.NotFound, $"File '{request.FileId}' not found.");
         }
 
-        await AuthorizeAsync(userId, Permission.FileRead, item.Id, cancellationToken).ConfigureAwait(false);
+        var canInspectCluster = _authorizer is not null &&
+            (await _authorizer.AuthorizeAsync(userId, Permission.ClusterView, null, cancellationToken).ConfigureAwait(false)).Allowed;
+        if (!canInspectCluster)
+        {
+            await AuthorizeAsync(userId, Permission.FileRead, item.Id, cancellationToken).ConfigureAwait(false);
+        }
 
         if (item.Kind != ItemKind.File)
         {
@@ -637,13 +642,9 @@ public sealed class TransferHandler
         var allServers = await _store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
         var serversById = allServers.ToDictionary(s => s.NodeId, StringComparer.Ordinal);
 
-        var root = await _store.FindItemByPathAsync("/", cancellationToken).ConfigureAwait(false);
         var visitedFolders = new HashSet<string>(StringComparer.Ordinal);
         var folderQueue = new Queue<string>();
-        if (root is not null)
-        {
-            folderQueue.Enqueue(root.Id);
-        }
+        folderQueue.Enqueue(SqliteMetadataState.RootId);
 
         var files = new List<ItemInfo>();
         while (folderQueue.Count > 0)
@@ -719,7 +720,7 @@ public sealed class TransferHandler
                     ? ReplicationHealth.OverReplicated
                     : ReplicationHealth.Healthy;
 
-        var syntheticRoot = root ?? new ItemInfo("*", "/", "*", ItemKind.Folder, 0, userId, 0, DateTime.UtcNow);
+        var syntheticRoot = new ItemInfo("*", "/", "*", ItemKind.Folder, 0, userId, 0, DateTime.UtcNow);
         return new ReplicationStatusResponse(
             request.RequestId,
             syntheticRoot,

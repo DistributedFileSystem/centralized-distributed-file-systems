@@ -60,23 +60,6 @@
 
         <!-- RIGHT PANEL: Crisp White Sign-In Surface -->
         <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Background="#F8F9FB" Margin="32,24">
-            <!-- Top Right UI Style Switcher -->
-            <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
-                <TextBlock Text="Giao diện:" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,4,0" />
-                <Border Background="#E2E8F0" CornerRadius="8" Padding="3">
-                    <StackPanel Orientation="Horizontal" Spacing="2">
-                        <Button Content="Enterprise"
-                                Command="{Binding SwitchToEnterpriseUiCommand}"
-                                Background="#E21E26" Foreground="#FFFFFF"
-                                FontSize="11" FontWeight="SemiBold" Padding="12,5" CornerRadius="6" BorderThickness="0" />
-                        <Button Content="Classic (Cũ)"
-                                Command="{Binding SwitchToClassicUiCommand}"
-                                Background="Transparent" Foreground="#334155"
-                                FontSize="11" FontWeight="Medium" Padding="12,5" CornerRadius="6" BorderThickness="0" Cursor="Hand" />
-                    </StackPanel>
-                </Border>
-            </StackPanel>
-
             <!-- Sign-In Card -->
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <Border

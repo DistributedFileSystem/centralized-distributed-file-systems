@@ -25,6 +25,32 @@ public sealed class AuditLogViewModel : ViewModelBase
     private DateTime? _fromDate;
     private DateTime? _toDate;
     private string _statusFilter = "all"; // "all" | "allowed" | "denied"
+    private UiAuditActionFilterOption _selectedActionFilter = DefaultActionFilterOptions[0];
+
+    private static readonly IReadOnlyList<UiAuditActionFilterOption> DefaultActionFilterOptions =
+    [
+        new("all", "Tất cả hành động"),
+        new("download", "Tải xuống (Download)"),
+        new("upload", "Tải lên (Upload)"),
+        new("file", "Tệp & Thư mục"),
+        new("auth", "Đăng nhập / Xuất"),
+        new("admin", "Quản trị & Quyền")
+    ];
+
+    public IReadOnlyList<UiAuditActionFilterOption> ActionFilterOptions => DefaultActionFilterOptions;
+
+    public UiAuditActionFilterOption SelectedActionFilter
+    {
+        get => _selectedActionFilter;
+        set
+        {
+            var next = value ?? DefaultActionFilterOptions[0];
+            if (SetProperty(ref _selectedActionFilter, next))
+            {
+                NotifyEntriesChanged();
+            }
+        }
+    }
     private int _selectedLimit = 100;
     private bool _isBusy;
     private bool _loadFailed;
@@ -155,11 +181,15 @@ public sealed class AuditLogViewModel : ViewModelBase
             else if (_statusFilter == "denied")
                 query = query.Where(e => !e.Allowed);
 
+            if (!string.Equals(_selectedActionFilter.Key, "all", StringComparison.Ordinal))
+                query = query.Where(e => e.MatchesActionFilter(_selectedActionFilter.Key));
+
             if (!string.IsNullOrWhiteSpace(_searchKeyword))
             {
                 var kw = _searchKeyword.Trim();
                 query = query.Where(e =>
                     e.Action.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                    || e.ActionDisplay.Contains(kw, StringComparison.OrdinalIgnoreCase)
                     || e.Target.Contains(kw, StringComparison.OrdinalIgnoreCase)
                     || e.UserDisplay.Contains(kw, StringComparison.OrdinalIgnoreCase)
                     || e.UserId.Contains(kw, StringComparison.OrdinalIgnoreCase)
@@ -178,7 +208,8 @@ public sealed class AuditLogViewModel : ViewModelBase
         || !string.IsNullOrWhiteSpace(_searchKeyword)
         || _fromDate.HasValue
         || _toDate.HasValue
-        || _statusFilter != "all";
+        || _statusFilter != "all"
+        || !string.Equals(_selectedActionFilter.Key, "all", StringComparison.Ordinal);
     public bool IsEmpty => !IsBusy && !FilteredEntries.Any();
     public bool IsLoadErrorState => !IsBusy && _loadFailed && !FilteredEntries.Any();
     public bool IsFilterEmptyState => !IsBusy && !_loadFailed && !FilteredEntries.Any() && HasActiveFilters;
@@ -253,6 +284,7 @@ public sealed class AuditLogViewModel : ViewModelBase
             FromDate = null;
             ToDate = null;
             StatusFilter = "all";
+            SelectedActionFilter = DefaultActionFilterOptions[0];
             SelectedLimit = 100;
             await LoadAuditAsync();
         });

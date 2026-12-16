@@ -20,7 +20,7 @@
         <KeyBinding Gesture="Ctrl+D9" Command="{Binding NavigateClusterCommand}" />
         <KeyBinding Gesture="Ctrl+D0" Command="{Binding NavigateAuditCommand}" />
         <KeyBinding Gesture="Ctrl+Shift+R" Command="{Binding NavigateRepairCommand}" />
-        <KeyBinding Gesture="Ctrl+Shift+U" Command="{Binding SwitchToClassicUiCommand}" />
+
         <KeyBinding Gesture="Ctrl+Shift+Q" Command="{Binding LogoutCommand}" />
     </UserControl.KeyBindings>
 
@@ -262,19 +262,6 @@
                         </Button>
 
                         <!-- Big Tech Pattern: Organization Context Switcher in Top Bar -->
-
-                        <!-- Mode Switcher (No parentheses) -->
-                        <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="2">
-                            <StackPanel Orientation="Horizontal" Spacing="2">
-                                <Border Background="#E21E26" CornerRadius="4" Padding="10,4">
-                                    <TextBlock Text="Enterprise" Foreground="#FFFFFF" FontSize="11" FontWeight="Bold" />
-                                </Border>
-                                <Button Command="{Binding SwitchToClassicUiCommand}"
-                                        Background="Transparent" BorderThickness="0" Padding="10,4" CornerRadius="4">
-                                    <TextBlock Text="Classic" Foreground="#475569" FontSize="11" FontWeight="SemiBold" />
-                                </Button>
-                            </StackPanel>
-                        </Border>
 
                         <!-- Refresh -->
                         <Button Command="{Binding RefreshDashboardCommand}"

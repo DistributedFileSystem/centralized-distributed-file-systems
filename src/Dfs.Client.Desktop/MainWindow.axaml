@@ -14,51 +14,21 @@
         FontFamily="Segoe UI, Noto Sans, Ubuntu, -apple-system, sans-serif">
 
     <Window.DataTemplates>
-        <DataTemplate DataType="{x:Type vm:UserShellViewModel}">
-            <views:UserShellView />
-        </DataTemplate>
-        <DataTemplate DataType="{x:Type vm:AdminShellViewModel}">
-            <views:AdminShellView />
-        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:B2EnterpriseShellViewModel}">
             <views:B2EnterpriseShellView />
         </DataTemplate>
     </Window.DataTemplates>
 
-    <Grid RowDefinitions="Auto,*">
-        <!-- Subtle top switcher ONLY when Classic UI is active, so user can jump back to Enterprise B2 in 1 click -->
-        <Border Grid.Row="0" IsVisible="{Binding IsClassicUi}" Background="#111622" Padding="16,6">
-            <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Border Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" />
-                    <TextBlock Text="Classic GUI Mode (Giao diện cũ)" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" />
-                </StackPanel>
-                <Button Grid.Column="1" Content="Chuyển sang Giao diện Enterprise"
-                        Command="{Binding SwitchToBackblazeUiCommand}"
-                        Background="#E21E26" Foreground="#FFFFFF"
-                        FontSize="11" FontWeight="Bold" Padding="12,4" CornerRadius="5" BorderThickness="0" Cursor="Hand" />
-            </Grid>
-        </Border>
-
-        <Panel Grid.Row="1">
-            <!-- Backblaze B2 Enterprise Login -->
-            <ContentControl Content="{Binding ActiveB2LoginVm}" IsVisible="{Binding ShowB2Login}">
-                <ContentControl.ContentTemplate>
-                    <DataTemplate x:DataType="vm:LoginViewModel">
-                        <views:B2LoginView />
-                    </DataTemplate>
-                </ContentControl.ContentTemplate>
-            </ContentControl>
-            <!-- Classic Login (Old GUI preserved intact) -->
-            <ContentControl Content="{Binding ActiveClassicLoginVm}" IsVisible="{Binding ShowClassicLogin}">
-                <ContentControl.ContentTemplate>
-                    <DataTemplate x:DataType="vm:LoginViewModel">
-                        <views:LoginView />
-                    </DataTemplate>
-                </ContentControl.ContentTemplate>
-            </ContentControl>
-            <!-- Logged-in Shell (Enterprise B2 OR Classic AdminShell/UserShell) -->
-            <ContentControl Content="{Binding CurrentPage}" IsVisible="{Binding !IsShowingLoginPage}" />
-        </Panel>
-    </Grid>
+    <Panel>
+        <!-- Backblaze B2 Enterprise Login -->
+        <ContentControl Content="{Binding ActiveB2LoginVm}" IsVisible="{Binding ShowB2Login}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:LoginViewModel">
+                    <views:B2LoginView />
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
+        <!-- Logged-in Enterprise Shell -->
+        <ContentControl Content="{Binding CurrentPage}" IsVisible="{Binding !IsShowingLoginPage}" />
+    </Panel>
 </Window>

@@ -396,6 +396,40 @@ public sealed class AuditLogViewModelTests
         Assert.True(vm.StatusIsError);
     }
 
+    [Fact]
+    public async Task ActionFilterAndDisplay_MapsOpenToDownloadAndFiltersByCategory()
+    {
+        var now = DateTime.UtcNow;
+        var entries = new[]
+        {
+            new AuditEntry(1, now, "u-01", "Open", "/docs/spec.pdf (v2)", true),
+            new AuditEntry(2, now, "u-01", "CreateUpload", "/docs/spec.pdf", true),
+            new AuditEntry(3, now, "u-01", "Login", "session", false),
+            new AuditEntry(4, now, "u-01", "CreateGrant", "/docs", true)
+        };
+        var stub = new AuditStubClient(_fakeClient, (_, _, _, _) => Task.FromResult<IReadOnlyList<AuditEntry>>(entries));
+        var vm = new AuditLogViewModel(stub);
+        await vm.LoadAuditAsync();
+
+        var openItem = vm.Entries.Single(e => e.Action == "Open");
+        Assert.Equal("Download", openItem.ActionDisplay);
+        Assert.Equal("Download (Open)", openItem.ActionTooltip);
+
+        vm.SelectedActionFilter = vm.ActionFilterOptions.Single(o => o.Key == "download");
+        Assert.Single(vm.FilteredEntries);
+        Assert.Equal("Open", vm.FilteredEntries.Single().Action);
+        Assert.True(vm.HasActiveFilters);
+
+        vm.SelectedActionFilter = vm.ActionFilterOptions.Single(o => o.Key == "auth");
+        Assert.Single(vm.FilteredEntries);
+        Assert.Equal("Login", vm.FilteredEntries.Single().Action);
+
+        vm.SelectedActionFilter = vm.ActionFilterOptions.Single(o => o.Key == "all");
+        vm.SearchKeyword = "download";
+        Assert.Single(vm.FilteredEntries);
+        Assert.Equal("Open", vm.FilteredEntries.Single().Action);
+    }
+
     [Theory]
     [InlineData(true, false, false, true)]   // Admin -> AdminShell
     [InlineData(false, true, false, true)]   // Auditor -> AdminShell (Audit view)

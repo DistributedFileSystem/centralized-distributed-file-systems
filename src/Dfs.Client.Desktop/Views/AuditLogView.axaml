@@ -104,6 +104,22 @@
                         </ComboBox>
                     </StackPanel>
 
+                    <StackPanel Spacing="4" Margin="0,0,12,4" Width="195">
+                        <TextBlock Text="Loại hành động:" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
+                        <ComboBox ItemsSource="{Binding ActionFilterOptions}"
+                                  SelectedItem="{Binding SelectedActionFilter, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch"
+                                  Height="34"
+                                  CornerRadius="6"
+                                  FontSize="12">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="m:UiAuditActionFilterOption">
+                                    <TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
                     <StackPanel Spacing="4" Margin="0,0,12,4" Width="210">
                         <TextBlock Text="Tìm nhanh (Hành động / Mục tiêu):" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
                         <TextBox VerticalContentAlignment="Center" Text="{Binding SearchKeyword, Mode=TwoWay}"
@@ -315,8 +331,8 @@
                                                    VerticalAlignment="Center" />
 
                                         <TextBlock Grid.Column="3"
-                                                   Text="{Binding Action}"
-                                                   ToolTip.Tip="{Binding Action}"
+                                                   Text="{Binding ActionDisplay}"
+                                                   ToolTip.Tip="{Binding ActionTooltip}"
                                                    FontWeight="SemiBold"
                                                    FontSize="12"
                                                    Foreground="#0369A1"

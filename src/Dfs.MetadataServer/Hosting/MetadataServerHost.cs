@@ -673,14 +673,31 @@ public sealed class MetadataServerHost : IAsyncDisposable
                 case MessageType.Login:
                 {
                     var request = FrameSerialization.DeserializeJson<Login>(frame.Payload);
-                    var response = await _sessions.LoginAsync(request, cancellationToken).ConfigureAwait(false);
+                    LoginResponse response;
+                    try
+                    {
+                        response = await _sessions.LoginAsync(request, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (DfsException ex) when (ex.Code is ErrorCode.Unauthorized or ErrorCode.Forbidden)
+                    {
+                        var attemptedUser = string.IsNullOrWhiteSpace(request.Username) ? "anonymous" : request.Username.Trim();
+                        var existing = await Store.FindUserByNameAsync(attemptedUser, cancellationToken).ConfigureAwait(false);
+                        await RecordAuditEntryAsync(existing?.Id ?? attemptedUser, nameof(MessageType.Login), "session", false, cancellationToken).ConfigureAwait(false);
+                        throw;
+                    }
+                    await RecordAuditEntryAsync(response.User.Id, nameof(MessageType.Login), "session", true, cancellationToken).ConfigureAwait(false);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.LoginResponse, response, cancellationToken).ConfigureAwait(false);
                     return;
                 }
                 case MessageType.Logout:
                 {
                     var request = FrameSerialization.DeserializeJson<Logout>(frame.Payload);
+                    var sessionRecord = string.IsNullOrWhiteSpace(request.Session)
+                        ? null
+                        : await Store.FindSessionAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     var response = await _sessions.LogoutAsync(request, cancellationToken).ConfigureAwait(false);
+                    if (sessionRecord is not null)
+                        await RecordAuditEntryAsync(sessionRecord.UserId, nameof(MessageType.Logout), "session", true, cancellationToken).ConfigureAwait(false);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.LogoutResponse, response, cancellationToken).ConfigureAwait(false);
                     return;
                 }
@@ -1455,7 +1472,8 @@ public sealed class MetadataServerHost : IAsyncDisposable
 
     private static bool IsAuditedMutation(MessageType type) => type is
         MessageType.CreateFolder or MessageType.Rename or MessageType.Move or MessageType.DeleteItem or
-        MessageType.CreateUpload or MessageType.CommitUpload or MessageType.AbortUpload;
+        MessageType.CreateUpload or MessageType.CommitUpload or MessageType.AbortUpload or
+        MessageType.Open;
 
     private static void RequireRequestId(string? requestId)
     {
@@ -1661,8 +1679,22 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     break;
                 }
             }
+            if (frame.Type == MessageType.Open &&
+                root.TryGetProperty("version", out var ver) &&
+                ver.ValueKind == JsonValueKind.Number &&
+                ver.TryGetInt32(out var version) &&
+                version > 0)
+            {
+                target = $"{target} (v{version})";
+            }
         }
-        var result = await Store.SubmitAsync(new RecordAudit(actorId, frame.Type.ToString(), target,
+        await RecordAuditEntryAsync(actorId, frame.Type.ToString(), target, allowed, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RecordAuditEntryAsync(string actorId, string action, string target, bool allowed,
+        CancellationToken cancellationToken)
+    {
+        var result = await Store.SubmitAsync(new RecordAudit(actorId, action, target,
             allowed, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
         if (!result.Success)
             throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Failed to record audit.", result.Details);

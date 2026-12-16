@@ -23,7 +23,8 @@ public static class MetadataSchema
 
         CREATE TABLE IF NOT EXISTS groups (
           id TEXT PRIMARY KEY,
-          name TEXT NOT NULL UNIQUE
+          name TEXT NOT NULL,
+          organization_id TEXT
         );
 
         CREATE TABLE IF NOT EXISTS group_members (
@@ -185,6 +186,49 @@ public static class MetadataSchema
         cmd.ExecuteNonQuery();
 
         EnsureColumnExists(connection, "uploads", "workspace_user_id", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumnExists(connection, "groups", "organization_id", "TEXT");
+        MigrateGroupNameIndex(connection);
+    }
+
+    private static void MigrateGroupNameIndex(SqliteConnection connection)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM pragma_index_list('groups') AS i WHERE i.\"unique\" = 1 AND i.partial = 0 AND (SELECT group_concat(name, ',') FROM pragma_index_info(i.name)) = 'name'";
+        var legacy = Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+        if (legacy)
+        {
+            // Preserve group IDs and their references while removing the old global UNIQUE constraint.
+            cmd.CommandText = "PRAGMA foreign_keys = OFF;";
+            cmd.ExecuteNonQuery();
+            try
+            {
+                cmd.CommandText = """
+                    BEGIN IMMEDIATE;
+                    CREATE TABLE groups_scoped_migration (id TEXT PRIMARY KEY, name TEXT NOT NULL, organization_id TEXT);
+                    INSERT INTO groups_scoped_migration SELECT id, name, organization_id FROM groups;
+                    DROP TABLE groups;
+                    ALTER TABLE groups_scoped_migration RENAME TO groups;
+                    COMMIT;
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+            catch
+            {
+                cmd.CommandText = "ROLLBACK;";
+                cmd.ExecuteNonQuery();
+                throw;
+            }
+            finally
+            {
+                cmd.CommandText = "PRAGMA foreign_keys = ON;";
+                cmd.ExecuteNonQuery();
+            }
+        }
+        cmd.CommandText = """
+            CREATE UNIQUE INDEX IF NOT EXISTS groups_org_name ON groups(organization_id, name) WHERE organization_id IS NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS groups_global_name ON groups(name) WHERE organization_id IS NULL;
+            """;
+        cmd.ExecuteNonQuery();
     }
 
     private static void EnsureColumnExists(SqliteConnection connection, string tableName, string columnName, string columnDefinition)

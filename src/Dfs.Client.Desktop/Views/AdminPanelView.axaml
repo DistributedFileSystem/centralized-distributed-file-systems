@@ -90,7 +90,8 @@
                     <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                         <TextBox VerticalContentAlignment="Center" Text="{Binding NewOrgName, Mode=TwoWay}" PlaceholderText="Tên tổ chức, ví dụ Acme Corp" Width="220" Height="34" CornerRadius="6" FontSize="12" />
                         <TextBox VerticalContentAlignment="Center" Text="{Binding NewOrgSlug, Mode=TwoWay}" PlaceholderText="Định danh, ví dụ acme" Width="150" Height="34" CornerRadius="6" FontSize="12" />
-                        <Button Content="Tạo tổ chức" Command="{Binding CreateOrganizationCommand}" Padding="14,7" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="Bold" CornerRadius="6" FontSize="12" />
+                        <TextBlock Text="{Binding NewOrgPathPreview}" Foreground="#64748B" FontSize="12" VerticalAlignment="Center" />
+                        <Button Content="Tạo tổ chức" Command="{Binding CreateOrganizationCommand}" Padding="14,7" Background="#0284C7" Foreground="#FFFFFF" FontWeight="Bold" CornerRadius="6" FontSize="12" />
                     </StackPanel>
                 </Border>
 

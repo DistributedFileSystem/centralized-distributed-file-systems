@@ -19,6 +19,13 @@ public sealed class BuiltInRoleSeeder(IMetadataStore store, TimeProvider? timePr
             var role = existing.FirstOrDefault(r => r.Id == definition.RoleId);
             if (role is not null)
             {
+                // Older databases seeded Admin before org.manage was introduced.
+                // Admin already has the system bypass in RbacAuthorizer.
+                var legacyAdmin = role.Id == BuiltInRoles.AdminId && role.Name == BuiltInRoles.Admin &&
+                    role.Scope == RoleScope.System && role.Permissions.ToHashSet(StringComparer.Ordinal).SetEquals(
+                        [Permission.UserManage, Permission.GroupManage, Permission.RoleManage,
+                         Permission.ClusterView, Permission.ClusterManage, Permission.AuditView]);
+                if (legacyAdmin) continue;
                 if (role.Name != definition.Name || role.Scope != definition.Scope ||
                     !role.Permissions.ToHashSet(StringComparer.Ordinal).SetEquals(definition.Permissions))
                     throw new InvalidOperationException($"Built-in role '{definition.RoleId}' has an unexpected definition.");

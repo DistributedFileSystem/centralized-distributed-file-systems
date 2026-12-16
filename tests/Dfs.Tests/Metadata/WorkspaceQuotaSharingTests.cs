@@ -18,6 +18,68 @@ namespace Dfs.Tests.Metadata;
 
 public sealed class WorkspaceQuotaSharingTests : IAsyncDisposable
 {
+    [Fact]
+    public async Task Organization_creator_cannot_revoke_root_grant_or_remove_self()
+    {
+        var host = await StartHostAsync();
+        var admin = await LoginAsync(host, "admin", "AdminPassword123!");
+        var user = await admin.CreateUserAsync("orgowner", "Password123!");
+        var owner = await LoginAsync(host, "orgowner", "Password123!");
+        var org = await owner.CreateOrganizationAsync("First", "first");
+        var rootGrant = (await owner.ListGrantsAsync(org.RootPath))
+            .Single(g => g.Id == $"g-org-admin-{org.Id}-{user.Id}");
+        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(() => owner.RevokeGrantAsync(rootGrant.Id))).Code);
+        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(() => owner.SetOrganizationMemberAsync(org.Id, user.Id, false))).Code);
+    }
+
+    [Fact]
+    public async Task File_grant_allows_navigation_to_only_shared_organization_resource()
+    {
+        var host = await StartHostAsync();
+        var admin = await LoginAsync(host, "admin", "AdminPassword123!");
+        await admin.CreateUserAsync("orgowner", "Password123!");
+        var member = await admin.CreateUserAsync("orgmember", "Password123!");
+        var owner = await LoginAsync(host, "orgowner", "Password123!");
+        var org = await owner.CreateOrganizationAsync("First", "first");
+        await owner.SetOrganizationMemberAsync(org.Id, member.Id, true);
+        await owner.CreateFolderAsync(org.RootPath + "/docs");
+        await owner.CreateFolderAsync(org.RootPath + "/private");
+        var session = (await owner.LoginAsync("orgowner", "Password123!")).Session;
+        await MetadataCommitFileAsync(host, session, org.RootPath + "/docs/report.txt", 1024);
+        await owner.CreateGrantAsync(BuiltInRoles.ViewerId, SubjectType.User, member.Id, org.RootPath + "/docs/report.txt");
+        var client = await LoginAsync(host, "orgmember", "Password123!");
+        Assert.Equal("docs", Assert.Single(await client.ListDirAsync(org.RootPath)).Name);
+        Assert.Equal("report.txt", Assert.Single(await client.ListDirAsync(org.RootPath + "/docs")).Name);
+        Assert.NotEmpty(await client.ListVersionsAsync(org.RootPath + "/docs/report.txt"));
+        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(() => client.ListDirAsync(org.RootPath + "/private"))).Code);
+        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(() => client.CreateFolderAsync(org.RootPath + "/docs/no"))).Code);
+    }
+
+    [Fact]
+    public async Task Organization_groups_retain_their_organization_id()
+    {
+        var host = await StartHostAsync();
+        var admin = await LoginAsync(host, "admin", "AdminPassword123!");
+        var user = await admin.CreateUserAsync("orgowner", "Password123!");
+        var owner = await LoginAsync(host, "orgowner", "Password123!");
+        var first = await owner.CreateOrganizationAsync("First", "first");
+        var second = await owner.CreateOrganizationAsync("Second", "second");
+        var group = await owner.CreateOrganizationGroupAsync("Backend", first.Id);
+        var secondGroup = await owner.CreateOrganizationGroupAsync("Backend", second.Id);
+        Assert.NotEqual(group.Id, secondGroup.Id);
+        var duplicate = await Assert.ThrowsAsync<DfsException>(() => owner.CreateOrganizationGroupAsync("Backend", first.Id));
+        Assert.Equal(ErrorCode.AlreadyExists, duplicate.Code);
+        var groups = await owner.ListGroupsAsync();
+        Assert.Equal(first.Id, groups.Single(g => g.Id == group.Id).OrganizationId);
+        Assert.DoesNotContain(groups, g => g.Id == group.Id && g.OrganizationId == second.Id);
+        var member = await admin.CreateUserAsync("orgmember", "Password123!");
+        await owner.SetOrganizationMemberAsync(first.Id, member.Id, true);
+        var memberClient = await LoginAsync(host, "orgmember", "Password123!");
+        var visibleGroups = await memberClient.ListGroupsAsync();
+        Assert.Contains(visibleGroups, g => g.Id == group.Id);
+        Assert.DoesNotContain(visibleGroups, g => g.Id == secondGroup.Id);
+    }
+
     private const long FiveGib = 5L * 1024 * 1024 * 1024;
     private static readonly DateTime T0 = new(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc);
 

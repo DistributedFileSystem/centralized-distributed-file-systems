@@ -204,6 +204,10 @@ internal sealed class SqliteMetadataState : IDisposable
                 break;
             case DeleteOrganization c:
                 var delRootId = Scalar("SELECT root_item_id FROM organizations WHERE id = $id", ("$id", c.OrganizationId)) as string;
+                Exec("DELETE FROM grants WHERE subject_type = 'Group' AND subject_id IN (SELECT id FROM groups WHERE organization_id = $id)", ("$id", c.OrganizationId));
+                Exec("DELETE FROM group_members WHERE group_id IN (SELECT id FROM groups WHERE organization_id = $id)", ("$id", c.OrganizationId));
+                Exec("DELETE FROM groups WHERE organization_id = $id", ("$id", c.OrganizationId));
+                Exec("DELETE FROM grants WHERE item_id = (SELECT root_item_id FROM organizations WHERE id = $id)", ("$id", c.OrganizationId));
                 Exec("DELETE FROM organization_members WHERE org_id = $id", ("$id", c.OrganizationId));
                 Exec("DELETE FROM organizations WHERE id = $id", ("$id", c.OrganizationId));
                 if (delRootId is not null)
@@ -215,10 +219,13 @@ internal sealed class SqliteMetadataState : IDisposable
                 if (c.Member)
                     Exec("INSERT OR IGNORE INTO organization_members (org_id, user_id) VALUES ($o, $u)", ("$o", c.OrganizationId), ("$u", c.UserId));
                 else
+                {
+                    Exec("DELETE FROM group_members WHERE user_id = $u AND group_id IN (SELECT id FROM groups WHERE organization_id = $o)", ("$o", c.OrganizationId), ("$u", c.UserId));
                     Exec("DELETE FROM organization_members WHERE org_id = $o AND user_id = $u", ("$o", c.OrganizationId), ("$u", c.UserId));
+                }
                 break;
             case CreateGroup c:
-                Exec("INSERT INTO groups (id, name) VALUES ($id, $name)", ("$id", c.GroupId), ("$name", c.Name));
+                Exec("INSERT INTO groups (id, name, organization_id) VALUES ($id, $name, $org)", ("$id", c.GroupId), ("$name", c.Name), ("$org", (object?)c.OrganizationId ?? DBNull.Value));
                 break;
             case DeleteGroup c:
                 Exec("DELETE FROM grants WHERE subject_type = 'Group' AND subject_id = $id", ("$id", c.GroupId));
@@ -594,7 +601,7 @@ internal sealed class SqliteMetadataState : IDisposable
     public IReadOnlyList<GroupInfo> ListGroups()
     {
         var groups = new List<GroupInfo>();
-        using var cmd = Command("SELECT id, name FROM groups ORDER BY name");
+        using var cmd = Command("SELECT id, name, organization_id FROM groups ORDER BY name");
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
@@ -603,7 +610,7 @@ internal sealed class SqliteMetadataState : IDisposable
             using var membership = Command("SELECT user_id FROM group_members WHERE group_id = $id ORDER BY user_id", ("$id", id));
             using var memberReader = membership.ExecuteReader();
             while (memberReader.Read()) members.Add(memberReader.GetString(0));
-            groups.Add(new GroupInfo(id, r.GetString(1), members));
+            groups.Add(new GroupInfo(id, r.GetString(1), members, r.IsDBNull(2) ? null : r.GetString(2)));
         }
         return groups;
     }
@@ -1133,9 +1140,12 @@ internal sealed class SqliteMetadataState : IDisposable
 
     private CommandResult? ValidateGroup(CreateGroup c)
     {
+        if (c.OrganizationId is not null && Scalar("SELECT 1 FROM organizations WHERE id = $id", ("$id", c.OrganizationId)) is null)
+            return CommandResult.Fail(ErrorCode.NotFound, "Organization not found.");
         if (string.IsNullOrWhiteSpace(c.GroupId) || string.IsNullOrWhiteSpace(c.Name))
             return CommandResult.Fail(ErrorCode.BadRequest, "Invalid group.");
-        return Scalar("SELECT 1 FROM groups WHERE id = $id OR name = $name", ("$id", c.GroupId), ("$name", c.Name)) is not null
+        return Scalar("SELECT 1 FROM groups WHERE id = $id OR (name = $name AND organization_id IS $org)",
+            ("$id", c.GroupId), ("$name", c.Name), ("$org", (object?)c.OrganizationId ?? DBNull.Value)) is not null
             ? CommandResult.Fail(ErrorCode.AlreadyExists, "Group already exists.") : null;
     }
 

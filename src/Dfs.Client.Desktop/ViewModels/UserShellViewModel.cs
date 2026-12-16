@@ -109,6 +109,7 @@ public sealed class UserShellViewModel : ViewModelBase, IDisposable
         {
             TransferManagerVm.QueueNewUpload(fileName, destinationFolder, sizeBytes, baseVersion, localFilePath);
         };
+        TransferManagerVm.UploadPermissionDenied = FileBrowserVm.ShowUploadPermissionDenied;
         FileBrowserVm.WorkspaceMutated = () => _ = RefreshQuotaAsync();
         TransferManagerVm.TransferCompleted = () =>
         {

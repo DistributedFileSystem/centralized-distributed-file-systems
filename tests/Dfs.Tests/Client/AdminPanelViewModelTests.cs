@@ -195,6 +195,24 @@ public class AdminPanelViewModelTests
     }
 
     [Fact]
+    public async Task OrganizationReload_ResolvesGroupMemberNames()
+    {
+        var stub = new AdminStubClient(_client) { IncludeOrganization = true };
+        var vm = new AdminPanelViewModel(stub);
+        var org = new OrganizationInfo("org-01", "Example", "example", "/orgs/1",
+            new ValueList<string>(["u-01", "u-02"]), DateTime.UtcNow);
+
+        vm.SelectedOrganization = org;
+        await ((AsyncRelayCommand)vm.RefreshSelectedOrgIamCommand).ExecuteAsync();
+        vm.SelectedOrganization = null;
+        vm.SelectedOrganization = org;
+        await ((AsyncRelayCommand)vm.RefreshSelectedOrgIamCommand).ExecuteAsync();
+
+        var group = vm.Groups.Single(g => g.Id == "g-01");
+        Assert.Contains(group.MemberItems, m => m.Id == "u-01" && m.DisplayLabel == "admin (u-01)");
+    }
+
+    [Fact]
     public async Task AdminPanelViewModel_AddMemberAndCreateGrant_SendRealIdsAndResolveDisplayNames()
     {
         var stub = new AdminStubClient(_client);
@@ -375,6 +393,7 @@ public class AdminPanelViewModelTests
 
     private sealed class AdminStubClient(IDfsClient inner) : IDfsClient
     {
+        public bool IncludeOrganization { get; set; }
         public bool ThrowOnListUsers { get; set; }
         public bool ThrowOnListGroups { get; set; }
         public bool ReturnEmptyGroups { get; set; }
@@ -400,7 +419,7 @@ public class AdminPanelViewModelTests
             if (ReturnEmptyGroups) return Task.FromResult<IReadOnlyList<GroupInfo>>([]);
             return Task.FromResult<IReadOnlyList<GroupInfo>>(
             [
-                new("g-01", "Team A", new ValueList<string>(["u-01"]))
+                new("g-01", "Team A", new ValueList<string>(["u-01"]), IncludeOrganization ? "org-01" : null)
             ]);
         }
 
@@ -440,7 +459,10 @@ public class AdminPanelViewModelTests
         public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken ct = default) => inner.SetUserDisabledAsync(userId, disabled, ct);
         public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken ct = default) => inner.ResetPasswordAsync(userId, newPassword, ct);
     public Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default) => throw new NotImplementedException();
-    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<OrganizationInfo>>([]);
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<OrganizationInfo>>(IncludeOrganization
+            ? [new OrganizationInfo("org-01", "Example", "example", "/orgs/1", new ValueList<string>(["u-01", "u-02"]), DateTime.UtcNow)]
+            : []);
     public Task DeleteOrganizationAsync(string organizationId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     public Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken ct = default) => inner.CreateGroupAsync(name, ct);

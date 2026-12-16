@@ -216,6 +216,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     private bool _isQuickCreateOrgDialogOpen;
     private string _quickOrgName = "";
     private string _quickOrgSlug = "";
+    private bool _quickOrgSlugEdited;
     private string _quickOrgError = "";
     public bool IsQuickCreateOrgDialogOpen
     {
@@ -227,20 +228,27 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         get => _quickOrgName;
         set
         {
-            if (SetProperty(ref _quickOrgName, value) && string.IsNullOrWhiteSpace(_quickOrgSlug))
+            if (SetProperty(ref _quickOrgName, value) && !_quickOrgSlugEdited)
             {
-                var auto = new string(value.Trim().ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
-                while (auto.Contains("--")) auto = auto.Replace("--", "-");
-                _quickOrgSlug = auto;
+                _quickOrgSlug = OrganizationSlug.Suggest(value, QuickOrganizations.Select(o => o.Slug));
                 OnPropertyChanged(nameof(QuickOrgSlug));
+                OnPropertyChanged(nameof(QuickOrgPathPreview));
             }
         }
     }
     public string QuickOrgSlug
     {
         get => _quickOrgSlug;
-        set => SetProperty(ref _quickOrgSlug, value);
+        set
+        {
+            if (SetProperty(ref _quickOrgSlug, value))
+            {
+                _quickOrgSlugEdited = true;
+                OnPropertyChanged(nameof(QuickOrgPathPreview));
+            }
+        }
     }
+    public string QuickOrgPathPreview => $"/orgs/{_quickOrgSlug}";
     public string QuickOrgError
     {
         get => _quickOrgError;
@@ -447,15 +455,8 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
             TransferManagerVm.QueueNewUpload(fileName, destinationFolder, sizeBytes, baseVersion, localFilePath);
         };
         FileBrowserVm.WorkspaceMutated = () => _ = RefreshDashboardMetricsAsync();
-        TransferManagerVm.TransferCompleted = () =>
-        {
-            _ = RefreshDashboardMetricsAsync();
-            var completed = TransferManagerVm.LastCompletedTransfer;
-            if (completed is { Direction: "Upload" } && IsUploadInCurrentDirectory(completed.DestinationPath, FileBrowserVm.CurrentPath))
-            {
-                _ = FileBrowserVm.LoadDirectoryAsync(FileBrowserVm.CurrentPath);
-            }
-        };
+        TransferManagerVm.TransferCompleted = () => _ = RefreshDashboardMetricsAsync();
+        TransferManagerVm.UploadPermissionDenied = FileBrowserVm.ShowUploadPermissionDenied;
 
         AdminPanelVm = new AdminPanelViewModel(_client, canManageRoles, currentUser.Id);
         AdminPanelVm.OrganizationsChanged = () => _ = RefreshDashboardMetricsAndActiveOrgAsync();
@@ -526,6 +527,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
                 if (AdminPanelVm != null && idx >= 1)
                 {
                     AdminPanelVm.OrgIamSubTabIndex = idx - 1;
+                    if (idx == 3) AdminPanelVm.RefreshSelectedOrgIamCommand.Execute(null);
                 }
             }
         });
@@ -594,6 +596,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         {
             _quickOrgName = "";
             _quickOrgSlug = "";
+            _quickOrgSlugEdited = false;
             OnPropertyChanged(nameof(QuickOrgName));
             OnPropertyChanged(nameof(QuickOrgSlug));
             QuickOrgError = "";
@@ -616,6 +619,14 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
                 IsQuickCreateOrgDialogOpen = false;
                 await RefreshDashboardMetricsAsync();
                 if (AdminPanelVm is not null) await AdminPanelVm.LoadDataAsync();
+            }
+            catch (Dfs.Shared.Messages.DfsException ex) when (ex.Code == Dfs.Shared.Messages.ErrorCode.AlreadyExists)
+            {
+                _quickOrgSlug = OrganizationSlug.Suggest(slug, QuickOrganizations.Select(o => o.Slug).Append(slug));
+                _quickOrgSlugEdited = true;
+                OnPropertyChanged(nameof(QuickOrgSlug));
+                OnPropertyChanged(nameof(QuickOrgPathPreview));
+                QuickOrgError = "Định danh đã tồn tại. Vui lòng kiểm tra định danh gợi ý và tạo lại.";
             }
             catch (Exception ex)
             {

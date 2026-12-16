@@ -577,7 +577,7 @@
                                             <TextBox Text="{Binding AdminPanelVm.NewGroupName, Mode=TwoWay}"
                                                      PlaceholderText="Tên nhóm mới, ví dụ Backend Team..."
                                                      Width="250" Height="34" VerticalContentAlignment="Center" CornerRadius="6" FontSize="12" />
-                                            <Button Content="Tạo nhóm mới" Command="{Binding AdminPanelVm.ConfirmCreateGroupCommand}"
+                                            <Button Content="Tạo nhóm mới" Command="{Binding AdminPanelVm.CreateOrganizationGroupCommand}"
                                                     Padding="14,7" Height="34" Background="#7C3AED" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="6" FontSize="12" />
                                         </StackPanel>
                                         <TextBox Grid.Column="1" Text="{Binding AdminPanelVm.SearchGroupQuery, Mode=TwoWay}"
@@ -592,7 +592,7 @@
                                             <Border Grid.Row="0" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,9">
                                                 <TextBlock Text="DANH SÁCH NHÓM" FontSize="11" FontWeight="Bold" Foreground="#475569" />
                                             </Border>
-                                            <ListBox Grid.Row="1" ItemsSource="{Binding AdminPanelVm.FilteredGroups}"
+                                            <ListBox Grid.Row="1" ItemsSource="{Binding AdminPanelVm.FilteredOrganizationGroups}"
                                                      SelectedItem="{Binding AdminPanelVm.SelectedGroup, Mode=TwoWay}"
                                                      Background="Transparent" BorderThickness="0">
                                                 <ListBox.ItemTemplate>
@@ -673,18 +673,15 @@
 
                                         <StackPanel Spacing="4" Margin="0,0,8,4">
                                             <TextBlock Text="ĐỐI TƯỢNG NHẬN QUYỀN" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
-                                            <StackPanel Orientation="Horizontal" Spacing="0">
-                                                <AutoCompleteBox ItemsSource="{Binding AdminPanelVm.OrgGrantSubjectNames}"
-                                                                 Text="{Binding AdminPanelVm.OrgGrantSubjectSearchText, Mode=TwoWay}"
-                                                                 IsDropDownOpen="{Binding AdminPanelVm.IsOrgSubjectDropDownOpen, Mode=TwoWay}"
-                                                                 FilterMode="Contains" MinimumPrefixLength="0"
-                                                                 PlaceholderText="Tìm người dùng hoặc nhóm..."
-                                                                 Width="195" Height="34" CornerRadius="6,0,0,6" FontSize="12" />
-                                                <Button Content="▾" Command="{Binding AdminPanelVm.ToggleOrgSubjectDropDownCommand}"
-                                                        Width="30" Height="34" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="0,1,1,1"
-                                                        CornerRadius="0,6,6,0" Foreground="#475569" FontSize="12" Padding="0"
-                                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
-                                            </StackPanel>
+                                            <ComboBox ItemsSource="{Binding AdminPanelVm.OrgGrantSubjectOptions}"
+                                                      SelectedItem="{Binding AdminPanelVm.SelectedOrgGrantSubject, Mode=TwoWay}"
+                                                      PlaceholderText="Chọn đối tượng nhận quyền..." Width="240" Height="34" FontSize="12">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate x:DataType="m:UiAdminOption">
+                                                        <TextBlock Text="{Binding DisplayLabel}" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
                                         </StackPanel>
 
                                         <StackPanel Spacing="4" Margin="0,0,8,4">
@@ -764,8 +761,9 @@
                                                                     <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" Foreground="#0284C7" VerticalAlignment="Center" />
                                                                     <TextBlock Text="{Binding TargetDisplay}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#1E293B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                                 </StackPanel>
-                                                                <Button Grid.Column="3" Content="Thu hồi" HorizontalAlignment="Right" Padding="10,5" Background="{StaticResource DangerBgBrush}" Foreground="{StaticResource DangerTextBrush}" CornerRadius="6" FontSize="11" FontWeight="SemiBold"
-                                                                        Command="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).AdminPanelVm.RevokeOrgGrantCommand}"
+                                                                <Button Grid.Column="3" Content="Thu hồi" HorizontalAlignment="Right" Padding="10,5" Background="#FEE2E2" Foreground="#DC2626" CornerRadius="6" FontSize="11" FontWeight="SemiBold"
+                                                                    IsVisible="{Binding CanRevoke}"
+                                                                    Command="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).AdminPanelVm.RevokeOrgGrantCommand}"
                                                                         CommandParameter="{Binding}" />
                                                             </Grid>
                                                         </Border>
@@ -831,6 +829,7 @@
                     <StackPanel Spacing="6">
                         <TextBlock Text="ĐỊNH DANH TỔ CHỨC" FontSize="11" FontWeight="Bold" Foreground="#475569" />
                         <TextBox Text="{Binding QuickOrgSlug, Mode=TwoWay}" PlaceholderText="Ví dụ: doi-ky-thuat" Height="38" VerticalContentAlignment="Center" CornerRadius="6" BorderBrush="#CBD5E1" Padding="10,0" FontSize="13" />
+                        <TextBlock Text="{Binding QuickOrgPathPreview}" Foreground="#64748B" FontSize="12" />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">

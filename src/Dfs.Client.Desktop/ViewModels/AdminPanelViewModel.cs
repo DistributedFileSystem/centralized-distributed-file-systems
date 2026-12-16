@@ -236,7 +236,11 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public UiAdminOption? SelectedOrgGrantSubject
     {
         get => _selectedOrgGrantSubject;
-        set => SetProperty(ref _selectedOrgGrantSubject, value);
+        set
+        {
+            if (SetProperty(ref _selectedOrgGrantSubject, value))
+                OrgGrantSubjectSearchText = value?.DisplayLabel ?? "";
+        }
     }
 
     public string OrgGrantSubjectSearchText
@@ -293,8 +297,35 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ICommand ToggleOrgPathDropDownCommand { get; }
     private string _newOrgName = string.Empty;
     private string _newOrgSlug = string.Empty;
-    public string NewOrgName { get => _newOrgName; set => SetProperty(ref _newOrgName, value); }
-    public string NewOrgSlug { get => _newOrgSlug; set => SetProperty(ref _newOrgSlug, value); }
+    private bool _newOrgSlugEdited;
+    public string NewOrgName
+    {
+        get => _newOrgName;
+        set
+        {
+            if (!SetProperty(ref _newOrgName, value)) return;
+            if (string.IsNullOrEmpty(value)) _newOrgSlugEdited = false;
+            if (!_newOrgSlugEdited)
+            {
+                _newOrgSlug = OrganizationSlug.Suggest(value, Organizations.Select(o => o.Slug));
+                OnPropertyChanged(nameof(NewOrgSlug));
+                OnPropertyChanged(nameof(NewOrgPathPreview));
+            }
+        }
+    }
+    public string NewOrgSlug
+    {
+        get => _newOrgSlug;
+        set
+        {
+            if (SetProperty(ref _newOrgSlug, value))
+            {
+                _newOrgSlugEdited = true;
+                OnPropertyChanged(nameof(NewOrgPathPreview));
+            }
+        }
+    }
+    public string NewOrgPathPreview => $"/orgs/{_newOrgSlug}";
     public ObservableCollection<UiGrantItem> Grants { get; } = [];
     public ObservableCollection<UiAdminOption> CreateUserGroupOptions { get; } = [];
     public ObservableCollection<UiAdminOption> GrantSubjectOptions { get; } = [];
@@ -338,6 +369,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
         ? Groups
         : Groups.Where(g => g.Name.Contains(_searchGroupQuery.Trim(), StringComparison.OrdinalIgnoreCase)
             || g.Id.Contains(_searchGroupQuery.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public IEnumerable<UiGroupItem> FilteredOrganizationGroups => FilteredGroups
+        .Where(g => _selectedOrganization != null && g.OrganizationId == _selectedOrganization.Id);
 
     public bool IsUsersEmpty => !FilteredUsers.Any();
     public bool IsGroupsEmpty => !FilteredGroups.Any();
@@ -752,6 +786,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
     // Group Commands
     public ICommand OpenCreateGroupDialogCommand { get; }
     public ICommand ConfirmCreateGroupCommand { get; }
+    public ICommand CreateOrganizationGroupCommand { get; }
     public ICommand CancelCreateGroupCommand { get; }
     public ICommand CreateOrganizationCommand { get; }
     public ICommand DeleteOrganizationCommand { get; }
@@ -890,6 +925,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             IsCreateGroupDialogOpen = true;
         });
         ConfirmCreateGroupCommand = new AsyncRelayCommand(async () => await ExecuteCreateGroupAsync());
+        CreateOrganizationGroupCommand = new AsyncRelayCommand(async () => await CreateSelectedOrganizationGroupAsync());
         CancelCreateGroupCommand = new RelayCommand(() => IsCreateGroupDialogOpen = false);
         CreateOrganizationCommand = new AsyncRelayCommand(async () => await ExecuteCreateOrganizationAsync());
         DeleteOrganizationCommand = new RelayCommand(param =>
@@ -1397,6 +1433,12 @@ public sealed class AdminPanelViewModel : ViewModelBase
     }
 
     private async Task ExecuteCreateGroupAsync()
+        => await ExecuteCreateGroupAsync(null);
+
+    public async Task CreateSelectedOrganizationGroupAsync()
+        => await ExecuteCreateGroupAsync(_selectedOrganization?.Id ?? throw new InvalidOperationException("Chưa chọn tổ chức."));
+
+    private async Task ExecuteCreateGroupAsync(string? organizationId)
     {
         var groupName = NewGroupName?.Trim();
         if (string.IsNullOrWhiteSpace(groupName))
@@ -1410,7 +1452,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
             GroupInfo created;
             try
             {
-                created = await _client.CreateGroupAsync(groupName);
+                created = organizationId is null ? await _client.CreateGroupAsync(groupName)
+                    : await _client.CreateOrganizationGroupAsync(groupName, organizationId);
             }
             catch (NotSupportedException) when (IsFakeOrTestClient(_client))
             {
@@ -1419,6 +1462,8 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
             IsCreateGroupDialogOpen = false;
             Groups.Insert(0, new UiGroupItem(created));
+            OnPropertyChanged(nameof(FilteredOrganizationGroups));
+            if (organizationId != null) SelectedGroup = Groups[0];
             RebuildCreateUserGroupOptions();
             RebuildGrantSubjectOptions();
             NotifyListStates();
@@ -1723,6 +1768,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(FilteredUsers));
         OnPropertyChanged(nameof(FilteredGroups));
+                OnPropertyChanged(nameof(FilteredOrganizationGroups));
         OnPropertyChanged(nameof(IsUsersEmpty));
         OnPropertyChanged(nameof(IsGroupsEmpty));
         OnPropertyChanged(nameof(IsGrantsEmpty));
@@ -1806,8 +1852,17 @@ public sealed class AdminPanelViewModel : ViewModelBase
             SelectedOrganization = created;
             NewOrgName = string.Empty;
             NewOrgSlug = string.Empty;
+            _newOrgSlugEdited = false;
             SetStatus($"Đã tạo tổ chức '{created.Name}' thành công.", isError: false);
             OrganizationsChanged?.Invoke();
+        }
+        catch (Dfs.Shared.Messages.DfsException ex) when (ex.Code == Dfs.Shared.Messages.ErrorCode.AlreadyExists)
+        {
+            _newOrgSlug = OrganizationSlug.Suggest(slug, Organizations.Select(o => o.Slug).Append(slug));
+            _newOrgSlugEdited = true;
+            OnPropertyChanged(nameof(NewOrgSlug));
+            OnPropertyChanged(nameof(NewOrgPathPreview));
+            SetStatus("Định danh đã tồn tại. Vui lòng kiểm tra định danh gợi ý và tạo lại.", isError: true);
         }
         catch (Exception ex)
         {
@@ -1844,7 +1899,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
         OrgGrantSubjectNames.Clear();
         if (IsGroupSubjectType(OrgGrantSubjectType))
         {
-            foreach (var g in Groups)
+            foreach (var g in Groups.Where(g => g.OrganizationId == _selectedOrganization?.Id && g.OrganizationId != null))
             {
                 OrgGrantSubjectOptions.Add(new UiAdminOption(g.Id, g.Name));
                 OrgGrantSubjectNames.Add(g.Name);
@@ -1966,6 +2021,13 @@ public sealed class AdminPanelViewModel : ViewModelBase
         IsOrgIamLoading = true;
         try
         {
+            var latestOrganizations = await _client.ListOrganizationsAsync();
+            if (gen != _orgIamLoadGeneration) return;
+            var latestOrg = latestOrganizations.FirstOrDefault(o => o.Id == org.Id);
+            if (latestOrg is null) return;
+            org = latestOrg;
+            _selectedOrganization = org;
+            OnPropertyChanged(nameof(SelectedOrganization));
             if (RoleEditorVm.Roles.Count == 0 && !RoleEditorVm.HasUnsavedChanges)
             {
                 await RoleEditorVm.LoadRolesAsync();
@@ -1991,8 +2053,17 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 ? await DiscoverOrgPathsAsync(org.RootPath)
                 : ["/"];
 
+            var freshGroups = await _client.ListGroupsAsync();
+            var freshUsers = await _client.ListUsersAsync();
+
             // Drop stale async result if a newer load started while we awaited
             if (gen != _orgIamLoadGeneration) return;
+
+            Groups.Clear();
+            foreach (var group in freshGroups) Groups.Add(new UiGroupItem(group));
+            Users.Clear();
+            foreach (var user in freshUsers) Users.Add(new UiUserItem(user));
+            ResolveUserAndGroupDisplayNames();
 
             IsCurrentUserSelectedOrgAdmin = canManageSelectedOrg;
 
@@ -2018,10 +2089,12 @@ public sealed class AdminPanelViewModel : ViewModelBase
             SelectedOrgMemberToAdd = OrgAddMemberOptions.FirstOrDefault();
             OrgAddMemberSearchText = "";
 
-            foreach (var g in Groups)
+            foreach (var g in Groups.Where(g => g.OrganizationId == org.Id))
             {
                 OrgAddGroupOptions.Add(g);
             }
+            OnPropertyChanged(nameof(FilteredOrganizationGroups));
+            SelectedGroup = FilteredOrganizationGroups.FirstOrDefault();
             SelectedOrgGroupToAdd = OrgAddGroupOptions.FirstOrDefault();
 
             foreach (var p in discoveredPaths)
@@ -2044,7 +2117,11 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 var roleDisplay = roleNamesById.TryGetValue(g.RoleId, out var rn) ? rn : ResolveFallbackRoleName(g.RoleId);
                 var subjectDisplay = ResolveSubjectDisplayName(g.SubjectType, g.SubjectId);
                 var abstractedPath = AbstractOrgGrantPath(g.Path, org.RootPath);
-                SelectedOrgGrants.Add(new UiGrantItem(g.Id, roleDisplay, subjectDisplay, abstractedPath, true, "Trực tiếp"));
+                SelectedOrgGrants.Add(new UiGrantItem(g.Id, roleDisplay, subjectDisplay, abstractedPath, true, "Trực tiếp")
+                {
+                    IsProtected = g.SubjectType == SubjectType.User && g.Path == org.RootPath &&
+                        g.Id == $"g-org-admin-{org.Id}-{g.SubjectId}"
+                });
             }
         }
         catch (Exception ex)
@@ -2179,15 +2256,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
         var org = _selectedOrganization;
         if (org == null) return;
 
-        UiAdminOption? subject = null;
-        var typedSubject = OrgGrantSubjectSearchText.Trim();
-        if (!string.IsNullOrWhiteSpace(typedSubject))
-        {
-            subject = OrgGrantSubjectOptions.FirstOrDefault(o =>
-                string.Equals(o.DisplayLabel, typedSubject, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(o.Id, typedSubject, StringComparison.OrdinalIgnoreCase));
-        }
-        subject ??= SelectedOrgGrantSubject;
+        var subject = SelectedOrgGrantSubject;
 
         if (subject == null || SelectedOrgGrantRole == null)
         {
@@ -2215,6 +2284,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
     private async Task ExecuteRevokeOrgGrantAsync(UiGrantItem grant)
     {
+        if (!grant.CanRevoke) return;
         try
         {
             await _client.RevokeGrantAsync(grant.Id);

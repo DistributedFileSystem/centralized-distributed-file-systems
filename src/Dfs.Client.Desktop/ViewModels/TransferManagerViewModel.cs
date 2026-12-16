@@ -29,6 +29,7 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
     private long _newUploadSizeBytes;
     private bool _isUploadDialogOpen;
 
+    public UiTransferItem? LastCompletedTransfer { get; private set; }
     public Action? TransferCompleted { get; set; }
     public Action<string>? UploadPermissionDenied { get; set; }
 

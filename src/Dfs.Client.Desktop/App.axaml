@@ -32,9 +32,38 @@
         <StreamGeometry x:Key="IconFlame">M12,2 C12,2 7,7.2 7,12.5 A5,5 0 0,0 17,12.5 C17,9.6 15.2,7.1 14,5.8 C13.8,7.6 12.7,8.8 11.7,9.2 C12.4,7.4 12.6,4.6 12,2 Z M12,19 A3,3 0 0,1 9,16 C9,14.2 10.6,12.7 12,11.5 C13.4,12.7 15,14.2 15,16 A3,3 0 0,1 12,19 Z</StreamGeometry>
         <StreamGeometry x:Key="IconOrg">M3,21 H21 V19 H19 V5 A2,2 0 0,0 17,3 H7 A2,2 0 0,0 5,5 V19 H3 Z M9,7 H11 V9 H9 Z M13,7 H15 V9 H13 Z M9,11 H11 V13 H9 Z M13,11 H15 V13 H13 Z M10,19 V15 H14 V19 Z</StreamGeometry>
         <StreamGeometry x:Key="IconWrench">M22.7,19 L13.6,9.9 C14.5,7.6 14,4.9 12.1,3 C10.1,1 7.1,0.6 4.7,1.7 L9,6 L6,9 L1.6,4.7 C0.4,7.1 0.9,10.1 2.9,12.1 C4.8,14 7.5,14.5 9.8,13.6 L18.9,22.7 C19.3,23.1 19.9,23.1 20.3,22.7 L22.6,20.4 C23.1,20 23.1,19.3 22.7,19 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconHardDrive">M2,12 H22 V18 A2,2 0 0,1 20,20 H4 A2,2 0 0,1 2,18 Z M5.45,5.11 L2,12 H22 L18.55,5.11 A2,2 0 0,0 16.76,4 H7.24 A2,2 0 0,0 5.45,5.11 Z M6,16 H6.01 M10,16 H10.01</StreamGeometry>
+
+        <!-- Shared semantic WCAG AA color tokens -->
+        <SolidColorBrush x:Key="AccentPrimaryBrush" Color="#E21E26" />
+        <SolidColorBrush x:Key="AccentPrimaryDarkBrush" Color="#B91C1C" />
+        <SolidColorBrush x:Key="ActionBlueBrush" Color="#0369A1" />
+        <SolidColorBrush x:Key="ActionBlueHoverBrush" Color="#075985" />
+        <SolidColorBrush x:Key="DangerTextBrush" Color="#991B1B" />
+        <SolidColorBrush x:Key="DangerBgBrush" Color="#FEE2E2" />
+        <SolidColorBrush x:Key="DangerBorderBrush" Color="#FCA5A5" />
+        <SolidColorBrush x:Key="WarningTextBrush" Color="#B91C1C" />
+        <SolidColorBrush x:Key="MutedTextBrush" Color="#475569" />
     </Application.Resources>
 
     <Application.Styles>
         <FluentTheme />
+        <Style Selector="ListBox.flat-virtualized">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style Selector="ListBox.flat-virtualized ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="ListBox.flat-virtualized ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ListBox.flat-virtualized ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
     </Application.Styles>
 </Application>

@@ -13,7 +13,7 @@
             BoxShadow="0 10 25 0 #25000000"
             Padding="24"
             MaxWidth="760"
-            MaxHeight="620">
+            MaxHeight="580">
         <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto">
             <!-- Header Row -->
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
@@ -21,19 +21,20 @@
                     <TextBlock Text="{Binding Title}"
                                FontSize="18"
                                FontWeight="Bold"
-                               Foreground="#0F172A" />
+                               Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding HeaderInfo}"
                                FontSize="12"
-                               Foreground="#64748B" />
+                               Foreground="#64748B" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Subtitle}"
                                FontSize="11"
                                FontStyle="Italic"
-                               Foreground="#94A3B8" />
+                               Foreground="#94A3B8" TextWrapping="Wrap" />
                 </StackPanel>
 
                 <Button Grid.Column="1"
                         Content="✕"
                         Command="{Binding CloseCommand}"
+                        IsCancel="True"
                         Background="Transparent"
                         Foreground="#64748B"
                         FontSize="16"

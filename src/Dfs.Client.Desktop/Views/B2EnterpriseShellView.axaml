@@ -19,6 +19,9 @@
         <KeyBinding Gesture="Ctrl+D8" Command="{Binding NavigateOrgsCommand}" />
         <KeyBinding Gesture="Ctrl+D9" Command="{Binding NavigateClusterCommand}" />
         <KeyBinding Gesture="Ctrl+D0" Command="{Binding NavigateAuditCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+R" Command="{Binding NavigateRepairCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+U" Command="{Binding SwitchToClassicUiCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+Q" Command="{Binding LogoutCommand}" />
     </UserControl.KeyBindings>
 
     <UserControl.Styles>
@@ -53,7 +56,7 @@
                         <Border Width="32" Height="32" CornerRadius="8" Background="#E21E26">
                             <PathIcon Data="{StaticResource IconFlame}" Width="16" Height="16" Foreground="#FFFFFF" />
                         </Border>
-                        <TextBlock Text="DFS Vault" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                        <TextBlock Text="StrataFS" FontSize="16" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>
 
@@ -61,7 +64,7 @@
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="10,14,10,16" Spacing="4">
                         <!-- STORAGE SECTION -->
-                        <StackPanel IsVisible="{Binding IsRegularUser}" Spacing="4">
+                        <StackPanel Spacing="4">
                         <TextBlock Text="LƯU TRỮ" FontSize="10" FontWeight="Bold" Foreground="#64748B" LetterSpacing="1.1" Margin="10,4,0,6" />
 
                         <Button Command="{Binding NavigateExplorerCommand}"
@@ -82,7 +85,7 @@
                             <Grid ColumnDefinitions="11,Auto,*">
                                 <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" HorizontalAlignment="Left" IsVisible="{Binding IsWorkspacesTabActive}" />
                                 <PathIcon Grid.Column="1" Data="{StaticResource IconLayers}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="2" Text="Organizations" Foreground="#E2E8F0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="Tổ chức" Foreground="#E2E8F0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
                             </Grid>
                         </Button>
 
@@ -105,7 +108,7 @@
                                 <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" HorizontalAlignment="Left" IsVisible="{Binding IsTransfersActive}" />
                                 <PathIcon Grid.Column="1" Data="{StaticResource IconTransfer}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="2" Text="Truyền tải" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
-                                <Border Grid.Column="3" Background="#0284C7" CornerRadius="10" Padding="6,1" IsVisible="{Binding TransferManagerVm.HasActiveTransfers}">
+                                <Border Grid.Column="3" Background="{StaticResource ActionBlueBrush}" CornerRadius="10" Padding="6,1" IsVisible="{Binding TransferManagerVm.HasActiveTransfers}">
                                     <TextBlock Text="{Binding TransferManagerVm.ActiveCountText}" Foreground="#FFFFFF" FontSize="10" FontWeight="Bold" />
                                 </Border>
                             </Grid>
@@ -114,7 +117,7 @@
                                                 <!-- COLLABORATION SECTION (Self-Service for ALL authenticated users) -->
                         </StackPanel>
 
-                        <StackPanel IsVisible="{Binding IsRegularUser}" Margin="0,14,0,0" Spacing="4">
+                        <StackPanel Margin="0,14,0,0" Spacing="4">
                             <TextBlock Text="CỘNG TÁC" FontSize="10" FontWeight="Bold" Foreground="#64748B" LetterSpacing="1.1" Margin="10,4,0,6" />
 
                             <Button Command="{Binding NavigateGroupsCommand}"
@@ -169,6 +172,18 @@
                                     <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" HorizontalAlignment="Left" IsVisible="{Binding IsClusterActive}" />
                                     <PathIcon Grid.Column="1" Data="{StaticResource IconServer}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" VerticalAlignment="Center" />
                                     <TextBlock Grid.Column="2" Text="Trạng thái cụm" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+
+                            <Button Command="{Binding NavigateRepairCommand}"
+                                    IsVisible="{Binding CanViewCluster}"
+                                    Background="{Binding RepairNavBg}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                    Padding="8,9" CornerRadius="6" BorderThickness="0">
+                                <Grid ColumnDefinitions="11,Auto,*">
+                                    <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" HorizontalAlignment="Left" IsVisible="{Binding IsRepairActive}" />
+                                    <PathIcon Grid.Column="1" Data="{StaticResource IconWrench}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="Tiến độ phục hồi" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
                                 </Grid>
                             </Button>
 
@@ -268,7 +283,7 @@
                     <Button Grid.Column="0" Command="{Binding BackToOrganizationsCommand}"
                             Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1"
                             CornerRadius="6" Padding="10,6" Margin="0,0,14,0" VerticalAlignment="Center">
-                        <TextBlock Text="← Organizations" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
+                        <TextBlock Text="← Tổ chức" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
                     </Button>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -375,7 +390,7 @@
                     <StackPanel Margin="24,18,24,28" Spacing="20">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Grid.Column="0" Spacing="3">
-                                <TextBlock Text="Organizations" FontSize="19" FontWeight="Bold" Foreground="#0F172A" />
+                                <TextBlock Text="Tổ chức" FontSize="19" FontWeight="Bold" Foreground="#0F172A" />
                                 <TextBlock Text="Chọn không gian tổ chức để truy cập và quản lý tệp tin." FontSize="12" Foreground="#64748B" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -503,7 +518,7 @@
                                             </StackPanel>
                                             <Button Content="Thêm thành viên" Command="{Binding AdminPanelVm.AddOrgMemberCommand}"
                                                     IsVisible="{Binding AdminPanelVm.IsOrgAddUserMode}"
-                                                    Padding="14,7" Height="34" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold"
+                                                    Padding="14,7" Height="34" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="SemiBold"
                                                     CornerRadius="6" FontSize="12" Margin="0,0,12,4" />
 
                                             <!-- Mode: Add Whole Group -->
@@ -542,7 +557,7 @@
                                                             <PathIcon Data="{StaticResource IconUser}" Width="14" Height="14" Foreground="#0284C7" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                         </Border>
                                                         <TextBlock Grid.Column="1" Text="{Binding DisplayLabel}" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A" VerticalAlignment="Center" />
-                                                        <Button Grid.Column="2" Content="Gỡ khỏi tổ chức" Padding="10,5" Background="#FEE2E2" Foreground="#DC2626" CornerRadius="6" FontSize="11" FontWeight="SemiBold"
+                                                        <Button Grid.Column="2" Content="Gỡ khỏi tổ chức" Padding="10,5" Background="{StaticResource DangerBgBrush}" Foreground="{StaticResource DangerTextBrush}" CornerRadius="6" FontSize="11" FontWeight="SemiBold"
                                                                 Command="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).AdminPanelVm.RemoveOrgMemberCommand}"
                                                                 IsVisible="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).AdminPanelVm.IsCurrentUserSelectedOrgAdmin}"
                                                                 CommandParameter="{Binding}" />
@@ -587,7 +602,7 @@
                                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
                                                                 <TextBlock Text="{Binding Members.Count, StringFormat='{}{0} thành viên'}" FontSize="11" Foreground="#64748B" />
                                                             </StackPanel>
-                                                            <Button Grid.Column="1" Content="Xóa" Padding="8,3" Background="#FEE2E2" Foreground="#DC2626" CornerRadius="4" FontSize="11"
+                                                            <Button Grid.Column="1" Content="Xóa" Padding="8,3" Background="{StaticResource DangerBgBrush}" Foreground="{StaticResource DangerTextBrush}" CornerRadius="4" FontSize="11"
                                                                     Command="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).AdminPanelVm.DeleteGroupCommand}"
                                                                     CommandParameter="{Binding}" />
                                                         </Grid>
@@ -617,7 +632,7 @@
                                                             </ComboBox.ItemTemplate>
                                                         </ComboBox>
                                                         <Button Content="Thêm vào nhóm" Command="{Binding AdminPanelVm.ConfirmAddMemberCommand}"
-                                                                Padding="12,7" Height="34" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="6" FontSize="12" />
+                                                                Padding="12,7" Height="34" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="6" FontSize="12" />
                                                     </StackPanel>
                                                 </Border>
                                                 <ScrollViewer Grid.Row="2">
@@ -630,7 +645,7 @@
                                                                             <PathIcon Data="{StaticResource IconUser}" Width="13" Height="13" Foreground="#7C3AED" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                                         </Border>
                                                                         <TextBlock Grid.Column="1" Text="{Binding DisplayLabel}" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A" VerticalAlignment="Center" />
-                                                                        <Button Grid.Column="2" Content="Gỡ" Padding="9,4" Background="#FEE2E2" Foreground="#DC2626" CornerRadius="4" FontSize="11"
+                                                                        <Button Grid.Column="2" Content="Gỡ" Padding="9,4" Background="{StaticResource DangerBgBrush}" Foreground="{StaticResource DangerTextBrush}" CornerRadius="4" FontSize="11"
                                                                                 Command="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).AdminPanelVm.RemoveMemberCommand}"
                                                                                 CommandParameter="{Binding}" />
                                                                     </Grid>
@@ -702,7 +717,7 @@
                                         </StackPanel>
 
                                         <Button Content="Cấp quyền" Command="{Binding AdminPanelVm.GrantOrgAccessCommand}"
-                                                Padding="16,7" Height="34" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold"
+                                                Padding="16,7" Height="34" Background="{StaticResource ActionBlueBrush}" Foreground="#FFFFFF" FontWeight="SemiBold"
                                                 CornerRadius="6" FontSize="12" Margin="0,16,0,4" />
                                     </WrapPanel>
                                 </Border>
@@ -749,7 +764,7 @@
                                                                     <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" Foreground="#0284C7" VerticalAlignment="Center" />
                                                                     <TextBlock Text="{Binding TargetDisplay}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#1E293B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                                 </StackPanel>
-                                                                <Button Grid.Column="3" Content="Thu hồi" HorizontalAlignment="Right" Padding="10,5" Background="#FEE2E2" Foreground="#DC2626" CornerRadius="6" FontSize="11" FontWeight="SemiBold"
+                                                                <Button Grid.Column="3" Content="Thu hồi" HorizontalAlignment="Right" Padding="10,5" Background="{StaticResource DangerBgBrush}" Foreground="{StaticResource DangerTextBrush}" CornerRadius="6" FontSize="11" FontWeight="SemiBold"
                                                                         Command="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).AdminPanelVm.RevokeOrgGrantCommand}"
                                                                         CommandParameter="{Binding}" />
                                                             </Grid>
@@ -763,8 +778,13 @@
                             </Grid>
 
                             <!-- TAB 3: CUSTOM ROLES -->
-                            <views:RoleEditorView DataContext="{Binding AdminPanelVm.RoleEditorVm}"
-                                                  IsVisible="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).IsOrgSpaceRolesTab}" />
+                            <ContentControl Content="{Binding ActiveOrgSpaceRoleEditorVm}" IsVisible="{Binding IsOrgSpaceRolesTab}">
+                                <ContentControl.ContentTemplate>
+                                    <DataTemplate x:DataType="vm:RoleEditorViewModel">
+                                        <views:RoleEditorView />
+                                    </DataTemplate>
+                                </ContentControl.ContentTemplate>
+                            </ContentControl>
                         </Panel>
                     </Border>
                 </Grid>
@@ -777,6 +797,9 @@
 
                 <!-- Infrastructure: Cluster Health -->
                 <views:ClusterStatusView DataContext="{Binding ClusterStatusVm}" IsVisible="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).IsClusterActive}" />
+
+                <!-- Infrastructure: Repair Progress -->
+                <views:RepairProgressView DataContext="{Binding RepairProgressVm}" IsVisible="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).IsRepairActive}" />
 
                 <!-- Infrastructure: Audit Logs -->
                 <views:AuditLogView DataContext="{Binding AuditLogVm}" IsVisible="{Binding $parent[UserControl].((vm:B2EnterpriseShellViewModel)DataContext).IsAuditActive}" />
@@ -811,8 +834,37 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
-                        <Button Content="Hủy" Command="{Binding CancelQuickCreateOrgCommand}" Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="14,8" FontSize="12" FontWeight="SemiBold" />
-                        <Button Content="Tạo Tổ chức" Command="{Binding ConfirmQuickCreateOrgCommand}" Background="#E21E26" Foreground="#FFFFFF" CornerRadius="6" Padding="16,8" FontSize="12" FontWeight="Bold" />
+                        <Button Content="Hủy" Command="{Binding CancelQuickCreateOrgCommand}" IsCancel="True" Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="14,8" FontSize="12" FontWeight="SemiBold" />
+                        <Button Content="Tạo Tổ chức" Command="{Binding ConfirmQuickCreateOrgCommand}" IsDefault="True" Background="#E21E26" Foreground="#FFFFFF" CornerRadius="6" Padding="16,8" FontSize="12" FontWeight="Bold" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- DESTRUCTIVE ORGANIZATION DELETION CONFIRMATION MODAL -->
+        <Border Grid.ColumnSpan="2"
+                Background="#800F172A"
+                IsVisible="{Binding IsDeleteOrgConfirmOpen}">
+            <Border Background="#FFFFFF" CornerRadius="12" Padding="24" Width="440"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 16 40 0 #330F172A">
+                <StackPanel Spacing="14">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconAlert}" Width="20" Height="20" Foreground="{StaticResource DangerTextBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="Xác nhận xóa tổ chức" FontSize="18" FontWeight="Bold" Foreground="{StaticResource DangerTextBrush}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="#334155">
+                        <Run Text="Bạn có chắc chắn muốn xóa vĩnh viễn tổ chức " />
+                        <Run Text="{Binding PendingDeleteOrgDisplay}" FontWeight="Bold" Foreground="#0F172A" />
+                        <Run Text="?" />
+                    </TextBlock>
+                    <TextBlock Text="Toàn bộ không gian lưu trữ, nhóm và phân quyền của tổ chức này sẽ bị xóa và không thể hoàn tác." FontSize="12" Foreground="{StaticResource WarningTextBrush}" TextWrapping="Wrap" />
+                    <Border IsVisible="{Binding HasDeleteOrgError}" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="6" Padding="10,8">
+                        <TextBlock Text="{Binding DeleteOrgError}" Foreground="{StaticResource DangerTextBrush}" FontSize="12" TextWrapping="Wrap" />
+                    </Border>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+                        <Button Content="Hủy" Command="{Binding CancelDeleteOrgCommand}" IsCancel="True" Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="14,8" FontSize="12" FontWeight="SemiBold" />
+                        <Button Content="Xác nhận xóa tổ chức" Command="{Binding ConfirmDeleteOrgCommand}" Background="{StaticResource AccentPrimaryDarkBrush}" Foreground="#FFFFFF" CornerRadius="6" Padding="16,8" FontSize="12" FontWeight="Bold" />
                     </StackPanel>
                 </StackPanel>
             </Border>

@@ -434,7 +434,7 @@
                             VerticalAlignment="Center"
                             Spacing="8"
                             IsVisible="{Binding HasNoServers}">
-                    <TextBlock Text="🖥️" FontSize="32" HorizontalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconServer}" Width="32" Height="32" Foreground="#64748B" HorizontalAlignment="Center" />
                     <TextBlock Text="Chưa có Data Server nào đăng ký với Metadata Server."
                                FontSize="14"
                                FontWeight="SemiBold"

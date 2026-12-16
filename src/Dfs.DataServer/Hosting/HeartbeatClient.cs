@@ -12,7 +12,7 @@ namespace Dfs.DataServer.Hosting;
 /// <summary>
 /// Background client running on the Data Server that connects to the active Metadata Server leader,
 /// performs registration using the advertise address, follows <see cref="ErrorCode.NotLeader"/> redirects,
-/// and periodically emits heartbeats.
+/// and periodically emits heartbeats and chunk reports.
 /// </summary>
 public sealed class HeartbeatClient : IAsyncDisposable
 {
@@ -21,6 +21,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _reconnectDelay;
     private readonly TimeSpan _requestTimeout;
+    private readonly TimeSpan _chunkReportInterval;
     private readonly DataTokenVerifier _tokenHelper;
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
@@ -40,13 +41,18 @@ public sealed class HeartbeatClient : IAsyncDisposable
         IChunkStorage storage,
         TimeProvider? timeProvider = null,
         TimeSpan? reconnectDelay = null,
-        TimeSpan? requestTimeout = null)
+        TimeSpan? requestTimeout = null,
+        TimeSpan? chunkReportInterval = null)
     {
         _config = config;
         _storage = storage;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _reconnectDelay = reconnectDelay ?? TimeSpan.FromSeconds(1);
         _requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(5);
+        _chunkReportInterval = chunkReportInterval ?? TimeSpan.FromSeconds(
+            config.ChunkReportIntervalSeconds > 0
+                ? config.ChunkReportIntervalSeconds
+                : DataServerConfig.DefaultChunkReportIntervalSeconds);
         _tokenHelper = new DataTokenVerifier(config.TokenKey, _timeProvider);
     }
 
@@ -250,13 +256,14 @@ public sealed class HeartbeatClient : IAsyncDisposable
         Log($"Registered with {endpoint} as {_config.NodeId} ({_config.AdvertiseAddress}), heartbeat every {registerResponse.HeartbeatIntervalSeconds}s");
 
         await SendChunkReportAsync(stream, cancellationToken).ConfigureAwait(false);
+        var lastChunkReport = _timeProvider.GetUtcNow();
 
         var intervalSeconds = registerResponse.HeartbeatIntervalSeconds > 0
             ? registerResponse.HeartbeatIntervalSeconds
             : 3;
         var interval = TimeSpan.FromSeconds(intervalSeconds);
 
-        // 3. Periodic heartbeat
+        // 3. Periodic heartbeat + periodic chunk report reconciliation
         while (!cancellationToken.IsCancellationRequested)
         {
             await Task.Delay(interval, _timeProvider, cancellationToken).ConfigureAwait(false);
@@ -281,6 +288,14 @@ public sealed class HeartbeatClient : IAsyncDisposable
                     throw new DfsException(ErrorCode.Unavailable, "Connection closed while awaiting HeartbeatResponse.");
                 }
                 Log($"Heartbeat OK -> {endpoint} (chunks={chunkCount}, free={currentFree})");
+
+                if (_chunkReportInterval > TimeSpan.Zero &&
+                    _timeProvider.GetUtcNow() - lastChunkReport >= _chunkReportInterval)
+                {
+                    await SendChunkReportAsync(stream, cancellationToken).ConfigureAwait(false);
+                    lastChunkReport = _timeProvider.GetUtcNow();
+                    Log($"Periodic ChunkReport OK -> {endpoint}");
+                }
             }
             catch (DfsException ex) when (ex.Code == ErrorCode.NotFound)
             {
@@ -293,6 +308,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
                     : 3;
                 interval = TimeSpan.FromSeconds(updatedIntervalSeconds);
                 await SendChunkReportAsync(stream, cancellationToken).ConfigureAwait(false);
+                lastChunkReport = _timeProvider.GetUtcNow();
             }
         }
     }

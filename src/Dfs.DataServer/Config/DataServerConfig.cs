@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Dfs.DataServer.Config;
 
 /// <summary>
@@ -16,10 +18,18 @@ public sealed record DataServerConfig(
     string? TlsCertificatePath = null,
     string? TlsCertificatePassword = null,
     string? TlsCaCertificatePath = null,
-    bool RequireTls = false)
+    bool RequireTls = false,
+    double ReservedHeadroomPercent = 0.0,
+    int ChunkReportIntervalSeconds = 300)
 {
     /// <summary>Default port for the Data Server.</summary>
     public const int DefaultPort = 7001;
+
+    /// <summary>Default reserved headroom percentage when loaded from environment variables.</summary>
+    public const double DefaultEnvReservedHeadroomPercent = 10.0;
+
+    /// <summary>Default interval in seconds between periodic chunk reports.</summary>
+    public const int DefaultChunkReportIntervalSeconds = 300;
 
     /// <summary>ADVERTISE_HOST:PORT formatted address used when registering with Metadata Server.</summary>
     public string AdvertiseAddress => $"{AdvertiseHost}:{ListenPort}";
@@ -72,7 +82,9 @@ public sealed record DataServerConfig(
             Environment.GetEnvironmentVariable("TLS_CERT_PATH"),
             Environment.GetEnvironmentVariable("TLS_CERT_PASSWORD"),
             Environment.GetEnvironmentVariable("TLS_CA_CERT_PATH"),
-            ReadRequireTls());
+            ReadRequireTls(),
+            ReadReservedHeadroomPercent(),
+            ReadChunkReportIntervalSeconds());
     }
 
     private static bool ReadRequireTls()
@@ -81,5 +93,28 @@ public sealed record DataServerConfig(
         if (string.IsNullOrWhiteSpace(value)) return false;
         return bool.TryParse(value, out var enabled)
             ? enabled : throw new ArgumentException("REQUIRE_TLS must be true or false.");
+    }
+
+    private static double ReadReservedHeadroomPercent()
+    {
+        var value = Environment.GetEnvironmentVariable("RESERVED_HEADROOM_PERCENT");
+        if (string.IsNullOrWhiteSpace(value)) return DefaultEnvReservedHeadroomPercent;
+        if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent) ||
+            double.IsNaN(percent) || percent < 0.0 || percent >= 100.0)
+        {
+            throw new ArgumentException("RESERVED_HEADROOM_PERCENT must be a number in [0, 100).");
+        }
+        return percent;
+    }
+
+    private static int ReadChunkReportIntervalSeconds()
+    {
+        var value = Environment.GetEnvironmentVariable("CHUNK_REPORT_INTERVAL_SECONDS");
+        if (string.IsNullOrWhiteSpace(value)) return DefaultChunkReportIntervalSeconds;
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds) || seconds <= 0)
+        {
+            throw new ArgumentException("CHUNK_REPORT_INTERVAL_SECONDS must be a positive integer.");
+        }
+        return seconds;
     }
 }

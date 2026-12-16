@@ -13,6 +13,7 @@ public sealed class ChunkStorage : IChunkStorage, IDisposable
 {
     private readonly string _dataDir;
     private readonly long _configuredCapacity;
+    private readonly double _reservedHeadroomPercent;
     private readonly SqliteConnection _db;
     private readonly object _dbLock = new();
 
@@ -27,10 +28,15 @@ public sealed class ChunkStorage : IChunkStorage, IDisposable
     /// </summary>
     /// <param name="dataDir">Base directory for chunks and index.</param>
     /// <param name="configuredCapacity">Optional explicit capacity override.</param>
-    public ChunkStorage(string dataDir, long configuredCapacity = 0)
+    /// <param name="reservedHeadroomPercent">Optional percentage of total capacity reserved as safety headroom in [0, 100).</param>
+    public ChunkStorage(string dataDir, long configuredCapacity = 0, double reservedHeadroomPercent = 0.0)
     {
+        if (double.IsNaN(reservedHeadroomPercent) || reservedHeadroomPercent < 0.0 || reservedHeadroomPercent >= 100.0)
+            throw new ArgumentOutOfRangeException(nameof(reservedHeadroomPercent), "ReservedHeadroomPercent must be in [0, 100).");
+
         _dataDir = Path.GetFullPath(dataDir);
         _configuredCapacity = configuredCapacity;
+        _reservedHeadroomPercent = reservedHeadroomPercent;
 
         Directory.CreateDirectory(_dataDir);
         Directory.CreateDirectory(ChunksDir);
@@ -75,6 +81,16 @@ public sealed class ChunkStorage : IChunkStorage, IDisposable
     {
         lock (_dbLock)
         {
+            using (var pragmaCmd = _db.CreateCommand())
+            {
+                pragmaCmd.CommandText = """
+                    PRAGMA journal_mode=WAL;
+                    PRAGMA synchronous=FULL;
+                    PRAGMA busy_timeout=5000;
+                    """;
+                pragmaCmd.ExecuteNonQuery();
+            }
+
             using var cmd = _db.CreateCommand();
             cmd.CommandText = """
                 CREATE TABLE IF NOT EXISTS chunks (
@@ -144,27 +160,40 @@ public sealed class ChunkStorage : IChunkStorage, IDisposable
             {
                 await fs.WriteAsync(data, cancellationToken).ConfigureAwait(false);
                 await fs.FlushAsync(cancellationToken).ConfigureAwait(false);
+                fs.Flush(flushToDisk: true);
             }
 
             var now = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.FFFFFFFZ", CultureInfo.InvariantCulture);
             lock (_dbLock)
             {
+                var existedBefore = File.Exists(finalPath);
                 File.Move(tempPath, finalPath, overwrite: true);
 
-                using var cmd = _db.CreateCommand();
-                cmd.CommandText = """
-                    INSERT INTO chunks (chunk_id, size, sha256, created_at)
-                    VALUES ($id, $size, $sha, $at)
-                    ON CONFLICT(chunk_id) DO UPDATE SET
-                        size = $size,
-                        sha256 = $sha,
-                        created_at = $at
-                    """;
-                cmd.Parameters.AddWithValue("$id", chunkId);
-                cmd.Parameters.AddWithValue("$size", data.Length);
-                cmd.Parameters.AddWithValue("$sha", sha256);
-                cmd.Parameters.AddWithValue("$at", now);
-                cmd.ExecuteNonQuery();
+                try
+                {
+                    using var cmd = _db.CreateCommand();
+                    cmd.CommandText = """
+                        INSERT INTO chunks (chunk_id, size, sha256, created_at)
+                        VALUES ($id, $size, $sha, $at)
+                        ON CONFLICT(chunk_id) DO UPDATE SET
+                            size = $size,
+                            sha256 = $sha,
+                            created_at = $at
+                        """;
+                    cmd.Parameters.AddWithValue("$id", chunkId);
+                    cmd.Parameters.AddWithValue("$size", data.Length);
+                    cmd.Parameters.AddWithValue("$sha", sha256);
+                    cmd.Parameters.AddWithValue("$at", now);
+                    cmd.ExecuteNonQuery();
+                }
+                catch
+                {
+                    if (!existedBefore && File.Exists(finalPath))
+                    {
+                        try { File.Delete(finalPath); } catch { /* ignore rollback failure */ }
+                    }
+                    throw;
+                }
             }
         }
         finally
@@ -198,6 +227,24 @@ public sealed class ChunkStorage : IChunkStorage, IDisposable
         }
 
         var sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+        string? recordedSha256;
+        lock (_dbLock)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT sha256 FROM chunks WHERE chunk_id = $id";
+            cmd.Parameters.AddWithValue("$id", chunkId);
+            recordedSha256 = cmd.ExecuteScalar() as string;
+        }
+
+        if (!string.IsNullOrEmpty(recordedSha256) &&
+            !string.Equals(sha256, recordedSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DfsException(
+                ErrorCode.Internal,
+                $"Chunk '{chunkId}' integrity check failed (bit-rot detected): expected SHA-256 '{recordedSha256}', computed '{sha256}'.");
+        }
+
         return new ReadChunkResult(bytes, bytes.Length, sha256);
     }
 
@@ -256,25 +303,43 @@ public sealed class ChunkStorage : IChunkStorage, IDisposable
     /// <inheritdoc />
     public Task<long> GetFreeBytesAsync(CancellationToken cancellationToken = default)
     {
-        long free;
+        long driveFree = 0;
+        long driveTotal = 0;
+        var driveInfoOk = false;
+
         try
         {
             var root = Path.GetPathRoot(_dataDir);
             if (!string.IsNullOrEmpty(root))
             {
                 var drive = new DriveInfo(root);
-                free = drive.AvailableFreeSpace;
+                driveFree = drive.AvailableFreeSpace;
+                driveTotal = drive.TotalSize;
+                driveInfoOk = true;
             }
             else
             {
-                free = 80L * 1024 * 1024 * 1024;
+                Console.Error.WriteLine($"[ChunkStorage] Could not determine path root for '{_dataDir}'.");
             }
         }
-        catch
+        catch (Exception ex)
         {
-            free = 80L * 1024 * 1024 * 1024;
+            Console.Error.WriteLine($"[ChunkStorage] Failed to query DriveInfo for '{_dataDir}': {ex.Message}");
         }
 
+        if (!driveInfoOk && _configuredCapacity <= 0)
+        {
+            return Task.FromResult(0L);
+        }
+
+        var inFlightTempBytes = GetInFlightTempBytes();
+        var indexBytes = GetIndexFilesBytes();
+        var totalBasis = _configuredCapacity > 0 ? _configuredCapacity : driveTotal;
+        var reservedBytes = _reservedHeadroomPercent > 0.0
+            ? (long)(totalBasis * _reservedHeadroomPercent / 100.0)
+            : 0L;
+
+        long free;
         if (_configuredCapacity > 0)
         {
             long usedBytes;
@@ -285,8 +350,24 @@ public sealed class ChunkStorage : IChunkStorage, IDisposable
                 usedBytes = Convert.ToInt64(cmd.ExecuteScalar() ?? 0L);
             }
 
-            var remainingConfigured = Math.Max(0L, _configuredCapacity - usedBytes);
-            free = Math.Min(free, remainingConfigured);
+            var configuredOverhead = _reservedHeadroomPercent > 0.0
+                ? inFlightTempBytes + indexBytes + reservedBytes
+                : inFlightTempBytes;
+            var remainingConfigured = Math.Max(0L, _configuredCapacity - usedBytes - configuredOverhead);
+
+            if (driveInfoOk)
+            {
+                var effectiveDriveFree = Math.Max(0L, driveFree - reservedBytes - inFlightTempBytes - indexBytes);
+                free = Math.Min(effectiveDriveFree, remainingConfigured);
+            }
+            else
+            {
+                free = remainingConfigured;
+            }
+        }
+        else
+        {
+            free = Math.Max(0L, driveFree - reservedBytes - inFlightTempBytes - indexBytes);
         }
 
         return Task.FromResult(free);
@@ -308,13 +389,61 @@ public sealed class ChunkStorage : IChunkStorage, IDisposable
                 var drive = new DriveInfo(root);
                 return Task.FromResult(drive.TotalSize);
             }
+            Console.Error.WriteLine($"[ChunkStorage] Could not determine path root for '{_dataDir}'.");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[ChunkStorage] Failed to query DriveInfo capacity for '{_dataDir}': {ex.Message}");
+        }
+
+        return Task.FromResult(0L);
+    }
+
+    private long GetInFlightTempBytes()
+    {
+        long total = 0;
+        try
+        {
+            if (!Directory.Exists(ChunksDir)) return 0;
+
+            foreach (var tempFile in Directory.EnumerateFiles(ChunksDir, "*.tmp.*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    total += new FileInfo(tempFile).Length;
+                }
+                catch
+                {
+                    // Ignore files removed concurrently
+                }
+            }
         }
         catch
         {
-            // Fallback if DriveInfo is not supported on this platform/path
+            // Ignore directory enumeration failures
         }
+        return total;
+    }
 
-        return Task.FromResult(100L * 1024 * 1024 * 1024);
+    private long GetIndexFilesBytes()
+    {
+        long total = 0;
+        ReadOnlySpan<string> paths = [IndexPath, IndexPath + "-wal", IndexPath + "-shm"];
+        foreach (var path in paths)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    total += new FileInfo(path).Length;
+                }
+            }
+            catch
+            {
+                // Ignore transient file access errors
+            }
+        }
+        return total;
     }
 
     /// <inheritdoc />

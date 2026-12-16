@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Dfs.DataServer.Config;
 using Dfs.DataServer.Hosting;
 using Dfs.DataServer.Storage;
@@ -16,8 +17,13 @@ Console.CancelKeyPress += (_, e) =>
     e.Cancel = true;
     cts.Cancel();
 };
+using var sigTerm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, ctx =>
+{
+    ctx.Cancel = true;
+    cts.Cancel();
+});
 
-var storage = new ChunkStorage(config.DataDir, config.CapacityBytes);
+using var storage = new ChunkStorage(config.DataDir, config.CapacityBytes, config.ReservedHeadroomPercent);
 await using var host = new DataServerHost(config, storage);
 await using var heartbeat = new HeartbeatClient(config, storage);
 

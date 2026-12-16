@@ -1,3 +1,4 @@
+using Dfs.Shared.Security;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -30,6 +31,38 @@ public sealed class DataTokenSigner
 
         var expiresAt = _time.GetUtcNow().Add(Lifetime).ToUnixTimeSeconds();
         var payload = JsonSerializer.SerializeToUtf8Bytes(new { u = userId, c = chunkId, op = operation, exp = expiresAt });
+        var signature = HMACSHA256.HashData(_key, payload);
+        return $"{Base64Url(payload)}.{Base64Url(signature)}";
+    }
+
+    /// <summary>Signs a DeleteChunk token ("d" operation) bound to requestId and sorted chunkIds.</summary>
+    public string SignDelete(string requestId, IReadOnlyList<string> chunkIds)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
+        ArgumentNullException.ThrowIfNull(chunkIds);
+        return SignInternal("system-gc", DataTokenVerifier.BuildDeleteScope(requestId, chunkIds), "d");
+    }
+
+    /// <summary>Signs a CopyChunk token ("c" operation) bound to chunkId, sourceAddress, and expectedSha256.</summary>
+    public string SignCopy(string chunkId, string sourceAddress, string expectedSha256)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(chunkId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceAddress);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedSha256);
+        return SignInternal("system-repair", DataTokenVerifier.BuildCopyScope(chunkId, sourceAddress, expectedSha256), "c");
+    }
+
+    /// <summary>Signs a cluster node authentication token ("n" operation) bound to nodeId.</summary>
+    public string SignNode(string nodeId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nodeId);
+        return SignInternal(nodeId, nodeId, "n");
+    }
+
+    private string SignInternal(string userId, string scope, string operation)
+    {
+        var expiresAt = _time.GetUtcNow().Add(Lifetime).ToUnixTimeSeconds();
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new { u = userId, c = scope, op = operation, exp = expiresAt });
         var signature = HMACSHA256.HashData(_key, payload);
         return $"{Base64Url(payload)}.{Base64Url(signature)}";
     }

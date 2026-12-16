@@ -44,7 +44,7 @@ public sealed class DataServerHostTests : IAsyncDisposable
         return _host;
     }
 
-    private async Task<(TcpClient Client, NetworkStream Stream)> ConnectAndHandshakeAsync(DataServerHost host)
+    private async Task<(TcpClient Client, NetworkStream Stream)> ConnectAndHandshakeAsync(DataServerHost host, NodeType nodeType = NodeType.Client)
     {
         var client = new TcpClient();
         await client.ConnectAsync("127.0.0.1", host.BoundPort);
@@ -53,7 +53,7 @@ public sealed class DataServerHostTests : IAsyncDisposable
         var hello = new Hello(
             Guid.NewGuid().ToString("D"),
             ProtocolConstants.CurrentProtocolVersion,
-            NodeType.Client);
+            nodeType);
 
         var response = await HandshakeHandler.ClientHandshakeAsync(stream, hello);
         Assert.Equal(ProtocolConstants.CurrentProtocolVersion, response.ProtocolVersion);
@@ -378,11 +378,13 @@ public sealed class DataServerHostTests : IAsyncDisposable
         await _storage.WriteChunkAsync(chunk1, new byte[] { 1 });
         await _storage.WriteChunkAsync(chunk2, new byte[] { 2 });
 
-        var (client, stream) = await ConnectAndHandshakeAsync(host);
+        var (client, stream) = await ConnectAndHandshakeAsync(host, NodeType.Metadata);
         using (client)
         await using (stream)
         {
-            var request = new DeleteChunk(Guid.NewGuid().ToString("D"), [chunk1, chunk2, "c-missing"]);
+            var reqId = Guid.NewGuid().ToString("D");
+            IReadOnlyList<string> chunkIds = [chunk1, chunk2, "c-missing"];
+            var request = new DeleteChunk(reqId, new ValueList<string>(chunkIds), _signer.SignDelete(reqId, chunkIds));
             await FrameCodec.WriteMessageAsync(stream, MessageType.DeleteChunk, request);
 
             var response = await FrameCodec.ReadMessageAsync<DeleteChunkResponse>(stream, MessageType.DeleteChunkResponse);
@@ -440,7 +442,7 @@ public sealed class DataServerHostTests : IAsyncDisposable
     public async Task DeleteChunk_WithNullChunkIds_ReturnsBadRequest()
     {
         var host = await StartHostAsync();
-        var (client, stream) = await ConnectAndHandshakeAsync(host);
+        var (client, stream) = await ConnectAndHandshakeAsync(host, NodeType.Metadata);
         using (client)
         await using (stream)
         {

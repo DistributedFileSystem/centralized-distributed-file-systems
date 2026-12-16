@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Sockets;
 using Dfs.Shared.Commands;
 using Dfs.Shared.Framing;
+using Dfs.MetadataServer.Security;
 using Dfs.Shared.Messages;
 using Dfs.Shared.Metadata;
 
@@ -17,6 +18,7 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
     private readonly Func<string, bool>? _isChunkLive;
     private readonly TimeSpan _requestTimeout;
     private readonly string? _tlsCaCertificatePath;
+    private readonly DataTokenSigner? _tokenSigner;
     private readonly Dictionary<string, HashSet<string>> _pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _pendingLock = new();
     private readonly SemaphoreSlim _signal = new(0, 1);
@@ -35,11 +37,13 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
         Func<bool> isLeader,
         Func<string, bool>? isChunkLive = null,
         TimeSpan? requestTimeout = null,
-        string? tlsCaCertificatePath = null)
+        string? tlsCaCertificatePath = null,
+        DataTokenSigner? tokenSigner = null)
     {
         _isLeader = isLeader ?? throw new ArgumentNullException(nameof(isLeader));
         _isChunkLive = isChunkLive;
         _requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(3);
+        _tokenSigner = tokenSigner;
         _tlsCaCertificatePath = tlsCaCertificatePath;
     }
 
@@ -284,7 +288,10 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
             return 0;
         }
 
-        var request = new DeleteChunk(Guid.NewGuid().ToString("D"), new ValueList<string>(chunkIds));
+        var requestId = Guid.NewGuid().ToString("D");
+        var chunkList = new ValueList<string>(chunkIds);
+        var token = _tokenSigner?.SignDelete(requestId, chunkList);
+        var request = new DeleteChunk(requestId, chunkList, token);
         await FrameCodec.WriteMessageAsync(stream, MessageType.DeleteChunk, request, timeoutCts.Token).ConfigureAwait(false);
         var response = await FrameCodec.ReadMessageAsync<DeleteChunkResponse>(stream, MessageType.DeleteChunkResponse, timeoutCts.Token).ConfigureAwait(false);
         return response?.Deleted ?? 0;

@@ -51,6 +51,7 @@ internal sealed class OpLog
         ["CreateSession"] = typeof(CreateSession),
         ["DeleteSession"] = typeof(DeleteSession),
         ["RegisterDataServer"] = typeof(RegisterDataServer),
+        ["MarkDataServersDead"] = typeof(MarkDataServersDead),
         ["UpdateHeartbeat"] = typeof(UpdateHeartbeat),
         ["RemoveExcessReplica"] = typeof(RemoveExcessReplica),
         ["AddChunkLocation"] = typeof(AddChunkLocation),

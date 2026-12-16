@@ -55,6 +55,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
     private readonly TransferHandler _transferHandler;
     private readonly SessionService _sessions;
     private readonly IAuthorizer _authorizer;
+    private readonly DataTokenVerifier _tokenVerifier;
     private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<Task, bool> _activeConnections = new();
     private TcpListener? _listener;
@@ -123,13 +124,15 @@ public sealed class MetadataServerHost : IAsyncDisposable
         }
 
         _authorizer = authorizer ?? new RbacAuthorizer(Store);
+        var tokenSigner = new DataTokenSigner(Config.TokenKey, _timeProvider);
+        _tokenVerifier = new DataTokenVerifier(Config.TokenKey, _timeProvider);
         Func<bool> isLeader = () => Store is not RaftMetadataStore raft || raft.IsLeader;
         GarbageCollector = new ChunkGarbageCollector(
             isLeader: isLeader,
             isChunkLive: IsChunkLive,
-            tlsCaCertificatePath: Config.TlsCaCertificatePath);
+            tlsCaCertificatePath: Config.TlsCaCertificatePath,
+            tokenSigner: tokenSigner);
         _namespaceHandler = new NamespaceHandler(Store, _authorizer, GarbageCollector);
-        var tokenSigner = new DataTokenSigner(Config.TokenKey, _timeProvider);
         RepairManager = new RepairManager(
             Store,
             tokenSigner,
@@ -305,24 +308,43 @@ public sealed class MetadataServerHost : IAsyncDisposable
     /// Checks for and transitions any alive data servers that missed heartbeats for over 9 seconds to Dead.
     /// </summary>
     /// <returns>The number of data servers marked Dead.</returns>
-    public int CheckDeadServers()
+    public int CheckDeadServers() => CheckDeadServersAsync().GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Checks for and transitions any alive data servers that missed heartbeats for over 9 seconds to Dead
+    /// by submitting a deterministic <see cref="MarkDataServersDead"/> command through the metadata store.
+    /// </summary>
+    /// <returns>The number of data servers marked Dead.</returns>
+    public async Task<int> CheckDeadServersAsync(CancellationToken cancellationToken = default)
     {
-        var cutoff = _timeProvider.GetUtcNow().UtcDateTime - TimeSpan.FromSeconds(9);
-        var marked = 0;
-        if (Store is MetadataStore concreteStore)
+        if (Store is RaftMetadataStore { IsLeader: false })
         {
-            marked = concreteStore.MarkDeadServers(cutoff);
+            return 0;
         }
-        else if (_raftStateAdapter is not null && Store is RaftMetadataStore { IsLeader: true })
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var cutoff = now - TimeSpan.FromSeconds(9);
+        var servers = await Store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
+        var deadIds = servers
+            .Where(s => s.Status == DataServerStatus.Alive && s.LastHeartbeat < cutoff)
+            .Select(s => s.NodeId)
+            .ToList();
+        if (deadIds.Count == 0)
         {
-            marked = _raftStateAdapter.MarkDeadServers(cutoff);
+            return 0;
         }
-        if (marked > 0)
+
+        var res = await Store.SubmitAsync(
+            new MarkDataServersDead(new ValueList<string>(deadIds), now),
+            cancellationToken).ConfigureAwait(false);
+        if (!res.Success)
         {
-            Log($"Marked {marked} data server(s) as Dead (heartbeat timeout > 9s).");
-            RepairManager.Signal();
+            return 0;
         }
-        return marked;
+
+        Log($"Marked {deadIds.Count} data server(s) as Dead (heartbeat timeout > 9s).");
+        RepairManager.Signal();
+        return deadIds.Count;
     }
 
     /// <summary>
@@ -380,7 +402,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(1), _timeProvider, cancellationToken).ConfigureAwait(false);
-                CheckDeadServers();
+                await CheckDeadServersAsync(cancellationToken).ConfigureAwait(false);
                 await CollectExpiredUploadsAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -524,7 +546,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         break;
                     }
 
-                    await DispatchFrameAsync(stream, frame, remote, cancellationToken).ConfigureAwait(false);
+                    await DispatchFrameAsync(stream, frame, remote, hello.NodeType, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (DfsException)
@@ -555,7 +577,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
         }
     }
 
-    private async Task DispatchFrameAsync(Stream stream, RawFrame frame, string remote, CancellationToken cancellationToken)
+    private async Task DispatchFrameAsync(Stream stream, RawFrame frame, string remote, NodeType peerNodeType, CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
         var reqId = ExtractRequestId(frame.Payload);
@@ -587,6 +609,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         throw new DfsException(ErrorCode.BadRequest, "NodeId must not be empty.");
                     if (string.IsNullOrWhiteSpace(request.Address))
                         throw new DfsException(ErrorCode.BadRequest, "Address must not be empty.");
+                    RequireDataNodeAuth(peerNodeType, request.Token, request.NodeId);
 
                     var command = new RegisterDataServer(
                         request.NodeId,
@@ -611,6 +634,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
                     if (string.IsNullOrWhiteSpace(request.NodeId))
                         throw new DfsException(ErrorCode.BadRequest, "NodeId must not be empty.");
+                    RequireDataNodeAuth(peerNodeType, request.Token, request.NodeId);
 
                     var command = new UpdateHeartbeat(
                         request.NodeId,
@@ -636,6 +660,7 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         throw new DfsException(ErrorCode.BadRequest, "NodeId must not be empty.");
                     if (request.Chunks is null)
                         throw new DfsException(ErrorCode.BadRequest, "Chunks must not be null.");
+                    RequireDataNodeAuth(peerNodeType, request.Token, request.NodeId);
 
                     foreach (var reported in request.Chunks)
                     {
@@ -858,9 +883,14 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         ?? throw new DfsException(ErrorCode.NotFound, $"Organization '{request.OrganizationId}' not found.");
                     if (!NamespacePath.TryParseAbsolute(org.RootPath, out var orgSegs))
                         throw new DfsException(ErrorCode.BadRequest, "Invalid organization root path.");
-                    await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+                    var orgRoot = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
                         Store, _authorizer, actor.Id, orgSegs, Permission.OrgMemberManage, Permission.OrgMemberManage, cancellationToken).ConfigureAwait(false);
+                    var orgChunksToCollect = await CollectSubtreeChunksAsync(orgRoot, cancellationToken).ConfigureAwait(false);
                     await SubmitAdminCommandAsync(new DeleteOrganizationCommand(request.OrganizationId, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    if (orgChunksToCollect.Count > 0)
+                    {
+                        GarbageCollector.EnqueueChunks(orgChunksToCollect);
+                    }
                     await RecordRequestAuditAsync(frame, true, cancellationToken, request.OrganizationId).ConfigureAwait(false);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.DeleteOrganizationResponse,
                         new DeleteOrganizationResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
@@ -950,8 +980,31 @@ public sealed class MetadataServerHost : IAsyncDisposable
                             throw new DfsException(ErrorCode.Forbidden, "You can only manage members of groups you belong to.");
                     }
                     await RequireAdminForPrivilegedGroupAsync(request.Session, request.GroupId, cancellationToken).ConfigureAwait(false);
-                    if (request.Member && await AuthorizationPathResolver.IsSystemAdminAsync(Store, request.UserId, cancellationToken).ConfigureAwait(false))
-                        throw new DfsException(ErrorCode.Forbidden, "Tài khoản quản trị hệ thống không tham gia nhóm của người dùng.");
+                    if (request.Member)
+                    {
+                        if (await AuthorizationPathResolver.IsSystemAdminAsync(Store, request.UserId, cancellationToken).ConfigureAwait(false))
+                            throw new DfsException(ErrorCode.Forbidden, "Tài khoản quản trị hệ thống không tham gia nhóm của người dùng.");
+
+                        var groupGrants = await Store.ListGrantsAsync(null, request.GroupId, false, cancellationToken).ConfigureAwait(false);
+                        var orgGrants = groupGrants
+                            .Where(g => g.SubjectType == SubjectType.Group
+                                && string.Equals(g.SubjectId, request.GroupId, StringComparison.Ordinal)
+                                && g.Path is not null
+                                && g.Path.StartsWith("/orgs/", StringComparison.Ordinal))
+                            .ToList();
+                        if (orgGrants.Count > 0)
+                        {
+                            var orgs = await Store.ListOrganizationsAsync(cancellationToken).ConfigureAwait(false);
+                            foreach (var orgGrant in orgGrants)
+                            {
+                                var parentOrg = orgs.FirstOrDefault(o =>
+                                    string.Equals(orgGrant.Path, o.RootPath, StringComparison.Ordinal)
+                                    || orgGrant.Path!.StartsWith(o.RootPath + "/", StringComparison.Ordinal));
+                                if (parentOrg is not null && !parentOrg.MemberIds.Contains(request.UserId, StringComparer.Ordinal))
+                                    throw new DfsException(ErrorCode.Forbidden, "Không thể thêm người dùng ngoài tổ chức vào nhóm đang có quyền trên tài nguyên của tổ chức.");
+                            }
+                        }
+                    }
                     await SubmitAdminCommandAsync(new SetGroupMemberCommand(request.GroupId, request.UserId, request.Member,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
                     await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
@@ -964,14 +1017,10 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var request = FrameSerialization.DeserializeJson<CreateRoleRequest>(frame.Payload);
                     if (string.IsNullOrWhiteSpace(request.RequestId))
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     if (request.Scope == RoleScope.System)
                     {
-                        await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                         await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await RequireItemRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     }
                     var roleId = "r-" + Guid.NewGuid().ToString("N");
                     await SubmitRoleCommandAsync(new CreateRoleCommand(roleId, request.Name, request.Scope,
@@ -993,14 +1042,33 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     else if (request.SubjectType == SubjectType.User
                         && await AuthorizationPathResolver.IsSystemAdminAsync(Store, request.SubjectId, cancellationToken).ConfigureAwait(false))
                         throw new DfsException(ErrorCode.Forbidden, "Tài khoản quản trị hệ thống không tham gia phân quyền tài nguyên cá nhân hoặc tổ chức.");
-                    else if (item.Path.StartsWith("/orgs/", StringComparison.Ordinal) && request.SubjectType == SubjectType.User)
+                    else if (item.Path.StartsWith("/orgs/", StringComparison.Ordinal))
                     {
                         var orgs = await Store.ListOrganizationsAsync(cancellationToken).ConfigureAwait(false);
                         var parentOrg = orgs.FirstOrDefault(o =>
                             string.Equals(item.Path, o.RootPath, StringComparison.Ordinal)
                             || item.Path.StartsWith(o.RootPath + "/", StringComparison.Ordinal));
-                        if (parentOrg is not null && !parentOrg.MemberIds.Contains(request.SubjectId, StringComparer.Ordinal))
-                            throw new DfsException(ErrorCode.Forbidden, "Chỉ có thể cấp quyền tài nguyên tổ chức cho thành viên thuộc tổ chức này.");
+                        if (parentOrg is not null)
+                        {
+                            if (request.SubjectType == SubjectType.User)
+                            {
+                                if (!parentOrg.MemberIds.Contains(request.SubjectId, StringComparer.Ordinal))
+                                    throw new DfsException(ErrorCode.Forbidden, "Chỉ có thể cấp quyền tài nguyên tổ chức cho thành viên thuộc tổ chức này.");
+                            }
+                            else if (request.SubjectType == SubjectType.Group)
+                            {
+                                var groups = await Store.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
+                                var targetGroup = groups.FirstOrDefault(g => string.Equals(g.Id, request.SubjectId, StringComparison.Ordinal))
+                                    ?? throw new DfsException(ErrorCode.NotFound, $"Group '{request.SubjectId}' not found.");
+                                foreach (var memberId in targetGroup.MemberIds)
+                                {
+                                    if (!parentOrg.MemberIds.Contains(memberId, StringComparer.Ordinal))
+                                        throw new DfsException(ErrorCode.Forbidden, "Chỉ có thể cấp quyền tài nguyên tổ chức cho nhóm mà mọi thành viên đều thuộc tổ chức này.");
+                                    if (await AuthorizationPathResolver.IsSystemAdminAsync(Store, memberId, cancellationToken).ConfigureAwait(false))
+                                        throw new DfsException(ErrorCode.Forbidden, "Tài khoản quản trị hệ thống không tham gia phân quyền tài nguyên cá nhân hoặc tổ chức.");
+                                }
+                            }
+                        }
                     }
                     var grantId = "gr-" + Guid.NewGuid().ToString("N");
                     await SubmitAdminCommandAsync(new SetGrant(grantId, request.RoleId, request.SubjectType,
@@ -1194,14 +1262,10 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
                     var existingRole = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false))
                         .FirstOrDefault(role => role.Id == request.RoleId);
+                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     if (existingRole?.Scope == RoleScope.System)
                     {
-                        await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                         await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await RequireItemRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     }
                     await SubmitRoleCommandAsync(new UpdateRoleCommand(request.RoleId, request.Permissions,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
@@ -1258,6 +1322,43 @@ public sealed class MetadataServerHost : IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(requestId))
             throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
+    }
+
+    private void RequireDataNodeAuth(NodeType peerNodeType, string? token, string nodeId)
+    {
+        if (peerNodeType != NodeType.Data)
+            throw new DfsException(ErrorCode.Forbidden, "Only Data nodes may send cluster registration, heartbeat, or chunk report messages.");
+        _tokenVerifier.VerifyNode(token, nodeId);
+    }
+
+    private async Task<List<ChunkRecord>> CollectSubtreeChunksAsync(ItemInfo root, CancellationToken cancellationToken)
+    {
+        var collected = new List<ChunkRecord>();
+        var stack = new Stack<ItemInfo>();
+        stack.Push(root);
+
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (current.Kind == ItemKind.File)
+            {
+                var versions = await Store.ListVersionsAsync(current.Id, cancellationToken).ConfigureAwait(false);
+                foreach (var version in versions)
+                {
+                    var chunks = await Store.GetVersionChunksAsync(current.Id, version.Version, cancellationToken).ConfigureAwait(false);
+                    if (chunks.Count > 0)
+                        collected.AddRange(chunks);
+                }
+            }
+            else
+            {
+                var children = await Store.ListChildrenAsync(current.Id, cancellationToken).ConfigureAwait(false);
+                foreach (var child in children)
+                    stack.Push(child);
+            }
+        }
+
+        return collected;
     }
 
     private async Task RequireAdminPermissionAsync(string session, string permission, string? itemId,

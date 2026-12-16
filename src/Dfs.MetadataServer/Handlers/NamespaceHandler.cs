@@ -255,6 +255,18 @@ public sealed class NamespaceHandler
             _store, _authorizer, userId, sourceSegments, Permission.ItemRename, Permission.ItemRename, cancellationToken).ConfigureAwait(false);
         await AuthorizeParentMutationAsync(userId, parentPath, item, Permission.ItemRename, cancellationToken).ConfigureAwait(false);
 
+        var srcOrgSlug = ExtractOrgSlug(sourceSegments);
+        var dstOrgSlug = ExtractOrgSlug(destSegments);
+        if (!string.Equals(srcOrgSlug, dstOrgSlug, StringComparison.Ordinal))
+        {
+            var canCrossOrgMove = (await _authorizer.AuthorizeAsync(userId, Permission.OrgManage, null, cancellationToken).ConfigureAwait(false)).Allowed
+                || (await _authorizer.AuthorizeAsync(userId, Permission.UserManage, null, cancellationToken).ConfigureAwait(false)).Allowed;
+            if (!canCrossOrgMove)
+            {
+                throw new DfsException(ErrorCode.Forbidden, "Moving items across organization boundaries is not permitted.");
+            }
+        }
+
         ItemInfo? destination;
         if (destSegments.Length == 0)
         {
@@ -352,6 +364,11 @@ public sealed class NamespaceHandler
 
         return collected;
     }
+
+    private static string? ExtractOrgSlug(IReadOnlyList<string> segments) =>
+        segments.Count >= 2 && string.Equals(segments[0], "orgs", StringComparison.Ordinal)
+            ? segments[1]
+            : null;
 
     private async Task<string> ResolveUserAsync(string? requestId, string? session, CancellationToken cancellationToken)
     {

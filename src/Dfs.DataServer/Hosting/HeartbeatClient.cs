@@ -222,7 +222,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
         var (host, port) = ParseEndpoint(endpoint);
         Log($"Connecting to metadata {endpoint}...");
 
-        using var client = new TcpClient();
+        using var client = new TcpClient { NoDelay = true };
         using var connectCts = CreateTimeoutCts(cancellationToken);
         await client.ConnectAsync(host, port, connectCts.Token).ConfigureAwait(false);
         await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,

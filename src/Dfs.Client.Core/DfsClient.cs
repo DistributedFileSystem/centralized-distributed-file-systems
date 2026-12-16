@@ -225,7 +225,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             {
                 var (host, port) = ParseEndpoint(endpointKey);
 
-                tcpClient = new TcpClient();
+                tcpClient = new TcpClient { NoDelay = true };
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeoutCts.CancelAfter(_options.ConnectTimeout);
 
@@ -678,7 +678,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         {
             try
             {
-                using var client = new TcpClient();
+                using var client = new TcpClient { NoDelay = true };
                 var (host, port) = ParseEndpoint(serverEndpoint);
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeoutCts.CancelAfter(_options.RequestTimeout);
@@ -802,7 +802,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             var checksumMismatch = false;
             try
             {
-                using var client = new TcpClient();
+                using var client = new TcpClient { NoDelay = true };
                 var (host, port) = ParseEndpoint(serverEndpoint);
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeoutCts.CancelAfter(_options.RequestTimeout);

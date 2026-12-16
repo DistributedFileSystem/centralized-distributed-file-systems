@@ -76,7 +76,7 @@
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                 <CheckBox IsChecked="{Binding IsAutoRefreshEnabled, Mode=TwoWay}"
-                          Content="Tự động làm mới (2s)"
+                          Content="{Binding AutoRefreshToggleText}"
                           FontSize="12"
                           Foreground="#334155"
                           VerticalAlignment="Center" />

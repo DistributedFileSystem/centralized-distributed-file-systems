@@ -276,7 +276,7 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
             timeoutCts.CancelAfter(_requestTimeout);
         }
 
-        using var client = new TcpClient();
+        using var client = new TcpClient { NoDelay = true };
         await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
         await using var stream = await TlsTransport.OpenClientAsync(client.GetStream(), host,
             _tlsCaCertificatePath, timeoutCts.Token).ConfigureAwait(false);

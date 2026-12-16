@@ -15,7 +15,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private IDfsClient _client;
     private string _currentEndpoint = string.Join(",", DfsClientOptions.FromEnvironment().MetadataEndpoints);
     private object _currentPage;
-    private string _windowTitle = "DFS Vault - Đăng nhập";
+    private string _windowTitle = "StrataFS - Đăng nhập";
     private LoginResponse? _activeLogin;
     private bool _useBackblazeUi;
 
@@ -71,7 +71,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _clientFactory = clientFactory;
         _useBackblazeUi = useBackblazeUi;
-        _windowTitle = useBackblazeUi ? "DFS Vault - Đăng nhập" : "Centralized DFS - Đăng nhập";
+        _windowTitle = useBackblazeUi ? "StrataFS - Đăng nhập" : "Centralized DFS - Đăng nhập";
         LoginVm = new LoginViewModel(_client, OnLoginSuccess, ResolveClientForEndpoint);
         _currentPage = LoginVm;
 
@@ -102,7 +102,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         else
         {
             WindowTitle = useBackblazeUi
-                ? "DFS Vault - Đăng nhập"
+                ? "StrataFS - Đăng nhập"
                 : "Centralized DFS - Đăng nhập";
         }
     }
@@ -183,9 +183,13 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         DisposeCurrentPageIfDisposable();
         var (hasAdminPanelAccess, canManageRoles, canViewAudit, canViewCluster, isAdminOrAuditor) = EvaluateRoleAccess(response);
         var isSystemAdmin = response.SystemRoles.Contains(BuiltInRoles.Admin);
-        var roleBadge = isSystemAdmin || hasAdminPanelAccess
+        var roleBadge = isSystemAdmin || (hasAdminPanelAccess && (canViewCluster || canViewAudit))
             ? "SYSTEM ADMIN"
-            : (response.SystemRoles.Contains(BuiltInRoles.Auditor) || isAdminOrAuditor ? "AUDITOR" : "USER");
+            : hasAdminPanelAccess
+                ? "QUẢN TRỊ QUYỀN"
+                : (response.SystemRoles.Contains(BuiltInRoles.InfraAdmin) || response.Permissions.Contains(Permission.ClusterManage))
+                    ? "QUẢN TRỊ HẠ TẦNG"
+                    : (response.SystemRoles.Contains(BuiltInRoles.Auditor) || isAdminOrAuditor ? "KIỂM TOÁN" : "THÀNH VIÊN");
 
         var shell = new B2EnterpriseShellViewModel(
             _client,
@@ -202,7 +206,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             initialSection: initialSection);
 
         CurrentPage = shell;
-        WindowTitle = $"DFS Vault Console — [{response.User.Username}]";
+        WindowTitle = $"StrataFS Console — [{response.User.Username}]";
     }
 
     private void OpenAdminShell(LoginResponse response)
@@ -265,10 +269,21 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private async void ExecuteLogout()
+    private void ExecuteLogout() => _ = ExecuteLogoutAsync();
+
+    private async Task ExecuteLogoutAsync()
     {
-        DisposeCurrentPageIfDisposable();
+        var previousPage = _currentPage;
         _activeLogin = null;
+        LoginVm.ResetForLogout();
+        CurrentPage = LoginVm;
+        WindowTitle = UseBackblazeUi ? "StrataFS - Đăng nhập" : "Centralized DFS - Đăng nhập";
+
+        if (previousPage is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
+
         try
         {
             await _client.LogoutAsync();
@@ -277,9 +292,5 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         {
             // Ignore logout exceptions in UI
         }
-
-        LoginVm.ResetForLogout();
-        CurrentPage = LoginVm;
-        WindowTitle = UseBackblazeUi ? "DFS Vault - Đăng nhập" : "Centralized DFS - Đăng nhập";
     }
 }

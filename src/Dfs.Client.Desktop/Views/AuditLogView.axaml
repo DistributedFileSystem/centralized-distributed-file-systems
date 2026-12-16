@@ -106,7 +106,7 @@
 
                     <StackPanel Spacing="4" Margin="0,0,12,4" Width="210">
                         <TextBlock Text="Tìm nhanh (Hành động / Mục tiêu):" FontSize="11" FontWeight="SemiBold" Foreground="#475569" />
-                        <TextBox Text="{Binding SearchKeyword, Mode=TwoWay}"
+                        <TextBox VerticalContentAlignment="Center" Text="{Binding SearchKeyword, Mode=TwoWay}"
                                  PlaceholderText="VD: DeleteItem, /projects..."
                                  Height="34"
                                  CornerRadius="6"

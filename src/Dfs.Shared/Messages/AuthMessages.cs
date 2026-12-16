@@ -36,3 +36,14 @@ public sealed record Logout(string RequestId, string Session);
 /// <summary>Response to <see cref="Logout"/> (0x91).</summary>
 /// <param name="RequestId">Correlation id of the request.</param>
 public sealed record LogoutResponse(string RequestId);
+
+/// <summary>Self-service user registration (0x76); needs no session.</summary>
+/// <param name="RequestId">Correlation id (GUID string).</param>
+/// <param name="Username">Desired username.</param>
+/// <param name="Password">Desired password.</param>
+public sealed record RegisterUser(string RequestId, string Username, string Password);
+
+/// <summary>Response to <see cref="RegisterUser"/> (0xF6).</summary>
+/// <param name="RequestId">Correlation id of the request.</param>
+/// <param name="User">The newly registered user.</param>
+public sealed record RegisterUserResponse(string RequestId, UserRef User);

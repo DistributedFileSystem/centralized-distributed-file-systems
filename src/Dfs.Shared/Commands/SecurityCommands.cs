@@ -105,3 +105,6 @@ public sealed record DeleteOrganization(string OrganizationId, DateTime At) : IM
 /// <param name="UserId">Id of the user.</param>
 /// <param name="Member">True to add, false to remove.</param>
 public sealed record SetOrganizationMember(string OrganizationId, string UserId, bool Member, DateTime At) : IMetadataCommand;
+
+/// <summary>Sets a user's workspace quota limit or the default quota when UserId is <c>__default__</c>.</summary>
+public sealed record SetWorkspaceQuota(string UserId, long QuotaLimitBytes, DateTime At) : IMetadataCommand;

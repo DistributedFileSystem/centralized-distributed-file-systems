@@ -97,7 +97,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
         AuditLogVm = new AuditLogViewModel(_client);
         _currentPage = AdminPanelVm;
 
-        NavigateUsersCommand = new RelayCommand(async () =>
+        NavigateUsersCommand = new AsyncRelayCommand(async () =>
         {
             if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
@@ -108,7 +108,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
             await AdminPanelVm.LoadDataAsync();
         });
 
-        NavigateGroupsCommand = new RelayCommand(async () =>
+        NavigateGroupsCommand = new AsyncRelayCommand(async () =>
         {
             if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
@@ -119,7 +119,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
             await AdminPanelVm.LoadDataAsync();
         });
 
-        NavigateOrganizationsCommand = new RelayCommand(async () =>
+        NavigateOrganizationsCommand = new AsyncRelayCommand(async () =>
         {
             if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
@@ -130,7 +130,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
             await AdminPanelVm.LoadDataAsync();
         });
 
-        NavigateGrantsCommand = new RelayCommand(async () =>
+        NavigateGrantsCommand = new AsyncRelayCommand(async () =>
         {
             if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
@@ -141,7 +141,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
             await AdminPanelVm.LoadDataAsync();
         });
 
-        NavigateRolesCommand = new RelayCommand(async () =>
+        NavigateRolesCommand = new AsyncRelayCommand(async () =>
         {
             if (!HasAdminPanelAccess) return;
             ClusterStatusVm.Deactivate();
@@ -155,7 +155,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
             }
         });
 
-        NavigateClusterCommand = new RelayCommand(async () =>
+        NavigateClusterCommand = new AsyncRelayCommand(async () =>
         {
             if (!CanViewCluster) return;
             RepairProgressVm.Deactivate();
@@ -164,7 +164,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
             await ClusterStatusVm.ActivateAsync();
         });
 
-        NavigateRepairCommand = new RelayCommand(async () =>
+        NavigateRepairCommand = new AsyncRelayCommand(async () =>
         {
             if (!CanViewRepair) return;
             ClusterStatusVm.Deactivate();
@@ -173,7 +173,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
             await RepairProgressVm.ActivateAsync();
         });
 
-        NavigateAuditLogCommand = new RelayCommand(async () =>
+        NavigateAuditLogCommand = new AsyncRelayCommand(async () =>
         {
             if (!CanViewAudit) return;
             ClusterStatusVm.Deactivate();

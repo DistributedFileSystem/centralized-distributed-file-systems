@@ -697,8 +697,26 @@ public sealed class UiDataServerItem
     }
 }
 
-public sealed class UiRoleItem
+public sealed class UiRoleItem : INotifyPropertyChanged
 {
+    private bool _isSelected;
+    public Action? SelectionChanged { get; set; }
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected != value)
+            {
+                _isSelected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+                SelectionChanged?.Invoke();
+            }
+        }
+    }
+
     public RoleInfo Raw { get; }
     public string Id => Raw.Id;
     public string Name => Raw.Name;

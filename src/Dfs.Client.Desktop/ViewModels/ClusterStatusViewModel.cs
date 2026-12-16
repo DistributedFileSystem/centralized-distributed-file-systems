@@ -131,11 +131,11 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
     }
 
     public string MetadataSectionSubtitle => MetadataNodes.Count > 0
-        ? $"Cụm Raft {MetadataNodes.Count} Metadata Nodes (Quorum {(MetadataNodes.Count / 2) + 1}/{MetadataNodes.Count})"
+        ? $"Đang giám sát {MetadataNodes.Count} Metadata Servers và {DataServers.Count} Data Servers"
         : "Chế độ Stage 1 (1 Metadata Server)";
 
     public string ChunksSubtitle => HasMetadataNodes
-        ? "Tổng bản sao chunk (Stage 2 · RF x3)"
+        ? "Tổng bản sao khối dữ liệu"
         : "Tổng khối dữ liệu (Stage 1)";
 
     public bool HasQuorumWarning
@@ -287,7 +287,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _onOpenRepairProgress = onOpenRepairProgress;
 
-        RefreshCommand = new RelayCommand(async () =>
+        RefreshCommand = new AsyncRelayCommand(async () =>
         {
             var scope = AcquireActiveSession();
             if (scope is not null)

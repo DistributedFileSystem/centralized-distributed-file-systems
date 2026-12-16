@@ -104,6 +104,7 @@ internal sealed class SqliteMetadataState : IDisposable
         CreateGroup c => ValidateGroup(c),
         DeleteGroup c => ValidateDeleteGroup(c),
         CreateOrganization c => ValidateOrganization(c),
+        SetWorkspaceQuota c => ValidateSetWorkspaceQuota(c),
         DeleteOrganization c => ValidateDeleteOrganization(c),
         SetOrganizationMember c => ValidateOrganizationMember(c),
         SetGroupMember c => ValidateGroupMember(c),
@@ -195,6 +196,9 @@ internal sealed class SqliteMetadataState : IDisposable
                 break;
             case CreateOrganization c:
                 ApplyCreateOrganization(c);
+                break;
+            case SetWorkspaceQuota c:
+                ApplySetWorkspaceQuota(c);
                 break;
             case DeleteOrganization c:
                 var delRootId = Scalar("SELECT root_item_id FROM organizations WHERE id = $id", ("$id", c.OrganizationId)) as string;
@@ -637,6 +641,48 @@ internal sealed class SqliteMetadataState : IDisposable
         }
         Exec("INSERT OR REPLACE INTO organizations (id, name, slug, root_item_id, created_at) VALUES ($id, $name, $slug, $root, $at)",
             ("$id", c.OrganizationId), ("$name", c.Name), ("$slug", c.Slug), ("$root", rootItemId), ("$at", at));
+        Exec("INSERT OR IGNORE INTO organization_members (org_id, user_id) VALUES ($o, $u)",
+            ("$o", c.OrganizationId), ("$u", c.OwnerUserId));
+        Exec(
+            "INSERT OR IGNORE INTO grants (id, role_id, subject_type, subject_id, item_id) " +
+            "SELECT $gid, $role, 'User', $u, $root WHERE EXISTS (SELECT 1 FROM roles WHERE id = $role)",
+            ("$gid", "g-org-admin-" + c.OrganizationId + "-" + c.OwnerUserId),
+            ("$role", BuiltInRoles.OrgAdminId), ("$u", c.OwnerUserId), ("$root", rootItemId));
+    }
+
+    private CommandResult? ValidateSetWorkspaceQuota(SetWorkspaceQuota c)
+    {
+        if (string.IsNullOrWhiteSpace(c.UserId))
+            return CommandResult.Fail(ErrorCode.BadRequest, "UserId is required.");
+        if (c.QuotaLimitBytes < 0)
+            return CommandResult.Fail(ErrorCode.BadRequest, "QuotaLimitBytes cannot be negative.");
+        if (c.UserId != "__default__" && Scalar("SELECT 1 FROM workspaces WHERE user_id = $u", ("$u", c.UserId)) is null)
+            return CommandResult.Fail(ErrorCode.NotFound, "Workspace not found for user.");
+        return null;
+    }
+
+    private void ApplySetWorkspaceQuota(SetWorkspaceQuota c)
+    {
+        Exec("CREATE TABLE IF NOT EXISTS system_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+        if (c.UserId == "__default__")
+        {
+            Exec("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('default_workspace_quota_bytes', $v)",
+                ("$v", c.QuotaLimitBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            return;
+        }
+        Exec("UPDATE workspaces SET quota_limit_bytes = $q WHERE user_id = $u",
+            ("$q", c.QuotaLimitBytes), ("$u", c.UserId));
+    }
+
+    private long GetConfiguredDefaultQuotaBytes()
+    {
+        try
+        {
+            var raw = Scalar("SELECT value FROM system_settings WHERE key = 'default_workspace_quota_bytes'") as string;
+            if (long.TryParse(raw, out var parsed) && parsed >= 0) return parsed;
+        }
+        catch { }
+        return DefaultWorkspaceQuotaBytes;
     }
 
     private CommandResult? ValidateOrganization(CreateOrganization c)
@@ -689,7 +735,7 @@ internal sealed class SqliteMetadataState : IDisposable
             using var permissionCmd = Command("SELECT permission FROM role_permissions WHERE role_id = $id ORDER BY permission", ("$id", id));
             using var permissionReader = permissionCmd.ExecuteReader();
             while (permissionReader.Read()) permissions.Add(permissionReader.GetString(0));
-            var builtIn = id is BuiltInRoles.AdminId or BuiltInRoles.AuditorId or BuiltInRoles.OrgAdminId or BuiltInRoles.OrgMemberId or BuiltInRoles.OwnerId or BuiltInRoles.EditorId or BuiltInRoles.ViewerId;
+            var builtIn = id is BuiltInRoles.AdminId or BuiltInRoles.AuditorId or BuiltInRoles.IamAdminId or BuiltInRoles.InfraAdminId or BuiltInRoles.OrgAdminId or BuiltInRoles.OrgMemberId or BuiltInRoles.OwnerId or BuiltInRoles.EditorId or BuiltInRoles.ViewerId;
             roles.Add(new RoleInfo(id, r.GetString(1), Enum.Parse<RoleScope>(r.GetString(2)), builtIn, new ValueList<string>(permissions)));
         }
         return roles;
@@ -1045,7 +1091,7 @@ internal sealed class SqliteMetadataState : IDisposable
             ("$owner", c.UserId), ("$item", wsItemId));
         Exec(
             "INSERT INTO workspaces (user_id, root_item_id, home_path, quota_limit_bytes, used_bytes) VALUES ($u, $item, $path, $quota, 0)",
-            ("$u", c.UserId), ("$item", wsItemId), ("$path", homePath), ("$quota", DefaultWorkspaceQuotaBytes));
+            ("$u", c.UserId), ("$item", wsItemId), ("$path", homePath), ("$quota", GetConfiguredDefaultQuotaBytes()));
     }
 
     public void Dispose() => _db.Dispose();
@@ -1382,7 +1428,7 @@ internal sealed class SqliteMetadataState : IDisposable
         using var cmd = Command("SELECT scope FROM roles WHERE id = $id", ("$id", c.RoleId));
         using var r = cmd.ExecuteReader();
         if (!r.Read()) return CommandResult.Fail(ErrorCode.NotFound, "Role not found.");
-        if (c.RoleId is BuiltInRoles.AdminId or BuiltInRoles.AuditorId or BuiltInRoles.OrgAdminId or BuiltInRoles.OrgMemberId or BuiltInRoles.OwnerId or BuiltInRoles.EditorId or BuiltInRoles.ViewerId)
+        if (c.RoleId is BuiltInRoles.AdminId or BuiltInRoles.AuditorId or BuiltInRoles.IamAdminId or BuiltInRoles.InfraAdminId or BuiltInRoles.OrgAdminId or BuiltInRoles.OrgMemberId or BuiltInRoles.OwnerId or BuiltInRoles.EditorId or BuiltInRoles.ViewerId)
             return CommandResult.Fail(ErrorCode.Forbidden, "Built-in roles cannot be changed.");
         return ValidatePermissions(Enum.Parse<RoleScope>(r.GetString(0)), c.Permissions);
     }

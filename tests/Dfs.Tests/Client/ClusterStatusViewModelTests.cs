@@ -264,7 +264,7 @@ public class ClusterStatusViewModelTests
 
         await vm.LoadClusterStatusAsync();
         Assert.False(vm.HasQuorumWarning);
-        Assert.Contains("Stage 2", vm.ChunksSubtitle);
+        Assert.Contains("khối dữ liệu", vm.ChunksSubtitle);
 
         await vm.LoadClusterStatusAsync();
         Assert.True(vm.HasQuorumWarning);

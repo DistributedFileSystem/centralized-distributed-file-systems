@@ -226,4 +226,20 @@ public interface IDfsClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Completed task.</returns>
     Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default);
+
+    /// <summary>Registers a new user account without requiring an admin session.</summary>
+    /// <param name="username">Desired username.</param>
+    /// <param name="password">Desired password.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The created user reference.</returns>
+    Task<UserRef> RegisterAsync(string username, string password, CancellationToken cancellationToken = default) =>
+        Task.FromException<UserRef>(new NotSupportedException("Self-service registration is not supported by this client."));
+
+    /// <summary>Updates the storage quota for a user workspace, or the default quota when <paramref name="userId"/> is <c>__default__</c>.</summary>
+    /// <param name="userId">Target user id or <c>__default__</c>.</param>
+    /// <param name="quotaLimitBytes">Quota limit in bytes (0 for unlimited).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The applied quota limit in bytes.</returns>
+    Task<long> UpdateWorkspaceQuotaAsync(string userId, long quotaLimitBytes, CancellationToken cancellationToken = default) =>
+        Task.FromException<long>(new NotSupportedException("Workspace quota updates are not supported by this client."));
 }

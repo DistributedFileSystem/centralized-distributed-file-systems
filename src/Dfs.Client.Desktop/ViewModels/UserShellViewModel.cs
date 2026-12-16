@@ -111,7 +111,7 @@ public sealed class UserShellViewModel : ViewModelBase
 
         _currentPage = FileBrowserVm;
 
-        NavigateFilesCommand = new RelayCommand(async () =>
+        NavigateFilesCommand = new AsyncRelayCommand(async () =>
         {
             ActiveTab = "files";
             CurrentPage = FileBrowserVm;
@@ -119,7 +119,7 @@ public sealed class UserShellViewModel : ViewModelBase
             await RefreshQuotaAsync();
         });
 
-        NavigateSharedCommand = new RelayCommand(async () =>
+        NavigateSharedCommand = new AsyncRelayCommand(async () =>
         {
             ActiveTab = "shared";
             CurrentPage = FileBrowserVm;

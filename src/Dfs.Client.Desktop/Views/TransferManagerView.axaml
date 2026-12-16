@@ -290,7 +290,7 @@
                     <StackPanel Spacing="4">
                         <TextBlock Text="Tệp từ máy tính:" FontSize="12" FontWeight="SemiBold" />
                         <Grid ColumnDefinitions="*,8,Auto">
-                            <TextBox Grid.Column="0"
+                            <TextBox VerticalContentAlignment="Center" Grid.Column="0"
                                      Text="{Binding NewUploadLocalPath}"
                                      IsReadOnly="True"
                                      Focusable="False"

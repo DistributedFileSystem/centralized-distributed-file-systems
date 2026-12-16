@@ -326,7 +326,7 @@
             </WrapPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,4">
-                <TextBox Text="{Binding SearchQuery, Mode=TwoWay}"
+                <TextBox VerticalContentAlignment="Center" Text="{Binding SearchQuery, Mode=TwoWay}"
                          PlaceholderText="Tìm Chunk ID, tệp, node (vd: ds-1)..."
                          Width="240"
                          Height="32"

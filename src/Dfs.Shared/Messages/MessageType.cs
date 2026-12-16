@@ -191,6 +191,14 @@ public enum MessageType : byte
     SetOrganizationMember = 0x75,
     /// <summary>Response to <c>SetOrganizationMember</c>.</summary>
     SetOrganizationMemberResponse = 0xF5,
+    /// <summary>Request <c>Register</c> (self-service user registration).</summary>
+    RegisterUser = 0x76,
+    /// <summary>Response to <c>Register</c>.</summary>
+    RegisterUserResponse = 0xF6,
+    /// <summary>Request <c>UpdateWorkspaceQuota</c>.</summary>
+    UpdateWorkspaceQuota = 0x77,
+    /// <summary>Response to <c>UpdateWorkspaceQuota</c>.</summary>
+    UpdateWorkspaceQuotaResponse = 0xF7,
     /// <summary>Error response that replaces any normal response.</summary>
     Error = 0xFF,
 }

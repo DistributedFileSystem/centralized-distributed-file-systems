@@ -90,7 +90,7 @@ public sealed class RbacAuthorizerTests : IDisposable
         await seeder.SeedAsync();
         var roles = await store.ListRolesAsync();
 
-        Assert.Equal(7, roles.Count);
+        Assert.Equal(9, roles.Count);
         Assert.All(roles, role => Assert.True(role.BuiltIn));
         Assert.Equal(new[] { Permission.AuditView, Permission.ClusterView },
             roles.Single(role => role.Id == BuiltInRoles.AuditorId).Permissions);
@@ -221,7 +221,7 @@ public sealed class RbacAuthorizerTests : IDisposable
         Assert.Equal(new[] { "team" }, (await reopened.ListUsersAsync()).Single(u => u.Id == "bob").GroupIds);
         Assert.True((await new RbacAuthorizer(reopened).AuthorizeAsync("bob", Permission.FileRead, "folder")).Allowed);
         Assert.False((await new RbacAuthorizer(reopened).AuthorizeAsync("bob", Permission.ItemList, "folder")).Allowed);
-        Assert.Equal(7, (await reopened.ListRolesAsync()).Count(role => role.BuiltIn));
+        Assert.Equal(9, (await reopened.ListRolesAsync()).Count(role => role.BuiltIn));
     }
 
     private static async Task AddUser(MetadataStore store, string name) =>
@@ -273,5 +273,40 @@ public sealed class RbacAuthorizerTests : IDisposable
         Assert.Single(orgs);
         Assert.Equal("/orgs/acme", orgs[0].RootPath);
         Assert.Contains("u-org-member", orgs[0].MemberIds);
+    }
+
+    [Fact]
+    public async Task System_admin_does_not_get_wildcard_permissions_inside_private_organization()
+    {
+        using var store = Open();
+        await new BuiltInRoleSeeder(store).SeedAsync();
+        var authorizer = new RbacAuthorizer(store);
+        var now = DateTime.UtcNow;
+
+        await store.SubmitAsync(new Dfs.Shared.Commands.CreateUser("u-sysadmin", "sysadmin", "h", "s", now));
+        await store.SubmitAsync(new Dfs.Shared.Commands.CreateUser("u-org-owner", "orgowner", "h", "s", now));
+        await store.SubmitAsync(new Dfs.Shared.Commands.SetGrant("gr-sysadmin", BuiltInRoles.AdminId, SubjectType.User, "u-sysadmin", null, now));
+
+        await store.SubmitAsync(new Dfs.Shared.Commands.CreateOrganization("org-priv", "Private Org", "priv", "org-root-priv", "u-org-owner", now));
+        await store.SubmitAsync(new Dfs.Shared.Commands.SetGrant("gr-owner", BuiltInRoles.OrgAdminId, SubjectType.User, "u-org-owner", "org-root-priv", now));
+        await store.SubmitAsync(new Dfs.Shared.Commands.SetOrganizationMember("org-priv", "u-sysadmin", true, now));
+        await store.SubmitAsync(new Dfs.Shared.Commands.SetGrant("gr-sysadmin-editor", BuiltInRoles.EditorId, SubjectType.User, "u-sysadmin", "org-root-priv", now));
+
+        // System-level platform governance remains allowed
+        Assert.True((await authorizer.AuthorizeAsync("u-sysadmin", Permission.UserManage, null)).Allowed);
+        Assert.True((await authorizer.AuthorizeAsync("u-sysadmin", Permission.OrgManage, null)).Allowed);
+
+        // Explicit Editor role inside org is allowed
+        Assert.True((await authorizer.AuthorizeAsync("u-sysadmin", Permission.ItemList, "org-root-priv")).Allowed);
+        Assert.True((await authorizer.AuthorizeAsync("u-sysadmin", Permission.FileWrite, "org-root-priv")).Allowed);
+
+        // Org-admin / IAM management inside org is DENIED for non-OrgAdmin System Admin
+        Assert.False((await authorizer.AuthorizeAsync("u-sysadmin", Permission.OrgMemberManage, "org-root-priv")).Allowed);
+        Assert.False((await authorizer.AuthorizeAsync("u-sysadmin", Permission.OrgWorkspaceManage, "org-root-priv")).Allowed);
+        Assert.False((await authorizer.AuthorizeAsync("u-sysadmin", Permission.ItemShare, "org-root-priv")).Allowed);
+
+        // Org owner still has full OrgAdmin permissions
+        Assert.True((await authorizer.AuthorizeAsync("u-org-owner", Permission.OrgMemberManage, "org-root-priv")).Allowed);
+        Assert.True((await authorizer.AuthorizeAsync("u-org-owner", Permission.ItemShare, "org-root-priv")).Allowed);
     }
 }

@@ -23,6 +23,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
     private readonly bool _isSystemAdmin;
     private readonly Action? _onReturnToAdminPanel;
     private string _workspaceRootPath = "/";
+    private string _workspaceRootLabel = "/";
     private bool _isAdminWorkspace = true;
     private bool _isSharedMode;
     private string? _activeSharedRootPath;
@@ -76,6 +77,20 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public ObservableCollection<UiDirectoryNode> RootNodes { get; } = [];
     public ObservableCollection<UiBreadcrumbItem> Breadcrumbs { get; } = [];
     public ObservableCollection<UiShareTargetOption> ShareTargetOptions { get; } = [];
+    public ObservableCollection<string> ShareTargetNames { get; } = [];
+    private string _shareTargetSearchText = "";
+    private bool _isShareTargetDropDownOpen;
+    public string ShareTargetSearchText
+    {
+        get => _shareTargetSearchText;
+        set => SetProperty(ref _shareTargetSearchText, value);
+    }
+    public bool IsShareTargetDropDownOpen
+    {
+        get => _isShareTargetDropDownOpen;
+        set => SetProperty(ref _isShareTargetDropDownOpen, value);
+    }
+    public string ShareDisplayPath => AbstractDisplayPath(ShareTargetPath);
     public ObservableCollection<UiShareRoleOption> ShareRoleOptions { get; } =
     [
         new(BuiltInRoles.ViewerId, "Viewer (Chỉ xem)"),
@@ -92,6 +107,9 @@ public sealed class FileBrowserViewModel : ViewModelBase
             if (SetProperty(ref _workspaceRootPath, value))
             {
                 OnPropertyChanged(nameof(CanNavigateUp));
+                OnPropertyChanged(nameof(DisplayCurrentPath));
+                OnPropertyChanged(nameof(UploadDestinationDisplay));
+                RebuildBreadcrumbs(_currentPath);
             }
         }
     }
@@ -113,11 +131,76 @@ public sealed class FileBrowserViewModel : ViewModelBase
     }
 
     public bool IsWorkspaceMode => !_isSharedMode;
+    public string WorkspaceRootLabel
+    {
+        get => _workspaceRootLabel;
+        set
+        {
+            if (SetProperty(ref _workspaceRootLabel, value))
+            {
+                OnPropertyChanged(nameof(UploadDestinationDisplay));
+                RebuildBreadcrumbs(_currentPath);
+            }
+        }
+    }
+
+    public string DisplayCurrentPath
+    {
+        get
+        {
+            if (_isSharedMode) return _activeSharedRootPath is null ? "/" : GetRelativePath(_activeSharedRootPath, _currentPath);
+            return GetRelativePath(_workspaceRootPath, _currentPath);
+        }
+    }
+
+    private static string GetRelativePath(string rootPath, string fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath) || string.Equals(fullPath, rootPath, StringComparison.Ordinal))
+            return "/";
+        if (rootPath == "/") return fullPath;
+        var prefix = rootPath.TrimEnd('/') + "/";
+        return fullPath.StartsWith(prefix, StringComparison.Ordinal)
+            ? "/" + fullPath[prefix.Length..]
+            : "/";
+    }
+
     public bool IsViewingSharedRoot => _isSharedMode && _activeSharedRootPath is null;
 
     public bool IsSystemAdmin => _isSystemAdmin;
+
+    private bool _isEnterpriseMode;
+    public bool IsEnterpriseMode
+    {
+        get => _isEnterpriseMode;
+        set
+        {
+            if (SetProperty(ref _isEnterpriseMode, value))
+            {
+                OnPropertyChanged(nameof(ShowWorkspaceTree));
+                OnPropertyChanged(nameof(ShowAdminBanner));
+                OnPropertyChanged(nameof(ShowBackToBuckets));
+            }
+        }
+    }
+
+    public bool ShowWorkspaceTree => !_isEnterpriseMode;
+    public bool ShowAdminBanner => _isSystemAdmin && !_isEnterpriseMode;
+
+    private Action? _backToBucketsAction;
+    public Action? BackToBucketsAction
+    {
+        get => _backToBucketsAction;
+        set
+        {
+            _backToBucketsAction = value;
+            OnPropertyChanged(nameof(ShowBackToBuckets));
+        }
+    }
+
+    public bool ShowBackToBuckets => _isEnterpriseMode && _backToBucketsAction is not null;
+    public ICommand BackToBucketsCommand => new RelayCommand(() => _backToBucketsAction?.Invoke());
     public bool CanReturnToAdminPanel => _onReturnToAdminPanel is not null;
-    public string WorkspaceRoleBadgeText => _isSystemAdmin ? "System Admin (Toàn quyền)" : "Owner (Toàn quyền)";
+    public string WorkspaceRoleBadgeText => _isSystemAdmin ? "Quản trị hệ thống" : "Chủ sở hữu";
     public string WorkspaceRoleBadgeBackground => _isSystemAdmin ? "#FEE2E2" : "#DCFCE7";
     public string WorkspaceRoleBadgeForeground => _isSystemAdmin ? "#991B1B" : "#15803D";
     public string PersonalWorkspacePath => _currentUser != null && !string.IsNullOrWhiteSpace(_currentUser.Username)
@@ -136,6 +219,8 @@ public sealed class FileBrowserViewModel : ViewModelBase
             {
                 RebuildBreadcrumbs(value);
                 OnPropertyChanged(nameof(CanNavigateUp));
+                OnPropertyChanged(nameof(DisplayCurrentPath));
+                OnPropertyChanged(nameof(UploadDestinationDisplay));
                 OnPropertyChanged(nameof(UploadDestinationDisplay));
             }
         }
@@ -161,7 +246,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public bool CanDownload => _selectedItem != null && !_selectedItem.IsFolder;
     public bool CanOpenVersionHistory => _selectedItem != null && !_selectedItem.IsFolder;
     public bool CanOpenReplicationStatus => _selectedItem != null && !_selectedItem.IsFolder;
-    public bool CanShare => _selectedItem != null && !IsLoading && !IsViewingSharedRoot;
+    public bool CanShare => _selectedItem != null && !IsLoading;
     public bool CanCreateFolderHere => !IsLoading && !IsViewingSharedRoot;
     public bool CanNavigateUp
     {
@@ -516,6 +601,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
     public ICommand ConfirmShareCommand { get; }
     public ICommand RevokeShareGrantCommand { get; }
     public ICommand CloseShareDialogCommand { get; }
+    public ICommand ToggleShareTargetDropDownCommand { get; }
 
     public Action? WorkspaceMutated { get; set; }
 
@@ -543,7 +629,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
         RebuildBreadcrumbs(CurrentPath);
 
-        RefreshCommand = new RelayCommand(async () =>
+        RefreshCommand = new AsyncRelayCommand(async () =>
         {
             if (IsViewingSharedRoot)
             {
@@ -554,11 +640,11 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 await LoadDirectoryAsync(CurrentPath);
             }
         });
-        NavigateUpCommand = new RelayCommand(async () => await NavigateUpAsync());
+        NavigateUpCommand = new AsyncRelayCommand(async () => await NavigateUpAsync());
         DismissNotificationCommand = new RelayCommand(() => NotificationMessage = "");
         TogglePathEditModeCommand = new RelayCommand(() => IsManualPathMode = !IsManualPathMode);
 
-        NavigateBreadcrumbCommand = new RelayCommand(async param =>
+        NavigateBreadcrumbCommand = new AsyncRelayCommand(async param =>
         {
             if (param is UiBreadcrumbItem b)
             {
@@ -573,7 +659,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             }
         });
 
-        OpenItemCommand = new RelayCommand(async param =>
+        OpenItemCommand = new AsyncRelayCommand(async param =>
         {
             if (param is UiFileItem item)
             {
@@ -596,7 +682,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             }
         });
 
-        DownloadItemCommand = new RelayCommand(async param =>
+        DownloadItemCommand = new AsyncRelayCommand(async param =>
         {
             var target = param as UiFileItem ?? SelectedItem;
             if (target != null && !target.IsFolder)
@@ -605,7 +691,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             }
         });
 
-        SelectTreeNodeCommand = new RelayCommand(async param =>
+        SelectTreeNodeCommand = new AsyncRelayCommand(async param =>
         {
             if (param is UiDirectoryNode node)
             {
@@ -637,7 +723,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             NewFolderName = "";
             IsCreateFolderDialogOpen = true;
         });
-        ConfirmCreateFolderCommand = new RelayCommand(async () => await ExecuteCreateFolderAsync());
+        ConfirmCreateFolderCommand = new AsyncRelayCommand(async () => await ExecuteCreateFolderAsync());
         CancelCreateFolderCommand = new RelayCommand(() => IsCreateFolderDialogOpen = false);
 
         OpenUploadDialogCommand = new RelayCommand(() =>
@@ -662,7 +748,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             RenameNewName = SelectedItem.Name;
             IsRenameDialogOpen = true;
         });
-        ConfirmRenameCommand = new RelayCommand(async () => await ExecuteRenameAsync());
+        ConfirmRenameCommand = new AsyncRelayCommand(async () => await ExecuteRenameAsync());
         CancelRenameCommand = new RelayCommand(() => IsRenameDialogOpen = false);
 
         OpenDeleteDialogCommand = new RelayCommand(param =>
@@ -672,10 +758,10 @@ public sealed class FileBrowserViewModel : ViewModelBase
             DeletePromptMessage = $"Bạn có chắc chắn muốn xóa mục '{SelectedItem.Name}' ({(SelectedItem.IsFolder ? "Thư mục" : "Tệp tin")}) vĩnh viễn không?";
             IsDeleteDialogOpen = true;
         });
-        ConfirmDeleteCommand = new RelayCommand(async () => await ExecuteDeleteAsync());
+        ConfirmDeleteCommand = new AsyncRelayCommand(async () => await ExecuteDeleteAsync());
         CancelDeleteCommand = new RelayCommand(() => IsDeleteDialogOpen = false);
 
-        OpenMoveDialogCommand = new RelayCommand(async param =>
+        OpenMoveDialogCommand = new AsyncRelayCommand(async param =>
         {
             if (param is UiFileItem target) SelectedItem = target;
             if (SelectedItem == null) return;
@@ -684,7 +770,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             IsMoveDialogOpen = true;
             await LoadMoveDestinationFoldersAsync(SelectedItem);
         });
-        ConfirmMoveCommand = new RelayCommand(async () => await ExecuteMoveAsync());
+        ConfirmMoveCommand = new AsyncRelayCommand(async () => await ExecuteMoveAsync());
         CancelMoveCommand = new RelayCommand(() => IsMoveDialogOpen = false);
 
         OpenPropertiesDialogCommand = new RelayCommand(param =>
@@ -734,15 +820,15 @@ public sealed class FileBrowserViewModel : ViewModelBase
         });
         CloseReplicationStatusDialogCommand = new RelayCommand(CloseReplicationStatusDialog);
 
-        OpenShareDialogCommand = new RelayCommand(async param =>
+        OpenShareDialogCommand = new AsyncRelayCommand(async param =>
         {
             var target = param as UiFileItem ?? SelectedItem;
             if (target is null) return;
             SelectedItem = target;
             await OpenShareDialogAsync(target);
         });
-        ConfirmShareCommand = new RelayCommand(async () => await ExecuteCreateShareAsync());
-        RevokeShareGrantCommand = new RelayCommand(async param =>
+        ConfirmShareCommand = new AsyncRelayCommand(async () => await ExecuteCreateShareAsync());
+        RevokeShareGrantCommand = new AsyncRelayCommand(async param =>
         {
             if (param is UiShareGrantItem grantItem)
             {
@@ -750,6 +836,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             }
         });
         CloseShareDialogCommand = new RelayCommand(() => IsShareDialogOpen = false);
+        ToggleShareTargetDropDownCommand = new RelayCommand(() => IsShareTargetDropDownOpen = !IsShareTargetDropDownOpen);
     }
 
     public void SetWorkspaceRoot(string workspaceRootPath, bool isAdmin)
@@ -773,7 +860,10 @@ public sealed class FileBrowserViewModel : ViewModelBase
         _activeSharedRootPath = null;
         IsSharedMode = false;
         _workspaceRootPath = normalized;
+        _workspaceRootLabel = "/";
         OnPropertyChanged(nameof(WorkspaceRootPath));
+        OnPropertyChanged(nameof(WorkspaceRootLabel));
+        OnPropertyChanged(nameof(DisplayCurrentPath));
         OnPropertyChanged(nameof(CanNavigateUp));
         RebuildRootTree(_workspaceRootPath);
         await LoadDirectoryAsync(_workspaceRootPath);
@@ -925,6 +1015,17 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     public async Task LoadDirectoryAsync(string path)
     {
+        if (!_isSharedMode && !string.IsNullOrWhiteSpace(_workspaceRootPath) && _workspaceRootPath != "/")
+        {
+            var normRoot = _workspaceRootPath.TrimEnd('/');
+            path ??= "/";
+            var normPath = path.TrimEnd('/');
+            if (!string.Equals(normPath, normRoot, StringComparison.Ordinal) &&
+                !normPath.StartsWith(normRoot + "/", StringComparison.Ordinal))
+            {
+                path = normRoot;
+            }
+        }
         if (path == "__shared__")
         {
             await LoadSharedRootAsync();
@@ -1086,7 +1187,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             {
                 await _client.MoveAsync(targetItem.Path, normalizedDest);
             }
-            catch (NotSupportedException) when (IsDemoFakeClient(_client)) { }
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
 
             if (!string.Equals(normalizedDest, CurrentPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -1216,7 +1317,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             return;
         }
 
-        var rootLabel = _workspaceRootPath == "/" ? "🏠 Root" : "🏠 My Workspace";
+        var rootLabel = "/";
         Breadcrumbs.Add(new UiBreadcrumbItem(rootLabel, _workspaceRootPath, string.Equals(path, _workspaceRootPath, StringComparison.Ordinal)));
 
         if (string.IsNullOrEmpty(path) || string.Equals(path, _workspaceRootPath, StringComparison.Ordinal)) return;
@@ -1571,7 +1672,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             {
                 await _client.DeleteItemAsync(targetItem.Path);
             }
-            catch (NotSupportedException) { }
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
 
             Items.Remove(targetItem);
             if (targetItem.IsFolder)
@@ -1691,7 +1792,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             {
                 await _client.MoveAsync(targetItem.Path, destinationFolder);
             }
-            catch (NotSupportedException) { }
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
 
             if (destinationFolder != CurrentPath)
             {
@@ -1720,6 +1821,30 @@ public sealed class FileBrowserViewModel : ViewModelBase
         }
     }
 
+    private string AbstractDisplayPath(string? rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath)) return "/";
+        var root = _workspaceRootPath.TrimEnd('/');
+        if (!string.IsNullOrEmpty(root) && root != "/")
+        {
+            if (string.Equals(rawPath, root, StringComparison.Ordinal)) return "/";
+            if (rawPath.StartsWith(root + "/", StringComparison.Ordinal)) return rawPath[root.Length..];
+        }
+        if (rawPath.StartsWith("/orgs/", StringComparison.Ordinal))
+        {
+            var parts = rawPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2)
+                return parts.Length == 2 ? "/" : "/" + string.Join("/", parts.Skip(2));
+        }
+        if (rawPath.StartsWith("/home/", StringComparison.Ordinal))
+        {
+            var parts = rawPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2)
+                return parts.Length == 2 ? "/" : "/" + string.Join("/", parts.Skip(2));
+        }
+        return rawPath;
+    }
+
     private async Task OpenShareDialogAsync(UiFileItem target)
     {
         ShareTargetPath = target.Path;
@@ -1734,17 +1859,41 @@ public sealed class FileBrowserViewModel : ViewModelBase
     {
         try
         {
+            OnPropertyChanged(nameof(ShareDisplayPath));
             var targets = await _client.ListShareTargetsAsync();
             ShareTargetOptions.Clear();
+            ShareTargetNames.Clear();
             foreach (var u in targets.Users)
             {
-                ShareTargetOptions.Add(new UiShareTargetOption(SubjectType.User, u.Id, $"👤 {u.Username}"));
+                var label = $"Người dùng: {u.Username}";
+                ShareTargetOptions.Add(new UiShareTargetOption(SubjectType.User, u.Id, label));
+                ShareTargetNames.Add(label);
             }
             foreach (var g in targets.Groups)
             {
-                ShareTargetOptions.Add(new UiShareTargetOption(SubjectType.Group, g.Id, $"👥 Nhóm: {g.Name}"));
+                var label = $"Nhóm: {g.Name}";
+                ShareTargetOptions.Add(new UiShareTargetOption(SubjectType.Group, g.Id, label));
+                ShareTargetNames.Add(label);
             }
             SelectedShareTarget = ShareTargetOptions.FirstOrDefault();
+            ShareTargetSearchText = "";
+
+            try
+            {
+                var roles = await _client.ListRolesAsync();
+                var itemRoles = roles.Where(r => r.Scope == RoleScope.Item).ToList();
+                if (itemRoles.Count > 0)
+                {
+                    var prevRoleId = SelectedShareRole?.RoleId ?? BuiltInRoles.EditorId;
+                    ShareRoleOptions.Clear();
+                    foreach (var r in itemRoles)
+                    {
+                        ShareRoleOptions.Add(new UiShareRoleOption(r.Id, r.Name));
+                    }
+                    SelectedShareRole = ShareRoleOptions.FirstOrDefault(r => r.RoleId == prevRoleId) ?? ShareRoleOptions.FirstOrDefault();
+                }
+            }
+            catch { }
 
             var grants = await _client.ListGrantsAsync(path: path);
             ShareGrants.Clear();
@@ -1777,10 +1926,18 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     private async Task ExecuteCreateShareAsync()
     {
-        if (SelectedShareTarget is null || SelectedShareRole is null || string.IsNullOrWhiteSpace(ShareTargetPath))
+        var typedTarget = ShareTargetSearchText.Trim();
+        var resolvedTarget = !string.IsNullOrWhiteSpace(typedTarget)
+            ? ShareTargetOptions.FirstOrDefault(t =>
+                string.Equals(t.DisplayName, typedTarget, StringComparison.OrdinalIgnoreCase)
+                || t.DisplayName.EndsWith(": " + typedTarget, StringComparison.OrdinalIgnoreCase))
+            : null;
+        resolvedTarget ??= SelectedShareTarget;
+
+        if (resolvedTarget is null || SelectedShareRole is null || string.IsNullOrWhiteSpace(ShareTargetPath))
         {
             ShareStatusIsError = true;
-            ShareStatusMessage = "Vui lòng chọn người/nhóm nhận và vai trò.";
+            ShareStatusMessage = "Vui lòng tìm và chọn người dùng hoặc nhóm nhận và vai trò.";
             return;
         }
 
@@ -1788,11 +1945,12 @@ public sealed class FileBrowserViewModel : ViewModelBase
         {
             await _client.CreateGrantAsync(
                 SelectedShareRole.RoleId,
-                SelectedShareTarget.SubjectType,
-                SelectedShareTarget.Id,
+                resolvedTarget.SubjectType,
+                resolvedTarget.Id,
                 ShareTargetPath);
+            ShareTargetSearchText = "";
             ShareStatusIsError = false;
-            ShareStatusMessage = $"Đã chia sẻ '{ShareTargetPath}' cho {SelectedShareTarget.DisplayName}.";
+            ShareStatusMessage = $"Đã chia sẻ '{ShareDisplayPath}' cho {resolvedTarget.DisplayName}.";
             await LoadShareDialogDataAsync(ShareTargetPath);
         }
         catch (DfsException ex)
@@ -1929,4 +2087,8 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     private static bool IsDemoFakeClient(IDfsClient client) =>
         client.GetType().FullName?.StartsWith("Dfs.Fakes.", StringComparison.Ordinal) == true;
+
+    private static bool IsFakeOrTestClient(IDfsClient client) =>
+        IsDemoFakeClient(client) ||
+        client.GetType().FullName?.StartsWith("Dfs.Tests.", StringComparison.Ordinal) == true;
 }

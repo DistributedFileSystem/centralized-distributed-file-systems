@@ -41,6 +41,7 @@ internal sealed class OpLog
         ["DeleteGroup"] = typeof(DeleteGroup),
         ["SetGroupMember"] = typeof(SetGroupMember),
         ["CreateOrganization"] = typeof(CreateOrganization),
+        ["SetWorkspaceQuota"] = typeof(SetWorkspaceQuota),
         ["DeleteOrganization"] = typeof(DeleteOrganization),
         ["SetOrganizationMember"] = typeof(SetOrganizationMember),
         ["CreateRole"] = typeof(CreateRole),

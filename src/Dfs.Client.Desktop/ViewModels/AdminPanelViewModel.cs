@@ -14,6 +14,7 @@ namespace Dfs.Client.Desktop.ViewModels;
 public sealed class AdminPanelViewModel : ViewModelBase
 {
     private readonly IDfsClient _client;
+    private readonly string? _currentUserId;
     private bool _usersAreFallback = true;
     private bool _groupsAreFallback = true;
     private bool _grantsAreFallback = true;
@@ -30,6 +31,10 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
     // Reset Password Dialog
     private bool _isResetPasswordDialogOpen;
+    private bool _isQuotaDialogOpen;
+    private UiUserItem? _selectedUserForQuota;
+    private string _newQuotaGiBText = "5";
+    private string _defaultQuotaGiBText = "5";
     private UiUserItem? _selectedUserForReset;
     private string _newResetPassword = "";
 
@@ -57,6 +62,232 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ObservableCollection<UiGroupItem> Groups { get; } = [];
     public ObservableCollection<OrganizationInfo> Organizations { get; } = [];
     public Action? OrganizationsChanged { get; set; }
+
+    // Organization IAM Console (per-Organization independent IAM)
+    private OrganizationInfo? _selectedOrganization;
+    private int _orgIamSubTabIndex;
+    private int _orgIamLoadGeneration;
+    private UiAdminOption? _selectedOrgMemberToAdd;
+    private string _orgAddMemberMode = "Người dùng";
+    private string _orgAddMemberSearchText = "";
+    private bool _isOrgMemberDropDownOpen;
+    private UiGroupItem? _selectedOrgGroupToAdd;
+    private string _orgMemberSearchQuery = "";
+    private string _orgGrantSubjectType = "Người dùng";
+    private UiAdminOption? _selectedOrgGrantSubject;
+    private string _orgGrantSubjectSearchText = "";
+    private bool _isOrgSubjectDropDownOpen;
+    private UiRoleItem? _selectedOrgGrantRole;
+    private string _orgGrantRelativePath = "/";
+    private bool _isOrgPathDropDownOpen;
+    private string _orgGrantSearchQuery = "";
+    private bool _isOrgIamLoading;
+
+    public ObservableCollection<UiAdminOption> SelectedOrgMembers { get; } = [];
+    public ObservableCollection<UiAdminOption> OrgAddMemberOptions { get; } = [];
+    public ObservableCollection<string> OrgAddMemberNames { get; } = [];
+    public ObservableCollection<UiGroupItem> OrgAddGroupOptions { get; } = [];
+    public ObservableCollection<UiGrantItem> SelectedOrgGrants { get; } = [];
+    public ObservableCollection<UiAdminOption> OrgGrantSubjectOptions { get; } = [];
+    public ObservableCollection<string> OrgGrantSubjectNames { get; } = [];
+    public ObservableCollection<UiRoleItem> OrgGrantRoleOptions { get; } = [];
+    public ObservableCollection<string> OrgGrantPathOptions { get; } = [];
+    public IReadOnlyList<string> OrgMemberAddModes { get; } = ["Người dùng", "Nhóm"];
+    public IReadOnlyList<string> OrgGrantSubjectTypeLabels { get; } = ["Người dùng", "Nhóm"];
+
+    public IEnumerable<UiAdminOption> FilteredOrgMembers => string.IsNullOrWhiteSpace(_orgMemberSearchQuery)
+        ? SelectedOrgMembers
+        : SelectedOrgMembers.Where(m => m.DisplayLabel.Contains(_orgMemberSearchQuery.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public IEnumerable<UiGrantItem> FilteredOrgGrants => string.IsNullOrWhiteSpace(_orgGrantSearchQuery)
+        ? SelectedOrgGrants
+        : SelectedOrgGrants.Where(g =>
+            g.SubjectCleanName.Contains(_orgGrantSearchQuery.Trim(), StringComparison.OrdinalIgnoreCase)
+            || g.RoleDisplay.Contains(_orgGrantSearchQuery.Trim(), StringComparison.OrdinalIgnoreCase)
+            || g.TargetDisplay.Contains(_orgGrantSearchQuery.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public OrganizationInfo? SelectedOrganization
+    {
+        get => _selectedOrganization;
+        set
+        {
+            if (SetProperty(ref _selectedOrganization, value))
+            {
+                OnPropertyChanged(nameof(HasSelectedOrganization));
+                OnPropertyChanged(nameof(SelectedOrgMemberCountText));
+                _ = LoadSelectedOrgIamAsync();
+            }
+        }
+    }
+
+    public bool HasSelectedOrganization => _selectedOrganization != null;
+
+    private bool _isCurrentUserSelectedOrgAdmin;
+    public bool IsCurrentUserSelectedOrgAdmin
+    {
+        get => _isCurrentUserSelectedOrgAdmin;
+        private set
+        {
+            if (SetProperty(ref _isCurrentUserSelectedOrgAdmin, value))
+            {
+                OnPropertyChanged(nameof(IsCurrentUserSelectedOrgMemberOnly));
+            }
+        }
+    }
+
+    public bool IsCurrentUserSelectedOrgMemberOnly => !_isCurrentUserSelectedOrgAdmin;
+    public string SelectedOrgMemberCountText => _selectedOrganization == null
+        ? "0 thành viên"
+        : $"{_selectedOrganization.MemberIds.Count} thành viên";
+
+    public int OrgIamSubTabIndex
+    {
+        get => _orgIamSubTabIndex;
+        set
+        {
+            if (SetProperty(ref _orgIamSubTabIndex, value))
+            {
+                OnPropertyChanged(nameof(IsOrgMembersSubTabSelected));
+                OnPropertyChanged(nameof(IsOrgGrantsSubTabSelected));
+                OnPropertyChanged(nameof(IsOrgRolesSubTabSelected));
+            }
+        }
+    }
+
+    public bool IsOrgMembersSubTabSelected => _orgIamSubTabIndex == 0;
+    public bool IsOrgGrantsSubTabSelected => _orgIamSubTabIndex == 1;
+    public bool IsOrgRolesSubTabSelected => _orgIamSubTabIndex == 2;
+    public bool IsOrgMembersEmpty => SelectedOrgMembers.Count == 0;
+    public bool IsOrgGrantsEmpty => SelectedOrgGrants.Count == 0;
+
+    public bool IsOrgIamLoading
+    {
+        get => _isOrgIamLoading;
+        set => SetProperty(ref _isOrgIamLoading, value);
+    }
+
+    public string OrgAddMemberMode
+    {
+        get => _orgAddMemberMode;
+        set
+        {
+            if (SetProperty(ref _orgAddMemberMode, value))
+            {
+                OnPropertyChanged(nameof(IsOrgAddUserMode));
+                OnPropertyChanged(nameof(IsOrgAddGroupMode));
+            }
+        }
+    }
+
+    public bool IsOrgAddUserMode => !string.Equals(_orgAddMemberMode, "Nhóm", StringComparison.OrdinalIgnoreCase);
+    public bool IsOrgAddGroupMode => string.Equals(_orgAddMemberMode, "Nhóm", StringComparison.OrdinalIgnoreCase);
+
+    public UiAdminOption? SelectedOrgMemberToAdd
+    {
+        get => _selectedOrgMemberToAdd;
+        set => SetProperty(ref _selectedOrgMemberToAdd, value);
+    }
+
+    public string OrgAddMemberSearchText
+    {
+        get => _orgAddMemberSearchText;
+        set => SetProperty(ref _orgAddMemberSearchText, value);
+    }
+
+    public bool IsOrgMemberDropDownOpen
+    {
+        get => _isOrgMemberDropDownOpen;
+        set => SetProperty(ref _isOrgMemberDropDownOpen, value);
+    }
+
+    public UiGroupItem? SelectedOrgGroupToAdd
+    {
+        get => _selectedOrgGroupToAdd;
+        set => SetProperty(ref _selectedOrgGroupToAdd, value);
+    }
+
+    public string OrgMemberSearchQuery
+    {
+        get => _orgMemberSearchQuery;
+        set
+        {
+            if (SetProperty(ref _orgMemberSearchQuery, value))
+            {
+                OnPropertyChanged(nameof(FilteredOrgMembers));
+            }
+        }
+    }
+
+    public string OrgGrantSubjectType
+    {
+        get => _orgGrantSubjectType;
+        set
+        {
+            if (SetProperty(ref _orgGrantSubjectType, value))
+            {
+                RebuildOrgGrantSubjectOptions();
+            }
+        }
+    }
+
+    public UiAdminOption? SelectedOrgGrantSubject
+    {
+        get => _selectedOrgGrantSubject;
+        set => SetProperty(ref _selectedOrgGrantSubject, value);
+    }
+
+    public string OrgGrantSubjectSearchText
+    {
+        get => _orgGrantSubjectSearchText;
+        set => SetProperty(ref _orgGrantSubjectSearchText, value);
+    }
+
+    public bool IsOrgSubjectDropDownOpen
+    {
+        get => _isOrgSubjectDropDownOpen;
+        set => SetProperty(ref _isOrgSubjectDropDownOpen, value);
+    }
+
+    public UiRoleItem? SelectedOrgGrantRole
+    {
+        get => _selectedOrgGrantRole;
+        set => SetProperty(ref _selectedOrgGrantRole, value);
+    }
+
+    public string OrgGrantRelativePath
+    {
+        get => _orgGrantRelativePath;
+        set => SetProperty(ref _orgGrantRelativePath, value);
+    }
+
+    public bool IsOrgPathDropDownOpen
+    {
+        get => _isOrgPathDropDownOpen;
+        set => SetProperty(ref _isOrgPathDropDownOpen, value);
+    }
+
+    public string OrgGrantSearchQuery
+    {
+        get => _orgGrantSearchQuery;
+        set
+        {
+            if (SetProperty(ref _orgGrantSearchQuery, value))
+            {
+                OnPropertyChanged(nameof(FilteredOrgGrants));
+            }
+        }
+    }
+
+    public ICommand SelectOrgIamSubTabCommand { get; }
+    public ICommand RefreshSelectedOrgIamCommand { get; }
+    public ICommand AddOrgMemberCommand { get; }
+    public ICommand AddOrgGroupMembersCommand { get; }
+    public ICommand RemoveOrgMemberCommand { get; }
+    public ICommand GrantOrgAccessCommand { get; }
+    public ICommand RevokeOrgGrantCommand { get; }
+    public ICommand ToggleOrgMemberDropDownCommand { get; }
+    public ICommand ToggleOrgSubjectDropDownCommand { get; }
+    public ICommand ToggleOrgPathDropDownCommand { get; }
     private string _newOrgName = string.Empty;
     private string _newOrgSlug = string.Empty;
     public string NewOrgName { get => _newOrgName; set => SetProperty(ref _newOrgName, value); }
@@ -130,17 +361,19 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public string CurrentSectionTitle => _selectedTabIndex switch
     {
         1 => "Quản lý Nhóm",
-        2 => "Phân quyền truy cập",
-        3 => "Vai trò & Quyền hạn",
+        2 => "IAM · Phân quyền theo tài nguyên",
+        3 => "IAM · Vai trò & Bộ quyền",
+        4 => "Tổ chức & IAM",
         _ => "Quản lý Người dùng"
     };
 
     public string CurrentSectionDescription => _selectedTabIndex switch
     {
-        1 => "Tạo nhóm làm việc và thêm hoặc xóa thành viên để chia sẻ quyền đồng loạt.",
-        2 => "Cấp và thu hồi quyền truy cập (Hệ thống hoặc Thư mục/Tệp) cho từng Người dùng hoặc Nhóm.",
-        3 => "Tạo và tùy chỉnh bộ quyền tách biệt giữa phạm vi Hệ thống và Thư mục/Tệp.",
-        _ => "Tạo tài khoản mới, đặt lại mật khẩu và khóa/mở khóa quyền đăng nhập."
+        1 => "Tạo nhóm làm việc và quản lý thành viên để phân quyền đồng loạt.",
+        2 => "Cấp và thu hồi quyền truy cập chi tiết theo từng đường dẫn tài nguyên cho Người dùng hoặc Nhóm.",
+        3 => "Thiết lập vai trò tùy chỉnh và chọn bộ quyền chi tiết cho phạm vi Hệ thống hoặc Tài nguyên.",
+        4 => "Quản trị độc lập thành viên, phân quyền tài nguyên và vai trò tùy chỉnh cho từng tổ chức.",
+        _ => "Tạo tài khoản mới, điều chỉnh hạn mức lưu trữ, đặt lại mật khẩu và quản lý trạng thái."
     };
 
     public bool IsUsersTabSelected => _selectedTabIndex == 0;
@@ -482,7 +715,32 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ICommand ToggleUserDisabledCommand { get; }
     public ICommand OpenResetPasswordDialogCommand { get; }
     public ICommand ConfirmResetPasswordCommand { get; }
+    public bool IsQuotaDialogOpen
+    {
+        get => _isQuotaDialogOpen;
+        set => SetProperty(ref _isQuotaDialogOpen, value);
+    }
+    public UiUserItem? SelectedUserForQuota
+    {
+        get => _selectedUserForQuota;
+        set => SetProperty(ref _selectedUserForQuota, value);
+    }
+    public string NewQuotaGiBText
+    {
+        get => _newQuotaGiBText;
+        set => SetProperty(ref _newQuotaGiBText, value);
+    }
+    public string DefaultQuotaGiBText
+    {
+        get => _defaultQuotaGiBText;
+        set => SetProperty(ref _defaultQuotaGiBText, value);
+    }
+
     public ICommand CancelResetPasswordCommand { get; }
+    public ICommand OpenQuotaDialogCommand { get; }
+    public ICommand CancelQuotaDialogCommand { get; }
+    public ICommand ConfirmUpdateQuotaCommand { get; }
+    public ICommand UpdateDefaultQuotaCommand { get; }
 
     // Group Commands
     public ICommand OpenCreateGroupDialogCommand { get; }
@@ -504,12 +762,13 @@ public sealed class AdminPanelViewModel : ViewModelBase
     public ICommand CancelCreateGrantCommand { get; }
     public ICommand RevokeGrantCommand { get; }
 
-    public AdminPanelViewModel(IDfsClient client, bool canManageRoles = true)
+    public AdminPanelViewModel(IDfsClient client, bool canManageRoles = true, string? currentUserId = null)
     {
         _client = client;
+        _currentUserId = currentUserId;
         RoleEditorVm = new RoleEditorViewModel(_client, canManageRoles);
 
-        RefreshCommand = new RelayCommand(async () => await LoadDataAsync());
+        RefreshCommand = new AsyncRelayCommand(async () => await LoadDataAsync());
         DismissStatusCommand = new RelayCommand(() => StatusMessage = "");
 
         // User
@@ -522,10 +781,10 @@ public sealed class AdminPanelViewModel : ViewModelBase
             NewUserGroup = "";
             IsCreateUserDialogOpen = true;
         });
-        ConfirmCreateUserCommand = new RelayCommand(async () => await ExecuteCreateUserAsync());
+        ConfirmCreateUserCommand = new AsyncRelayCommand(async () => await ExecuteCreateUserAsync());
         CancelCreateUserCommand = new RelayCommand(() => IsCreateUserDialogOpen = false);
 
-        ToggleUserDisabledCommand = new RelayCommand(async param =>
+        ToggleUserDisabledCommand = new AsyncRelayCommand(async param =>
         {
             if (param is UiUserItem user) await ExecuteToggleDisableAsync(user);
         });
@@ -539,8 +798,58 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 IsResetPasswordDialogOpen = true;
             }
         });
-        ConfirmResetPasswordCommand = new RelayCommand(async () => await ExecuteResetPasswordAsync());
+        ConfirmResetPasswordCommand = new AsyncRelayCommand(async () => await ExecuteResetPasswordAsync());
         CancelResetPasswordCommand = new RelayCommand(() => IsResetPasswordDialogOpen = false);
+        OpenQuotaDialogCommand = new RelayCommand(param =>
+        {
+            if (param is UiUserItem user)
+            {
+                SelectedUserForQuota = user;
+                NewQuotaGiBText = "5";
+                IsQuotaDialogOpen = true;
+            }
+        });
+        CancelQuotaDialogCommand = new RelayCommand(() => IsQuotaDialogOpen = false);
+        ConfirmUpdateQuotaCommand = new AsyncRelayCommand(async () =>
+        {
+            if (SelectedUserForQuota is null) return;
+            if (!double.TryParse(NewQuotaGiBText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gib) || gib < 0)
+            {
+                SetStatus("Hạn mức GiB không hợp lệ, vui lòng nhập số từ 0 trở lên.", isError: true);
+                return;
+            }
+            var bytes = (long)Math.Round(gib * 1024d * 1024d * 1024d);
+            try
+            {
+                await _client.UpdateWorkspaceQuotaAsync(SelectedUserForQuota.Id, bytes);
+                IsQuotaDialogOpen = false;
+                var label = bytes == 0 ? "Không giới hạn" : $"{gib:0.##} GiB";
+                SetStatus($"Đã cập nhật hạn mức lưu trữ cho '{SelectedUserForQuota.Username}' thành {label}.", isError: false);
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Lỗi cập nhật hạn mức: {ex.Message}", isError: true);
+            }
+        });
+        UpdateDefaultQuotaCommand = new AsyncRelayCommand(async () =>
+        {
+            if (!double.TryParse(DefaultQuotaGiBText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gib) || gib < 0)
+            {
+                SetStatus("Hạn mức mặc định không hợp lệ, vui lòng nhập số từ 0 trở lên.", isError: true);
+                return;
+            }
+            var bytes = (long)Math.Round(gib * 1024d * 1024d * 1024d);
+            try
+            {
+                await _client.UpdateWorkspaceQuotaAsync("__default__", bytes);
+                var label = bytes == 0 ? "Không giới hạn" : $"{gib:0.##} GiB";
+                SetStatus($"Đã lưu hạn mức mặc định cho tài khoản mới: {label}.", isError: false);
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Lỗi lưu hạn mức mặc định: {ex.Message}", isError: true);
+            }
+        });
 
         // Group
         OpenCreateGroupDialogCommand = new RelayCommand(() =>
@@ -548,11 +857,41 @@ public sealed class AdminPanelViewModel : ViewModelBase
             NewGroupName = "";
             IsCreateGroupDialogOpen = true;
         });
-        ConfirmCreateGroupCommand = new RelayCommand(async () => await ExecuteCreateGroupAsync());
+        ConfirmCreateGroupCommand = new AsyncRelayCommand(async () => await ExecuteCreateGroupAsync());
         CancelCreateGroupCommand = new RelayCommand(() => IsCreateGroupDialogOpen = false);
-        CreateOrganizationCommand = new RelayCommand(async () => await ExecuteCreateOrganizationAsync());
-        DeleteOrganizationCommand = new RelayCommand(async param => { if (param is OrganizationInfo org) await ExecuteDeleteOrganizationAsync(org); });
-        DeleteGroupCommand = new RelayCommand(async param =>
+        CreateOrganizationCommand = new AsyncRelayCommand(async () => await ExecuteCreateOrganizationAsync());
+        DeleteOrganizationCommand = new AsyncRelayCommand(async param => { if (param is OrganizationInfo org) await ExecuteDeleteOrganizationAsync(org); });
+        SelectOrgIamSubTabCommand = new RelayCommand(param =>
+        {
+            if (param is string s && int.TryParse(s, out var idx))
+            {
+                OrgIamSubTabIndex = idx;
+            }
+            else if (param is int i)
+            {
+                OrgIamSubTabIndex = i;
+            }
+        });
+        RefreshSelectedOrgIamCommand = new AsyncRelayCommand(async () => await LoadSelectedOrgIamAsync());
+        AddOrgMemberCommand = new AsyncRelayCommand(async () => await ExecuteAddOrgMemberAsync());
+        AddOrgGroupMembersCommand = new AsyncRelayCommand(async () => await ExecuteAddOrgGroupMembersAsync());
+        ToggleOrgMemberDropDownCommand = new RelayCommand(() => IsOrgMemberDropDownOpen = !IsOrgMemberDropDownOpen);
+        ToggleOrgSubjectDropDownCommand = new RelayCommand(() => IsOrgSubjectDropDownOpen = !IsOrgSubjectDropDownOpen);
+        ToggleOrgPathDropDownCommand = new RelayCommand(() => IsOrgPathDropDownOpen = !IsOrgPathDropDownOpen);
+        RemoveOrgMemberCommand = new AsyncRelayCommand(async param =>
+        {
+            if (param is UiAdminOption opt)
+                await ExecuteRemoveOrgMemberAsync(opt.Id);
+            else if (param is string id)
+                await ExecuteRemoveOrgMemberAsync(id);
+        });
+        GrantOrgAccessCommand = new AsyncRelayCommand(async () => await ExecuteGrantOrgAccessAsync());
+        RevokeOrgGrantCommand = new AsyncRelayCommand(async param =>
+        {
+            if (param is UiGrantItem grant)
+                await ExecuteRevokeOrgGrantAsync(grant);
+        });
+        DeleteGroupCommand = new AsyncRelayCommand(async param =>
         {
             var target = param as UiGroupItem ?? SelectedGroup;
             if (target != null)
@@ -572,10 +911,10 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 IsAddMemberDialogOpen = true;
             }
         });
-        ConfirmAddMemberCommand = new RelayCommand(async () => await ExecuteAddMemberAsync());
+        ConfirmAddMemberCommand = new AsyncRelayCommand(async () => await ExecuteAddMemberAsync());
         CancelAddMemberCommand = new RelayCommand(() => IsAddMemberDialogOpen = false);
 
-        RemoveMemberCommand = new RelayCommand(async param =>
+        RemoveMemberCommand = new AsyncRelayCommand(async param =>
         {
             if (SelectedGroup == null) return;
             if (param is UiAdminOption option)
@@ -589,7 +928,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
         });
 
         // Grant
-        OpenCreateGrantDialogCommand = new RelayCommand(async () => await OpenCreateGrantDialogAsync());
+        OpenCreateGrantDialogCommand = new AsyncRelayCommand(async () => await OpenCreateGrantDialogAsync());
         SetGrantFilterCommand = new RelayCommand(param =>
         {
             if (param is string filter)
@@ -597,10 +936,10 @@ public sealed class AdminPanelViewModel : ViewModelBase
                 GrantFilter = filter;
             }
         });
-        ConfirmCreateGrantCommand = new RelayCommand(async () => await ExecuteCreateGrantAsync());
+        ConfirmCreateGrantCommand = new AsyncRelayCommand(async () => await ExecuteCreateGrantAsync());
         CancelCreateGrantCommand = new RelayCommand(() => IsCreateGrantDialogOpen = false);
 
-        RevokeGrantCommand = new RelayCommand(async param =>
+        RevokeGrantCommand = new AsyncRelayCommand(async param =>
         {
             if (param is UiGrantItem grant) await ExecuteRevokeGrantAsync(grant);
         });
@@ -613,6 +952,10 @@ public sealed class AdminPanelViewModel : ViewModelBase
 
     private static bool IsDemoFakeClient(IDfsClient client) =>
         client.GetType().FullName?.StartsWith("Dfs.Fakes.", StringComparison.Ordinal) == true;
+
+    private static bool IsFakeOrTestClient(IDfsClient client) =>
+        IsDemoFakeClient(client) ||
+        client.GetType().FullName?.StartsWith("Dfs.Tests.", StringComparison.Ordinal) == true;
 
     public async Task LoadDataAsync()
     {
@@ -634,6 +977,12 @@ public sealed class AdminPanelViewModel : ViewModelBase
         {
             // Demo client fallback
         }
+        catch (Dfs.Shared.Messages.DfsException ex) when (ex.Code is Dfs.Shared.Messages.ErrorCode.Forbidden or Dfs.Shared.Messages.ErrorCode.Unauthorized)
+        {
+            // Regular users without user.manage still load their own Groups & Organizations
+            _usersAreFallback = false;
+            Users.Clear();
+        }
         catch (Exception ex)
         {
             ClearRemainingFallbackData();
@@ -653,13 +1002,20 @@ public sealed class AdminPanelViewModel : ViewModelBase
             SelectedGroup = Groups.FirstOrDefault(g => g.Id == prevGroupId) ?? Groups.FirstOrDefault();
             try
             {
+                var prevOrgId = SelectedOrganization?.Id;
                 var rawOrgs = await _client.ListOrganizationsAsync();
                 Organizations.Clear();
                 foreach (var o in rawOrgs) Organizations.Add(o);
+                RoleEditorVm.EnableItemRoleManagement(Organizations.Count > 0);
+                var matchedOrg = Organizations.FirstOrDefault(o => o.Id == prevOrgId) ?? Organizations.FirstOrDefault();
+                _selectedOrganization = matchedOrg;
+                OnPropertyChanged(nameof(SelectedOrganization));
+                OnPropertyChanged(nameof(HasSelectedOrganization));
+                OnPropertyChanged(nameof(SelectedOrgMemberCountText));
             }
             catch { }
         }
-        catch (NotSupportedException) { }
+        catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
         catch (Exception ex)
         {
             ClearRemainingFallbackData();
@@ -680,7 +1036,13 @@ public sealed class AdminPanelViewModel : ViewModelBase
             _grantsAreFallback = false;
             RebuildGrantsWithDisplayNames(rawGrants);
         }
-        catch (NotSupportedException) { }
+        catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
+        catch (Dfs.Shared.Messages.DfsException ex) when (ex.Code is Dfs.Shared.Messages.ErrorCode.Forbidden or Dfs.Shared.Messages.ErrorCode.Unauthorized)
+        {
+            // Regular users without role/grant permissions skip system grant listing
+            _grantsAreFallback = false;
+            Grants.Clear();
+        }
         catch (Exception ex)
         {
             ClearRemainingFallbackData();
@@ -694,6 +1056,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
         RebuildCreateUserGroupOptions();
         RebuildGrantSubjectOptions();
         NotifyListStates();
+        await LoadSelectedOrgIamAsync();
 
         StatusMessage = !RoleEditorVm.HasUnsavedChanges
             ? "Đồng bộ dữ liệu Quản trị viên thành công."
@@ -790,7 +1153,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             {
                 await _client.DeleteGroupAsync(group.Id);
             }
-            catch (NotSupportedException) when (IsDemoFakeClient(_client))
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client))
             {
                 // Offline demo fallback for FakeDfsClient
             }
@@ -864,7 +1227,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
                             targetGroup.Members.Add(created.Id);
                         }
                     }
-                    catch (NotSupportedException) { }
+                    catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
                 }
             }
             catch (NotSupportedException)
@@ -895,13 +1258,18 @@ public sealed class AdminPanelViewModel : ViewModelBase
     private async Task ExecuteToggleDisableAsync(UiUserItem user)
     {
         var targetState = !user.Disabled;
+        if (targetState && !string.IsNullOrEmpty(_currentUserId) && string.Equals(user.Id, _currentUserId, StringComparison.Ordinal))
+        {
+            SetStatus("Không thể tự khóa tài khoản đang đăng nhập.", isError: true);
+            return;
+        }
         try
         {
             try
             {
                 await _client.SetUserDisabledAsync(user.Id, targetState);
             }
-            catch (NotSupportedException) { }
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
 
             user.Disabled = targetState;
             OnPropertyChanged(nameof(ActiveUsersCount));
@@ -918,13 +1286,12 @@ public sealed class AdminPanelViewModel : ViewModelBase
     {
         if (SelectedUserForReset == null) return;
         var newPass = NewResetPassword;
-        if (string.IsNullOrEmpty(newPass))
+        if (string.IsNullOrWhiteSpace(newPass))
         {
-            SetStatus("Mật khẩu mới không được để trống.", isError: true);
+            SetStatus("Mật khẩu mới không được để trống hoặc chỉ chứa khoảng trắng.", isError: true);
             return;
         }
 
-        IsResetPasswordDialogOpen = false;
         var user = SelectedUserForReset;
 
         try
@@ -933,8 +1300,9 @@ public sealed class AdminPanelViewModel : ViewModelBase
             {
                 await _client.ResetPasswordAsync(user.Id, newPass);
             }
-            catch (NotSupportedException) { }
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
 
+            IsResetPasswordDialogOpen = false;
             SetStatus($"Đã đặt lại mật khẩu cho '{user.Username}' thành công.", isError: false);
         }
         catch (Exception ex)
@@ -1002,7 +1370,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             {
                 await _client.SetGroupMemberAsync(grp.Id, memberId, member: true);
             }
-            catch (NotSupportedException) { }
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
 
             if (!grp.Members.Contains(memberId))
             {
@@ -1030,7 +1398,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             {
                 await _client.SetGroupMemberAsync(grp.Id, memberId, member: false);
             }
-            catch (NotSupportedException) { }
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
 
             grp.Members.Remove(memberId);
             var matchedUser = Users.FirstOrDefault(u => string.Equals(u.Id, memberId, StringComparison.Ordinal)
@@ -1112,7 +1480,7 @@ public sealed class AdminPanelViewModel : ViewModelBase
             {
                 await _client.RevokeGrantAsync(grant.Id);
             }
-            catch (NotSupportedException) { }
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client)) { }
 
             Grants.Remove(grant);
             NotifyListStates();
@@ -1324,22 +1692,37 @@ public sealed class AdminPanelViewModel : ViewModelBase
         Grants.Add(new UiGrantItem("grant-04", BuiltInRoles.Editor, "Group: Team A", "/projects/dfs", true, "Kế thừa từ /projects"));
     }
 
+    public async Task SelectOrganizationAsync(string orgId)
+    {
+        var match = Organizations.FirstOrDefault(o => string.Equals(o.Id, orgId, StringComparison.Ordinal));
+        if (match != null)
+        {
+            _selectedOrganization = match;
+            OnPropertyChanged(nameof(SelectedOrganization));
+            OnPropertyChanged(nameof(HasSelectedOrganization));
+            OnPropertyChanged(nameof(SelectedOrgMemberCountText));
+            await LoadSelectedOrgIamAsync();
+        }
+    }
+
     private async Task ExecuteCreateOrganizationAsync()
     {
         var name = NewOrgName.Trim();
         var slug = NewOrgSlug.Trim().ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(slug))
         {
-            SetStatus("Vui lòng nhập đầy đủ Tên tổ chức và Slug (vd: acme).", isError: true);
+            SetStatus("Vui lòng nhập đầy đủ Tên tổ chức và định danh.", isError: true);
             return;
         }
         try
         {
             var created = await _client.CreateOrganizationAsync(name, slug);
             Organizations.Insert(0, created);
+            RoleEditorVm.EnableItemRoleManagement(true);
+            SelectedOrganization = created;
             NewOrgName = string.Empty;
             NewOrgSlug = string.Empty;
-            SetStatus($"Đã tạo tổ chức '{created.Name}' ({created.RootPath}).", isError: false);
+            SetStatus($"Đã tạo tổ chức '{created.Name}' thành công.", isError: false);
             OrganizationsChanged?.Invoke();
         }
         catch (Exception ex)
@@ -1354,6 +1737,10 @@ public sealed class AdminPanelViewModel : ViewModelBase
         {
             await _client.DeleteOrganizationAsync(org.Id);
             Organizations.Remove(org);
+            if (SelectedOrganization?.Id == org.Id)
+            {
+                SelectedOrganization = Organizations.FirstOrDefault();
+            }
             SetStatus($"Đã xóa tổ chức '{org.Name}'.", isError: false);
             OrganizationsChanged?.Invoke();
         }
@@ -1361,5 +1748,402 @@ public sealed class AdminPanelViewModel : ViewModelBase
         {
             SetStatus($"Không thể xóa tổ chức: {ex.Message}", isError: true);
         }
+    }
+
+    private static bool IsGroupSubjectType(string? label) =>
+        string.Equals(label, "Group", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(label, "Nhóm", StringComparison.OrdinalIgnoreCase);
+
+    private void RebuildOrgGrantSubjectOptions()
+    {
+        OrgGrantSubjectOptions.Clear();
+        OrgGrantSubjectNames.Clear();
+        if (IsGroupSubjectType(OrgGrantSubjectType))
+        {
+            foreach (var g in Groups)
+            {
+                OrgGrantSubjectOptions.Add(new UiAdminOption(g.Id, g.Name));
+                OrgGrantSubjectNames.Add(g.Name);
+            }
+        }
+        else
+        {
+            foreach (var m in SelectedOrgMembers)
+            {
+                OrgGrantSubjectOptions.Add(new UiAdminOption(m.Id, m.DisplayLabel));
+                OrgGrantSubjectNames.Add(m.DisplayLabel);
+            }
+        }
+        SelectedOrgGrantSubject = OrgGrantSubjectOptions.FirstOrDefault();
+        OrgGrantSubjectSearchText = SelectedOrgGrantSubject?.DisplayLabel ?? "";
+    }
+
+    private void RebuildOrgGrantRoleOptions()
+    {
+        var prevId = SelectedOrgGrantRole?.Id;
+        OrgGrantRoleOptions.Clear();
+        foreach (var r in RoleEditorVm.Roles.Where(r => r.Scope == RoleScope.Item))
+        {
+            OrgGrantRoleOptions.Add(r);
+        }
+        SelectedOrgGrantRole = OrgGrantRoleOptions.FirstOrDefault(r => r.Id == prevId)
+            ?? OrgGrantRoleOptions.FirstOrDefault(r => r.Id == BuiltInRoles.EditorId)
+            ?? OrgGrantRoleOptions.FirstOrDefault();
+    }
+
+    private static string AbstractOrgGrantPath(string? fullPath, string orgRootPath)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath)) return "/";
+        var root = orgRootPath.TrimEnd('/');
+        if (string.Equals(fullPath, root, StringComparison.Ordinal)) return "/";
+        if (fullPath.StartsWith(root + "/", StringComparison.Ordinal))
+        {
+            return fullPath[root.Length..];
+        }
+        return fullPath;
+    }
+
+    private static string ResolveFallbackRoleName(string roleId) => roleId switch
+    {
+        "r-org-admin" => "OrgAdmin",
+        "r-org-member" => "OrgMember",
+        "r-owner" => "Owner",
+        "r-editor" => "Editor",
+        "r-viewer" => "Viewer",
+        "r-admin" => "Admin",
+        _ => roleId
+    };
+
+    private async Task<List<string>> DiscoverOrgPathsAsync(string orgRootPath)
+    {
+        var results = new List<string> { "/" };
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { orgRootPath };
+        var queue = new Queue<(string FullPath, int Depth)>();
+        queue.Enqueue((orgRootPath, 0));
+
+        const int maxDepth = 3;
+        const int maxItems = 120;
+
+        try
+        {
+            while (queue.Count > 0 && results.Count < maxItems)
+            {
+                var (dir, depth) = queue.Dequeue();
+                IReadOnlyList<ItemInfo> children;
+                try
+                {
+                    children = await _client.ListDirAsync(dir);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (var child in children.OrderByDescending(c => c.Kind == ItemKind.Folder).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (results.Count >= maxItems) break;
+                    var rel = AbstractOrgGrantPath(child.Path, orgRootPath);
+                    if (!results.Contains(rel, StringComparer.OrdinalIgnoreCase))
+                    {
+                        results.Add(rel);
+                    }
+                    if (child.Kind == ItemKind.Folder && depth < maxDepth && visited.Add(child.Path))
+                    {
+                        queue.Enqueue((child.Path, depth + 1));
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return results;
+    }
+
+    private async Task LoadSelectedOrgIamAsync()
+    {
+        var gen = ++_orgIamLoadGeneration;
+        var org = _selectedOrganization;
+        if (org == null)
+        {
+            IsCurrentUserSelectedOrgAdmin = false;
+            SelectedOrgMembers.Clear();
+            OrgAddMemberOptions.Clear();
+            OrgAddMemberNames.Clear();
+            OrgAddGroupOptions.Clear();
+            SelectedOrgGrants.Clear();
+            OrgGrantPathOptions.Clear();
+            OnPropertyChanged(nameof(FilteredOrgMembers));
+            OnPropertyChanged(nameof(FilteredOrgGrants));
+            OnPropertyChanged(nameof(IsOrgMembersEmpty));
+            OnPropertyChanged(nameof(IsOrgGrantsEmpty));
+            return;
+        }
+
+        IsOrgIamLoading = true;
+        try
+        {
+            if (RoleEditorVm.Roles.Count == 0 && !RoleEditorVm.HasUnsavedChanges)
+            {
+                await RoleEditorVm.LoadRolesAsync();
+            }
+
+            IReadOnlyList<GrantInfo> rawOrgGrants = [];
+            var canManageSelectedOrg = false;
+            try
+            {
+                rawOrgGrants = await _client.ListGrantsAsync(path: org.RootPath);
+                canManageSelectedOrg = true;
+            }
+            catch (Dfs.Shared.Messages.DfsException ex) when (ex.Code is Dfs.Shared.Messages.ErrorCode.Forbidden or Dfs.Shared.Messages.ErrorCode.Unauthorized)
+            {
+                canManageSelectedOrg = false;
+            }
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client))
+            {
+                canManageSelectedOrg = true;
+            }
+
+            IReadOnlyList<string> discoveredPaths = canManageSelectedOrg
+                ? await DiscoverOrgPathsAsync(org.RootPath)
+                : ["/"];
+
+            // Drop stale async result if a newer load started while we awaited
+            if (gen != _orgIamLoadGeneration) return;
+
+            IsCurrentUserSelectedOrgAdmin = canManageSelectedOrg;
+
+            SelectedOrgMembers.Clear();
+            OrgAddMemberOptions.Clear();
+            OrgAddMemberNames.Clear();
+            OrgAddGroupOptions.Clear();
+            SelectedOrgGrants.Clear();
+            OrgGrantPathOptions.Clear();
+
+            var memberIdSet = new HashSet<string>(org.MemberIds, StringComparer.Ordinal);
+            foreach (var memberId in org.MemberIds)
+            {
+                var matched = Users.FirstOrDefault(u => string.Equals(u.Id, memberId, StringComparison.Ordinal));
+                SelectedOrgMembers.Add(new UiAdminOption(memberId, matched?.Username ?? memberId));
+            }
+
+            foreach (var u in Users.Where(u => !u.Disabled && !memberIdSet.Contains(u.Id)))
+            {
+                OrgAddMemberOptions.Add(new UiAdminOption(u.Id, u.Username));
+                OrgAddMemberNames.Add(u.Username);
+            }
+            SelectedOrgMemberToAdd = OrgAddMemberOptions.FirstOrDefault();
+            OrgAddMemberSearchText = "";
+
+            foreach (var g in Groups)
+            {
+                OrgAddGroupOptions.Add(g);
+            }
+            SelectedOrgGroupToAdd = OrgAddGroupOptions.FirstOrDefault();
+
+            foreach (var p in discoveredPaths)
+            {
+                OrgGrantPathOptions.Add(p);
+            }
+            if (string.IsNullOrWhiteSpace(OrgGrantRelativePath))
+            {
+                OrgGrantRelativePath = "/";
+            }
+
+            RebuildOrgGrantSubjectOptions();
+            RebuildOrgGrantRoleOptions();
+
+            var roleNamesById = RoleEditorVm.Roles.ToDictionary(r => r.Id, r => r.Name, StringComparer.Ordinal);
+            var seenGrantIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var g in rawOrgGrants)
+            {
+                if (!seenGrantIds.Add(g.Id)) continue;
+                var roleDisplay = roleNamesById.TryGetValue(g.RoleId, out var rn) ? rn : ResolveFallbackRoleName(g.RoleId);
+                var subjectDisplay = ResolveSubjectDisplayName(g.SubjectType, g.SubjectId);
+                var abstractedPath = AbstractOrgGrantPath(g.Path, org.RootPath);
+                SelectedOrgGrants.Add(new UiGrantItem(g.Id, roleDisplay, subjectDisplay, abstractedPath, true, "Trực tiếp"));
+            }
+        }
+        finally
+        {
+            if (gen == _orgIamLoadGeneration)
+            {
+                IsOrgIamLoading = false;
+                OnPropertyChanged(nameof(SelectedOrgMemberCountText));
+                OnPropertyChanged(nameof(FilteredOrgMembers));
+                OnPropertyChanged(nameof(FilteredOrgGrants));
+                OnPropertyChanged(nameof(IsOrgMembersEmpty));
+                OnPropertyChanged(nameof(IsOrgGrantsEmpty));
+            }
+        }
+    }
+
+    private async Task ExecuteAddOrgMemberAsync()
+    {
+        var org = _selectedOrganization;
+        if (org == null) return;
+
+        UiAdminOption? candidate = null;
+        var typed = OrgAddMemberSearchText.Trim();
+        if (!string.IsNullOrWhiteSpace(typed))
+        {
+            candidate = OrgAddMemberOptions.FirstOrDefault(u =>
+                string.Equals(u.DisplayLabel, typed, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(u.Id, typed, StringComparison.OrdinalIgnoreCase));
+        }
+        candidate ??= SelectedOrgMemberToAdd;
+
+        if (candidate == null)
+        {
+            SetStatus("Vui lòng tìm và chọn người dùng hợp lệ để thêm vào tổ chức.", isError: true);
+            return;
+        }
+
+        try
+        {
+            await _client.SetOrganizationMemberAsync(org.Id, candidate.Id, true);
+            OrgAddMemberSearchText = "";
+            await ReloadOrganizationsAndKeepSelectionAsync(org.Id);
+            SetStatus($"Đã thêm '{candidate.DisplayLabel}' vào tổ chức '{org.Name}'.", isError: false);
+            OrganizationsChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Không thể thêm thành viên: {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task ExecuteAddOrgGroupMembersAsync()
+    {
+        var org = _selectedOrganization;
+        var group = SelectedOrgGroupToAdd;
+        if (org == null || group == null)
+        {
+            SetStatus("Vui lòng chọn nhóm cần thêm vào tổ chức.", isError: true);
+            return;
+        }
+
+        var existing = new HashSet<string>(org.MemberIds, StringComparer.Ordinal);
+        var toAdd = new List<string>();
+        foreach (var rawMember in group.Members)
+        {
+            var resolvedId = ResolveSubjectId(SubjectType.User, rawMember);
+            if (!string.IsNullOrWhiteSpace(resolvedId) && !existing.Contains(resolvedId) && !toAdd.Contains(resolvedId, StringComparer.Ordinal))
+            {
+                toAdd.Add(resolvedId);
+            }
+        }
+
+        if (toAdd.Count == 0)
+        {
+            SetStatus($"Tất cả thành viên trong nhóm '{group.Name}' đã có mặt trong tổ chức hoặc nhóm đang trống.", isError: false);
+            return;
+        }
+
+        var added = 0;
+        try
+        {
+            foreach (var uid in toAdd)
+            {
+                await _client.SetOrganizationMemberAsync(org.Id, uid, true);
+                added++;
+            }
+            await ReloadOrganizationsAndKeepSelectionAsync(org.Id);
+            SetStatus($"Đã thêm {added} thành viên từ nhóm '{group.Name}' vào tổ chức '{org.Name}'.", isError: false);
+            OrganizationsChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            if (added > 0)
+            {
+                await ReloadOrganizationsAndKeepSelectionAsync(org.Id);
+                OrganizationsChanged?.Invoke();
+            }
+            SetStatus($"Đã thêm {added}/{toAdd.Count} thành viên từ nhóm '{group.Name}'. Lỗi: {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task ExecuteRemoveOrgMemberAsync(string userId)
+    {
+        var org = _selectedOrganization;
+        if (org == null || string.IsNullOrWhiteSpace(userId)) return;
+
+        try
+        {
+            await _client.SetOrganizationMemberAsync(org.Id, userId, false);
+            await ReloadOrganizationsAndKeepSelectionAsync(org.Id);
+            SetStatus($"Đã gỡ thành viên khỏi tổ chức '{org.Name}'.", isError: false);
+            OrganizationsChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Không thể gỡ thành viên: {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task ExecuteGrantOrgAccessAsync()
+    {
+        var org = _selectedOrganization;
+        if (org == null) return;
+
+        UiAdminOption? subject = null;
+        var typedSubject = OrgGrantSubjectSearchText.Trim();
+        if (!string.IsNullOrWhiteSpace(typedSubject))
+        {
+            subject = OrgGrantSubjectOptions.FirstOrDefault(o =>
+                string.Equals(o.DisplayLabel, typedSubject, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(o.Id, typedSubject, StringComparison.OrdinalIgnoreCase));
+        }
+        subject ??= SelectedOrgGrantSubject;
+
+        if (subject == null || SelectedOrgGrantRole == null)
+        {
+            SetStatus("Vui lòng chọn đối tượng nhận quyền và vai trò.", isError: true);
+            return;
+        }
+
+        var rel = string.IsNullOrWhiteSpace(OrgGrantRelativePath) ? "/" : OrgGrantRelativePath.Trim();
+        var trimmed = rel.Trim('/');
+        var fullPath = string.IsNullOrEmpty(trimmed) ? org.RootPath : $"{org.RootPath.TrimEnd('/')}/{trimmed}";
+        var subjectType = IsGroupSubjectType(OrgGrantSubjectType) ? SubjectType.Group : SubjectType.User;
+
+        try
+        {
+            await _client.CreateGrantAsync(SelectedOrgGrantRole.Id, subjectType, subject.Id, fullPath);
+            OrgGrantRelativePath = "/";
+            await LoadSelectedOrgIamAsync();
+            SetStatus($"Đã cấp vai trò '{SelectedOrgGrantRole.Name}' cho '{subject.DisplayLabel}' tại {(string.IsNullOrEmpty(trimmed) ? "/" : "/" + trimmed)}.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Không thể cấp quyền trong tổ chức: {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task ExecuteRevokeOrgGrantAsync(UiGrantItem grant)
+    {
+        try
+        {
+            await _client.RevokeGrantAsync(grant.Id);
+            await LoadSelectedOrgIamAsync();
+            SetStatus($"Đã thu hồi quyền của '{grant.SubjectDisplay}'.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Không thể thu hồi quyền: {ex.Message}", isError: true);
+        }
+    }
+
+    private async Task ReloadOrganizationsAndKeepSelectionAsync(string orgId)
+    {
+        var rawOrgs = await _client.ListOrganizationsAsync();
+        Organizations.Clear();
+        foreach (var o in rawOrgs) Organizations.Add(o);
+        var matched = Organizations.FirstOrDefault(o => string.Equals(o.Id, orgId, StringComparison.Ordinal))
+            ?? Organizations.FirstOrDefault();
+        _selectedOrganization = matched;
+        OnPropertyChanged(nameof(SelectedOrganization));
+        OnPropertyChanged(nameof(HasSelectedOrganization));
+        OnPropertyChanged(nameof(SelectedOrgMemberCountText));
+        await LoadSelectedOrgIamAsync();
     }
 }

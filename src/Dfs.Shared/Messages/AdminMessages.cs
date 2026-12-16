@@ -222,3 +222,16 @@ public sealed record SetOrganizationMember(string RequestId, string Session, str
 /// <summary>Response to <see cref="SetOrganizationMember"/> (0xF5).</summary>
 /// <param name="RequestId">Correlation id of the request.</param>
 public sealed record SetOrganizationMemberResponse(string RequestId);
+
+/// <summary>Update a user's workspace quota or the default workspace quota when UserId is <c>__default__</c> (0x77).</summary>
+/// <param name="RequestId">Correlation id (GUID string).</param>
+/// <param name="Session">Admin session token.</param>
+/// <param name="UserId">Target user id, or <c>__default__</c> for system default quota.</param>
+/// <param name="QuotaLimitBytes">Quota limit in bytes (0 for unlimited).</param>
+public sealed record UpdateWorkspaceQuota(string RequestId, string Session, string UserId, long QuotaLimitBytes);
+
+/// <summary>Response to <see cref="UpdateWorkspaceQuota"/> (0xF7).</summary>
+/// <param name="RequestId">Correlation id of the request.</param>
+/// <param name="UserId">Updated target user id or <c>__default__</c>.</param>
+/// <param name="QuotaLimitBytes">Applied quota limit in bytes.</param>
+public sealed record UpdateWorkspaceQuotaResponse(string RequestId, string UserId, long QuotaLimitBytes);

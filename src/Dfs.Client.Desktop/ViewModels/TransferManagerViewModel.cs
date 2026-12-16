@@ -16,7 +16,7 @@ using Dfs.Shared.Messages;
 
 namespace Dfs.Client.Desktop.ViewModels;
 
-public sealed class TransferManagerViewModel : ViewModelBase
+public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
 {
     private readonly IDfsClient? _client;
     private string _filter = "all";
@@ -883,5 +883,21 @@ public sealed class TransferManagerViewModel : ViewModelBase
             }
         }
         NotifyTransferCountsChanged();
+    }
+
+    public void Dispose()
+    {
+        foreach (var item in Transfers)
+        {
+            try
+            {
+                item.Cts?.Cancel();
+                item.Cts?.Dispose();
+            }
+            catch
+            {
+                // Ignore cancellation/disposal errors during shutdown
+            }
+        }
     }
 }

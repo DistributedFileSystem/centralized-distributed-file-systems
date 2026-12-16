@@ -917,6 +917,26 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     }
 
     /// <inheritdoc />
+    /// <inheritdoc />
+    public async Task<UserRef> RegisterAsync(string username, string password, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<RegisterUser, RegisterUserResponse>(requestId,
+            MessageType.RegisterUser, MessageType.RegisterUserResponse,
+            _ => new RegisterUser(requestId, username, password), false, cancellationToken).ConfigureAwait(false);
+        return response.User;
+    }
+
+    /// <inheritdoc />
+    public async Task<long> UpdateWorkspaceQuotaAsync(string userId, long quotaLimitBytes, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<UpdateWorkspaceQuota, UpdateWorkspaceQuotaResponse>(requestId,
+            MessageType.UpdateWorkspaceQuota, MessageType.UpdateWorkspaceQuotaResponse,
+            session => new UpdateWorkspaceQuota(requestId, session!, userId, quotaLimitBytes), true, cancellationToken).ConfigureAwait(false);
+        return response.QuotaLimitBytes;
+    }
+
     public async Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default)
     {
         var requestId = Guid.NewGuid().ToString("D");

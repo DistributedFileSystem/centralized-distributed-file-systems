@@ -16,39 +16,37 @@
                     </Border>
                     <StackPanel Spacing="6">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="DFS Vault" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF" />
+                            <TextBlock Text="StrataFS" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF" />
                             <Border Background="#2A171C" BorderBrush="#E21E26" BorderThickness="1" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
                                 <TextBlock Text="ENTERPRISE" FontSize="10" FontWeight="Bold" Foreground="#FCA5A5" />
                             </Border>
                         </StackPanel>
-                        <TextBlock Text="Centralized Distributed File System · Console v2.0"
-                                   FontSize="13" Foreground="#94A3B8" />
                     </StackPanel>
                 </StackPanel>
 
                 <!-- Architecture Highlights -->
                 <StackPanel Grid.Row="1" VerticalAlignment="Center" Spacing="16" Margin="0,24,0,24">
-                    <TextBlock Text="ENTERPRISE CLOUD ARCHITECTURE"
+                    <TextBlock Text="CAM KẾT DỊCH VỤ"
                                FontSize="11" FontWeight="Bold" Foreground="#64748B" LetterSpacing="1.2" />
 
                     <Border Background="#182032" BorderBrush="#263147" BorderThickness="1" CornerRadius="10" Padding="16,14">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Raft 3-Node HA Metadata Quorum" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" />
-                            <TextBlock Text="Automatic leader election &amp; linearizable SQLite state replication." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+                            <TextBlock Text="High Availability" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                            <TextBlock Text="Sẵn sàng liên tục 24/7 với cơ chế tự động chuyển đổi dự phòng không gián đoạn." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
 
                     <Border Background="#182032" BorderBrush="#263147" BorderThickness="1" CornerRadius="10" Padding="16,14">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="3x Chunk Replication Data Plane" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" />
-                            <TextBlock Text="SHA-256 verified distributed storage across 5 Data Servers." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+                            <TextBlock Text="Data Integrity &amp; Redundancy" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                            <TextBlock Text="Nhân bản dữ liệu đa nút và kiểm chứng toàn vẹn đầu-cuối bằng SHA-256." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
 
                     <Border Background="#182032" BorderBrush="#263147" BorderThickness="1" CornerRadius="10" Padding="16,14">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Org · Workspace · File RBAC" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" />
-                            <TextBlock Text="Multi-tenant organizations, groups, custom roles &amp; strict PDP enforcement." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+                            <TextBlock Text="Zero-Trust Access &amp; Audit" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                            <TextBlock Text="Phân quyền chặt chẽ theo tổ chức, nhóm, vai trò cùng nhật ký kiểm toán bất biến." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -56,8 +54,6 @@
                 <!-- Bottom Accent -->
                 <StackPanel Grid.Row="2" Spacing="8">
                     <Border Height="2" Background="#E21E26" Width="48" HorizontalAlignment="Left" CornerRadius="1" />
-                    <TextBlock Text="Enterprise Storage Console · Classic UI preserved"
-                               FontSize="11" Foreground="#64748B" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -93,9 +89,25 @@
                     VerticalAlignment="Center"
                     BoxShadow="0 10 30 0 #140F172A">
                 <StackPanel Spacing="18" Width="368">
+                    <!-- Mode Switcher: Đăng nhập / Đăng ký -->
+                    <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="3">
+                        <Grid ColumnDefinitions="*,*">
+                            <Button Grid.Column="0" Content="Đăng nhập"
+                                    Command="{Binding SwitchToLoginModeCommand}"
+                                    Background="{Binding LoginTabBg}" Foreground="{Binding LoginTabFg}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                    Height="34" CornerRadius="6" FontSize="12" FontWeight="Bold" BorderThickness="0" Cursor="Hand" />
+                            <Button Grid.Column="1" Content="Đăng ký"
+                                    Command="{Binding SwitchToRegisterModeCommand}"
+                                    Background="{Binding RegisterTabBg}" Foreground="{Binding RegisterTabFg}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                    Height="34" CornerRadius="6" FontSize="12" FontWeight="Bold" BorderThickness="0" Cursor="Hand" />
+                        </Grid>
+                    </Border>
+
                     <StackPanel Spacing="4">
-                        <TextBlock Text="Sign in to Console" FontSize="22" FontWeight="Bold" Foreground="#0F172A" />
-                        <TextBlock Text="Đăng nhập vào hệ thống lưu trữ phân tán doanh nghiệp" FontSize="12" Foreground="#64748B" />
+                        <TextBlock Text="{Binding CardTitle}" FontSize="21" FontWeight="Bold" Foreground="#0F172A" />
+                        <TextBlock Text="{Binding CardSubtitle}" FontSize="12" Foreground="#64748B" TextWrapping="Wrap" />
                     </StackPanel>
 
                     <!-- Error Banner -->
@@ -118,7 +130,7 @@
                     <StackPanel Spacing="6">
                         <TextBlock Text="TÊN ĐĂNG NHẬP" FontSize="11" FontWeight="Bold" Foreground="#475569" LetterSpacing="0.5" />
                         <TextBox Text="{Binding Username, Mode=TwoWay}"
-                                 PlaceholderText="admin, user1, user2..."
+                                 PlaceholderText="Nhập tên đăng nhập"
                                  Height="40" VerticalContentAlignment="Center" CornerRadius="8" BorderBrush="#CBD5E1" Padding="12,0" FontSize="13" />
                     </StackPanel>
 
@@ -135,18 +147,39 @@
                                     Content="{Binding RevealButtonText}"
                                     Command="{Binding TogglePasswordRevealCommand}"
                                     Height="40" Padding="14,0" CornerRadius="0,8,8,0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                     Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="0,1,1,1"
                                     FontSize="12" FontWeight="SemiBold" Cursor="Hand" />
                         </Grid>
                     </StackPanel>
 
-                    <!-- Primary Enterprise Crimson Sign-In Button -->
-                    <Button Content="ĐĂNG NHẬP HỆ THỐNG"
+                    <!-- Confirm Password (Register mode only) -->
+                    <StackPanel Spacing="6" IsVisible="{Binding IsRegisterMode}">
+                        <TextBlock Text="XÁC NHẬN MẬT KHẨU" FontSize="11" FontWeight="Bold" Foreground="#475569" LetterSpacing="0.5" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding ConfirmPassword, Mode=TwoWay}"
+                                     PasswordChar="{Binding ConfirmPasswordChar}"
+                                     PlaceholderText="Nhập lại mật khẩu để xác nhận"
+                                     Height="40" VerticalContentAlignment="Center" CornerRadius="8,0,0,8" BorderBrush="#CBD5E1" Padding="12,0" FontSize="13" />
+                            <Button Grid.Column="1"
+                                    Content="{Binding ConfirmRevealButtonText}"
+                                    Command="{Binding ToggleConfirmPasswordRevealCommand}"
+                                    Height="40" Padding="14,0" CornerRadius="0,8,8,0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                    Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="0,1,1,1"
+                                    FontSize="12" FontWeight="SemiBold" Cursor="Hand" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Primary Action Button -->
+                    <Button Content="{Binding PrimaryActionText}"
                             IsDefault="True"
-                            Command="{Binding LoginCommand}"
+                            Command="{Binding SubmitAuthCommand}"
                             IsEnabled="{Binding !IsBusy}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center"
                             Height="44"
                             Margin="0,6,0,0"
                             Background="#E21E26"
@@ -159,9 +192,6 @@
             </Border>
 
             <!-- Footer -->
-            <TextBlock Grid.Row="2"
-                       Text="Encrypted Session Auth · Role-Based Access Control (Org / WS / File) · Ready"
-                       HorizontalAlignment="Center" FontSize="11" Foreground="#94A3B8" />
         </Grid>
     </Grid>
 </UserControl>

@@ -18,11 +18,11 @@ public sealed class RoleEditorViewModel : ViewModelBase
         // System Scope Permissions (6)
         (Permission.UserManage, "Tạo, khóa, mở khóa và đặt lại mật khẩu người dùng", RoleScope.System),
         (Permission.GroupManage, "Tạo nhóm và thêm/xóa thành viên trong nhóm", RoleScope.System),
-        (Permission.RoleManage, "Tạo và chỉnh sửa vai trò tùy chỉnh (Custom Roles)", RoleScope.System),
+        (Permission.RoleManage, "Tạo và chỉnh sửa vai trò tùy chỉnh", RoleScope.System),
         (Permission.ClusterView, "Xem trạng thái cụm Metadata & Data Servers", RoleScope.System),
         (Permission.ClusterManage, "Thao tác quản trị cụm lưu trữ", RoleScope.System),
-        (Permission.AuditView, "Xem nhật ký kiểm toán hệ thống (Audit Log)", RoleScope.System),
-        (Permission.OrgManage, "Tạo, xóa và quản trị toàn bộ tổ chức (Organization)", RoleScope.System),
+        (Permission.AuditView, "Xem nhật ký kiểm toán hệ thống", RoleScope.System),
+        (Permission.OrgManage, "Tạo, xóa và quản trị toàn bộ tổ chức", RoleScope.System),
         (Permission.OrgMemberManage, "Thêm/xóa thành viên trong tổ chức", RoleScope.Organization),
         (Permission.OrgWorkspaceManage, "Quản lý thư mục & workspace thuộc tổ chức", RoleScope.Organization),
         (Permission.OrgAuditView, "Xem nhật ký kiểm toán của tổ chức", RoleScope.Organization),
@@ -39,10 +39,12 @@ public sealed class RoleEditorViewModel : ViewModelBase
     ];
 
     private readonly IDfsClient _client;
-    private readonly bool _canManageRoles;
+    private bool _canManageRoles;
+    private readonly bool _canManageSystemRoles;
     private string _searchQuery = "";
     private UiRoleItem? _selectedRole;
     private bool _isBusy;
+    private bool _isRoleDetailModalOpen;
     private bool _hasUnsavedChanges;
     private bool _loadFailed;
     private string _statusMessage = "";
@@ -106,10 +108,30 @@ public sealed class RoleEditorViewModel : ViewModelBase
     }
 
     public bool CanManageRoles => _canManageRoles;
+    public bool CanManageSystemRoles => _canManageSystemRoles;
     public bool IsReadOnlyRoleMode => !_canManageRoles;
     public bool CanCreateRole => _canManageRoles && !IsBusy;
+    public bool IsRoleDetailModalOpen
+    {
+        get => _isRoleDetailModalOpen;
+        set => SetProperty(ref _isRoleDetailModalOpen, value);
+    }
+    public int CheckedRolesCount => Roles.Count(r => r.IsSelected);
+    public bool HasCheckedRoles => Roles.Any(r => r.IsSelected);
+    public string CheckedRolesSummary => $"Đã chọn {CheckedRolesCount} vai trò";
     public bool HasSelectedRole => _selectedRole != null;
-    public bool CanEditSelectedRole => _canManageRoles && _selectedRole != null && !_selectedRole.BuiltIn;
+    public bool CanEditSelectedRole => _canManageRoles && _selectedRole != null && !_selectedRole.BuiltIn && (_canManageSystemRoles || _selectedRole.Scope == RoleScope.Item);
+    public void EnableItemRoleManagement(bool enabled)
+    {
+        var effective = _canManageSystemRoles || enabled;
+        if (_canManageRoles == effective) return;
+        _canManageRoles = effective;
+        OnPropertyChanged(nameof(CanManageRoles));
+        OnPropertyChanged(nameof(IsReadOnlyRoleMode));
+        OnPropertyChanged(nameof(CanCreateRole));
+        OnPropertyChanged(nameof(CanEditSelectedRole));
+        RebuildVisiblePermissions();
+    }
     public string SelectedRoleTitle => _selectedRole?.Name ?? "Chưa chọn vai trò";
     public string SelectedRoleMeta => _selectedRole == null
         ? ""
@@ -117,8 +139,8 @@ public sealed class RoleEditorViewModel : ViewModelBase
     public string SelectedRoleScopeHint => _selectedRole == null
         ? "Chọn một vai trò bên trái để xem hoặc chỉnh sửa quyền."
         : _selectedRole.Scope == RoleScope.System
-            ? "Vai trò phạm vi hệ thống (System) chỉ áp dụng các quyền quản trị toàn hệ thống (6 quyền)."
-            : "Vai trò phạm vi tài nguyên (Item) chỉ áp dụng các quyền trên thư mục và tệp tin (8 quyền).";
+            ? "Vai trò mặc định chỉ xem · Nhấn Nhân bản tùy chỉnh hoặc Tạo vai trò mới để tự do chọn bộ quyền Hệ thống."
+            : "Vai trò mặc định chỉ xem · Nhấn Nhân bản tùy chỉnh hoặc Tạo vai trò mới để tự do chọn bộ quyền Tài nguyên.";
 
     public bool HasVisibleRoles => FilteredRoles.Any();
     public bool IsLoadErrorEmptyState => _loadFailed && Roles.Count == 0 && !IsBusy;
@@ -269,6 +291,10 @@ public sealed class RoleEditorViewModel : ViewModelBase
     public ICommand SaveRolePermissionsCommand { get; }
     public ICommand ResetSelectionCommand { get; }
     public ICommand OpenCreateRoleDialogCommand { get; }
+    public ICommand CloneSelectedRoleCommand { get; }
+    public ICommand InspectRoleCommand { get; }
+    public ICommand CloseRoleDetailModalCommand { get; }
+    public ICommand ClearRoleSelectionCommand { get; }
     public ICommand ConfirmCreateRoleCommand { get; }
     public ICommand CancelCreateRoleDialogCommand { get; }
     public ICommand DismissStatusCommand { get; }
@@ -281,8 +307,9 @@ public sealed class RoleEditorViewModel : ViewModelBase
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _canManageRoles = canManageRoles;
+        _canManageSystemRoles = canManageRoles;
 
-        RefreshCommand = new RelayCommand(async () =>
+        RefreshCommand = new AsyncRelayCommand(async () =>
         {
             if (_hasUnsavedChanges)
             {
@@ -294,7 +321,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
             }
             await LoadRolesAsync();
         });
-        SaveRolePermissionsCommand = new RelayCommand(async () => await SaveRolePermissionsAsync());
+        SaveRolePermissionsCommand = new AsyncRelayCommand(async () => await SaveRolePermissionsAsync());
         ResetSelectionCommand = new RelayCommand(() =>
         {
             RebuildVisiblePermissions();
@@ -316,7 +343,37 @@ public sealed class RoleEditorViewModel : ViewModelBase
             OpenCreateRoleDialogInternal();
         });
 
-        ConfirmCreateRoleCommand = new RelayCommand(async () => await ConfirmCreateRoleAsync());
+        InspectRoleCommand = new RelayCommand(param =>
+        {
+            var target = param as UiRoleItem ?? Roles.FirstOrDefault(r => r.IsSelected) ?? SelectedRole;
+            if (target is null) return;
+            SelectedRole = target;
+            IsRoleDetailModalOpen = true;
+        });
+        CloseRoleDetailModalCommand = new RelayCommand(() => IsRoleDetailModalOpen = false);
+        ClearRoleSelectionCommand = new RelayCommand(() =>
+        {
+            foreach (var r in Roles) r.IsSelected = false;
+            NotifyCheckedRolesChanged();
+        });
+        CloneSelectedRoleCommand = new RelayCommand(param =>
+        {
+            var target = param as UiRoleItem ?? Roles.FirstOrDefault(r => r.IsSelected) ?? _selectedRole;
+            if (!_canManageRoles || target is null || IsBusy) return;
+            SelectedRole = target;
+            IsRoleDetailModalOpen = false;
+            OpenCreateRoleDialogInternal();
+            NewRoleName = $"{target.Name} Custom";
+            _newRoleScope = _canManageSystemRoles ? target.Scope : RoleScope.Item;
+            OnPropertyChanged(nameof(IsNewRoleSystemScope));
+            OnPropertyChanged(nameof(IsNewRoleItemScope));
+            RebuildNewRolePermissions();
+            foreach (var perm in NewRolePermissions)
+            {
+                perm.IsChecked = target.Permissions.Contains(perm.Key, StringComparer.Ordinal);
+            }
+        });
+        ConfirmCreateRoleCommand = new AsyncRelayCommand(async () => await ConfirmCreateRoleAsync());
         CancelCreateRoleDialogCommand = new RelayCommand(() =>
         {
             CreateRoleError = "";
@@ -324,8 +381,8 @@ public sealed class RoleEditorViewModel : ViewModelBase
         });
         DismissStatusCommand = new RelayCommand(() => StatusMessage = "");
         ClearSearchCommand = new RelayCommand(() => SearchQuery = "");
-        SaveAndContinueCommand = new RelayCommand(async () => await ExecuteSaveAndContinueAsync());
-        DiscardAndContinueCommand = new RelayCommand(async () => await ExecuteDiscardAndContinueAsync());
+        SaveAndContinueCommand = new AsyncRelayCommand(async () => await ExecuteSaveAndContinueAsync());
+        DiscardAndContinueCommand = new AsyncRelayCommand(async () => await ExecuteDiscardAndContinueAsync());
         CancelPendingNavigationCommand = new RelayCommand(() =>
         {
             _pendingRoleAfterDiscard = null;
@@ -351,7 +408,8 @@ public sealed class RoleEditorViewModel : ViewModelBase
             Roles.Clear();
             foreach (var role in rawRoles)
             {
-                Roles.Add(new UiRoleItem(role));
+                var uiRole = new UiRoleItem(role) { SelectionChanged = NotifyCheckedRolesChanged };
+                Roles.Add(uiRole);
             }
 
             OnPropertyChanged(nameof(FilteredRoles));
@@ -621,6 +679,13 @@ public sealed class RoleEditorViewModel : ViewModelBase
         IsCreateRoleDialogOpen = true;
     }
 
+    private void NotifyCheckedRolesChanged()
+    {
+        OnPropertyChanged(nameof(CheckedRolesCount));
+        OnPropertyChanged(nameof(HasCheckedRoles));
+        OnPropertyChanged(nameof(CheckedRolesSummary));
+    }
+
     private void NotifyEmptyStates()
     {
         OnPropertyChanged(nameof(HasVisibleRoles));
@@ -635,7 +700,7 @@ public sealed class RoleEditorViewModel : ViewModelBase
         if (_selectedRole == null) return;
 
         var activeSet = new HashSet<string>(_selectedRole.Permissions, StringComparer.OrdinalIgnoreCase);
-        var isEnabled = _canManageRoles && !_selectedRole.BuiltIn;
+        var isEnabled = _canManageRoles && !_selectedRole.BuiltIn && (_canManageSystemRoles || _selectedRole.Scope == RoleScope.Item);
 
         foreach (var (key, desc, scope) in AllPermissionCatalog)
         {

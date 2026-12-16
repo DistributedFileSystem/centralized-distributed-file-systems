@@ -19,7 +19,10 @@ namespace Dfs.Consensus;
 /// </summary>
 public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
 {
+    public static readonly TimeSpan DefaultOperationTimeout = TimeSpan.FromSeconds(10);
+
     private readonly RaftClusterOptions _options;
+    private readonly TimeSpan _operationTimeout;
     private readonly IMetadataStateApplier _state;
     private readonly RaftMetadataStateMachine _stateMachine;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
@@ -34,6 +37,16 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _state = stateApplier ?? throw new ArgumentNullException(nameof(stateApplier));
+
+        var operationTimeout = _options.OperationTimeout ?? DefaultOperationTimeout;
+        if (operationTimeout <= TimeSpan.Zero && operationTimeout != Timeout.InfiniteTimeSpan)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                "OperationTimeout must be positive or Timeout.InfiniteTimeSpan.");
+        }
+
+        _operationTimeout = operationTimeout;
 
         Directory.CreateDirectory(_options.WalDirectory);
 
@@ -361,9 +374,11 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
         var payload = CommandCodec.Serialize(command);
 
         var gateAcquired = false;
+        using var timeoutCts = CreateOperationTimeoutCts();
         try
         {
-            await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            using var gateCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+            await _writeGate.WaitAsync(gateCts.Token).ConfigureAwait(false);
             gateAcquired = true;
 
             if (Volatile.Read(ref _disposed) != 0)
@@ -383,7 +398,10 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
                 return CommandResult.Fail(ErrorCode.Unavailable, "RaftMetadataStore is not started or is disposed.");
             }
 
-            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cluster.LeadershipToken);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                cluster.LeadershipToken,
+                timeoutCts.Token);
             var committedBeforeWrite = wal.LastCommittedEntryIndex;
             if (committedBeforeWrite > _state.AppliedSeq())
             {
@@ -404,12 +422,7 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
 
             var commitIndex = wal.LastCommittedEntryIndex;
             await wal.WaitForApplyAsync(commitIndex, linkedCts.Token).ConfigureAwait(false);
-            if (applyTcs.Task.IsCompleted)
-            {
-                return await applyTcs.Task.ConfigureAwait(false);
-            }
-
-            return CommandResult.Ok(_state.AppliedSeq());
+            return await ResolveCommittedResultAsync(applyTcs, committedBeforeWrite, commitIndex).ConfigureAwait(false);
         }
         catch (ObjectDisposedException)
         {
@@ -421,6 +434,13 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            if (timeoutCts.IsCancellationRequested && IsLeader)
+            {
+                return CommandResult.Fail(
+                    ErrorCode.Unavailable,
+                    "Raft write operation timed out while waiting for quorum.");
+            }
+
             return CommandResult.Fail(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
         }
         catch (InvalidOperationException) when (!IsLeader)
@@ -596,6 +616,44 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
         return await _state.GetWorkspacePendingBytesAsync(userId, cancellationToken).ConfigureAwait(false);
     }
 
+    internal async Task<CommandResult> ResolveCommittedResultAsync(
+        TaskCompletionSource<CommandResult> applyTcs,
+        long committedBeforeWrite,
+        long commitIndex)
+    {
+        if (applyTcs.Task.IsCompleted)
+        {
+            return await applyTcs.Task.ConfigureAwait(false);
+        }
+
+        if (commitIndex > committedBeforeWrite &&
+            _stateMachine.TryGetAppliedResult(commitIndex, out var appliedResult))
+        {
+            return appliedResult;
+        }
+
+        var appliedSeq = _state.AppliedSeq();
+        if (appliedSeq > committedBeforeWrite &&
+            _stateMachine.TryGetAppliedResult(appliedSeq, out appliedResult))
+        {
+            return appliedResult;
+        }
+
+        if (!IsLeader)
+        {
+            return CommandResult.Fail(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
+        }
+
+        return CommandResult.Fail(
+            ErrorCode.Unavailable,
+            "Committed command outcome could not be verified on the leader.");
+    }
+
+    private CancellationTokenSource CreateOperationTimeoutCts() =>
+        _operationTimeout == Timeout.InfiniteTimeSpan
+            ? new CancellationTokenSource()
+            : new CancellationTokenSource(_operationTimeout);
+
     private async Task EnsureLinearizableLeaderReadAsync(CancellationToken cancellationToken)
     {
         EnsureLeader();
@@ -606,7 +664,11 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
             throw new DfsException(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
         }
 
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cluster.LeadershipToken);
+        using var timeoutCts = CreateOperationTimeoutCts();
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            cluster.LeadershipToken,
+            timeoutCts.Token);
         try
         {
             await cluster.ApplyReadBarrierAsync(linkedCts.Token).ConfigureAwait(false);
@@ -616,12 +678,23 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
                 await wal.WaitForApplyAsync(committedIndex, linkedCts.Token).ConfigureAwait(false);
             }
         }
+        catch (ObjectDisposedException)
+        {
+            throw new DfsException(ErrorCode.Unavailable, "RaftMetadataStore is disposed.");
+        }
         catch (NotLeaderException)
         {
             throw new DfsException(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            if (timeoutCts.IsCancellationRequested && IsLeader)
+            {
+                throw new DfsException(
+                    ErrorCode.Unavailable,
+                    "Raft read barrier timed out while waiting for quorum.");
+            }
+
             throw new DfsException(ErrorCode.NotLeader, "Not leader.", BuildNotLeaderDetails());
         }
         catch (InvalidOperationException) when (!IsLeader)
@@ -665,7 +738,7 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
         return null;
     }
 
-    private static bool EndpointsEqual(EndPoint a, EndPoint b)
+    internal static bool EndpointsEqual(EndPoint a, EndPoint b)
     {
         if (Equals(a, b))
         {
@@ -674,26 +747,58 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
 
         var (hostA, portA) = NormalizeEndPoint(a);
         var (hostB, portB) = NormalizeEndPoint(b);
-        return portA == portB && string.Equals(hostA, hostB, StringComparison.OrdinalIgnoreCase);
+        return portA == portB &&
+               !string.IsNullOrEmpty(hostA) &&
+               string.Equals(hostA, hostB, StringComparison.OrdinalIgnoreCase);
     }
 
     private static (string Host, int Port) NormalizeEndPoint(EndPoint endpoint) => endpoint switch
     {
-        IPEndPoint ip => (NormalizeHost(ip.Address.IsIPv4MappedToIPv6 ? ip.Address.MapToIPv4().ToString() : ip.Address.ToString()), ip.Port),
+        IPEndPoint ip => (NormalizeIpAddress(ip.Address), ip.Port),
         DnsEndPoint dns => (NormalizeHost(dns.Host), dns.Port),
         _ => (endpoint.ToString() ?? string.Empty, -1),
     };
 
-    private static string NormalizeHost(string host)
+    internal static string NormalizeHost(string host)
     {
-        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(host, "::1", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(host, "[::1]", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = host.Trim();
+        if (trimmed.Length >= 2 && trimmed[0] == '[' && trimmed[^1] == ']')
+        {
+            trimmed = trimmed[1..^1].Trim();
+        }
+
+        if (IPAddress.TryParse(trimmed, out var parsedIp))
+        {
+            return NormalizeIpAddress(parsedIp);
+        }
+
+        trimmed = trimmed.TrimEnd('.');
+        if (string.Equals(trimmed, "localhost", StringComparison.OrdinalIgnoreCase))
         {
             return "127.0.0.1";
         }
 
-        return host;
+        return trimmed.ToLowerInvariant();
+    }
+
+    private static string NormalizeIpAddress(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        if (address.Equals(IPAddress.Loopback) || address.Equals(IPAddress.IPv6Loopback))
+        {
+            return "127.0.0.1";
+        }
+
+        return address.ToString();
     }
 
     private RaftCluster.TcpConfiguration BuildClusterConfiguration()

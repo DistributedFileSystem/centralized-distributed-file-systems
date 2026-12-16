@@ -24,4 +24,5 @@ public sealed record RaftClusterOptions(
     int UpperElectionTimeoutMs = 300,
     double HeartbeatThreshold = 0.5,
     string? SnapshotDirectory = null,
-    int SnapshotIntervalOps = 100);
+    int SnapshotIntervalOps = 100,
+    TimeSpan? OperationTimeout = null);

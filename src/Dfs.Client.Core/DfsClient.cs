@@ -917,6 +917,64 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     }
 
     /// <inheritdoc />
+    /// <inheritdoc />
+    public async Task<UserRef> RegisterAsync(string username, string password, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<RegisterUser, RegisterUserResponse>(requestId,
+            MessageType.RegisterUser, MessageType.RegisterUserResponse,
+            _ => new RegisterUser(requestId, username, password), false, cancellationToken).ConfigureAwait(false);
+        return response.User;
+    }
+
+    /// <inheritdoc />
+    public async Task<long> UpdateWorkspaceQuotaAsync(string userId, long quotaLimitBytes, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<UpdateWorkspaceQuota, UpdateWorkspaceQuotaResponse>(requestId,
+            MessageType.UpdateWorkspaceQuota, MessageType.UpdateWorkspaceQuotaResponse,
+            session => new UpdateWorkspaceQuota(requestId, session!, userId, quotaLimitBytes), true, cancellationToken).ConfigureAwait(false);
+        return response.QuotaLimitBytes;
+    }
+
+    public async Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<CreateOrganization, CreateOrganizationResponse>(requestId,
+            MessageType.CreateOrganization, MessageType.CreateOrganizationResponse,
+            session => new CreateOrganization(requestId, session!, name, slug), true, cancellationToken).ConfigureAwait(false);
+        return response.Organization;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<ListOrganizations, ListOrganizationsResponse>(requestId,
+            MessageType.ListOrganizations, MessageType.ListOrganizationsResponse,
+            session => new ListOrganizations(requestId, session!), true, cancellationToken).ConfigureAwait(false);
+        return response.Organizations;
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteOrganizationAsync(string organizationId, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        await SendAndReceiveAsync<DeleteOrganization, DeleteOrganizationResponse>(requestId,
+            MessageType.DeleteOrganization, MessageType.DeleteOrganizationResponse,
+            session => new DeleteOrganization(requestId, session!, organizationId), true, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid().ToString("D");
+        await SendAndReceiveAsync<SetOrganizationMember, SetOrganizationMemberResponse>(requestId,
+            MessageType.SetOrganizationMember, MessageType.SetOrganizationMemberResponse,
+            session => new SetOrganizationMember(requestId, session!, organizationId, userId, member), true, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default)
     {
         var requestId = Guid.NewGuid().ToString("D");
@@ -1031,6 +1089,41 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             session => new ListAudit(requestId, session!, from, to, userId, limit),
             requiresSession: true, cancellationToken).ConfigureAwait(false);
         return response.Entries;
+    }
+
+    /// <inheritdoc />
+    public async Task<WorkspaceInfo> GetWorkspaceInfoAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<GetWorkspaceInfo, GetWorkspaceInfoResponse>(
+            requestId, MessageType.GetWorkspaceInfo, MessageType.GetWorkspaceInfoResponse,
+            session => new GetWorkspaceInfo(requestId, session!),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+        return response.Workspace;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SharedFolderInfo>> ListSharedWithMeAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var requestId = Guid.NewGuid().ToString("D");
+        var response = await SendAndReceiveAsync<ListSharedWithMe, ListSharedWithMeResponse>(
+            requestId, MessageType.ListSharedWithMe, MessageType.ListSharedWithMeResponse,
+            session => new ListSharedWithMe(requestId, session!),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
+        return response.Items;
+    }
+
+    /// <inheritdoc />
+    public async Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var requestId = Guid.NewGuid().ToString("D");
+        return await SendAndReceiveAsync<ListShareTargets, ListShareTargetsResponse>(
+            requestId, MessageType.ListShareTargets, MessageType.ListShareTargetsResponse,
+            session => new ListShareTargets(requestId, session!),
+            requiresSession: true, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task EnsureConnectedInternalAsync(CancellationToken cancellationToken)

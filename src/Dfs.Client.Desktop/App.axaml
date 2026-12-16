@@ -4,6 +4,36 @@
              RequestedThemeVariant="Light">
              <!-- Force Light ThemeVariant so native controls stay consistent with light card surfaces across Windows/Linux. -->
 
+    <Application.Resources>
+        <!-- Crisp 24x24 geometric vector icons (Lucide / Material style) -->
+        <StreamGeometry x:Key="IconFolder">M3,6 A2,2 0 0,1 5,4 H9.6 L11.6,6 H19 A2,2 0 0,1 21,8 V18 A2,2 0 0,1 19,20 H5 A2,2 0 0,1 3,18 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconFolderPlus">M3,6 A2,2 0 0,1 5,4 H9.6 L11.6,6 H19 A2,2 0 0,1 21,8 V18 A2,2 0 0,1 19,20 H5 A2,2 0 0,1 3,18 Z M12,10 V16 M9,13 H15</StreamGeometry>
+        <StreamGeometry x:Key="IconFile">M6,2 H14 L20,8 V20 A2,2 0 0,1 18,22 H6 A2,2 0 0,1 4,20 V4 A2,2 0 0,1 6,2 Z M13,3.5 V9 H18.5</StreamGeometry>
+        <StreamGeometry x:Key="IconUpload">M12,3 L7,8 H10.5 V15 H13.5 V8 H17 Z M5,18 H19 V20 H5 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconDownload">M12,16 L7,11 H10.5 V4 H13.5 V11 H17 Z M5,18 H19 V20 H5 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconArrowUp">M12,4 L5,11 L6.4,12.4 L11,7.8 V20 H13 V7.8 L17.6,12.4 L19,11 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconRefresh">M17.65,6.35 A7.95,7.95 0 0,0 12,4 A8,8 0 1,0 19.73,14 H17.65 A6,6 0 1,1 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 H20 V4 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconHistory">M13,3 A9,9 0 0,0 4,12 H1 L4.89,15.89 L4.96,16.03 L9,12 H6 A7,7 0 1,1 8.05,16.95 L6.63,18.37 A9,9 0 1,0 13,3 Z M12,8 V13 L16.28,15.54 L17,14.33 L13.5,12.25 V8 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconLayers">M12,2 L2,7 L12,12 L22,7 Z M2,12 L12,17 L22,12 M2,17 L12,22 L22,17</StreamGeometry>
+        <StreamGeometry x:Key="IconEdit">M3,17.25 V21 H6.75 L17.81,9.94 L14.06,6.19 Z M20.71,7.04 A1,1 0 0,0 20.71,5.63 L18.37,3.29 A1,1 0 0,0 16.96,3.29 L15.13,5.12 L18.88,8.87 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconMove">M10,4 H4 A2,2 0 0,0 2,6 V18 A2,2 0 0,0 4,20 H20 A2,2 0 0,0 22,18 V8 A2,2 0 0,0 20,6 H12 Z M14,13 H8 V11 H14 V8.5 L18,12 L14,15.5 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconTrash">M6,19 A2,2 0 0,0 8,21 H16 A2,2 0 0,0 18,19 V7 H6 Z M19,4 H15.5 L14.5,3 H9.5 L8.5,4 H5 V6 H19 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconTransfer">M16,17.01 V10 H14 V17.01 H11 L15,21 L19,17.01 Z M9,3 L5,6.99 H8 V14 H10 V6.99 H13 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconUser">M12,12 A4,4 0 1,0 12,4 A4,4 0 0,0 12,12 Z M4,20 C4,16.69 7.58,14 12,14 C16.42,14 20,16.69 20,20 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconLogout">M10,17 L15,12 L10,7 V10 H3 V14 H10 Z M19,3 H12 V5 H19 V19 H12 V21 H19 A2,2 0 0,0 21,19 V5 A2,2 0 0,0 19,3 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconAlert">M1,21 H23 L12,2 Z M13,18 H11 V16 H13 Z M13,14 H11 V10 H13 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconInfo">M12,2 A10,10 0 1,0 12,22 A10,10 0 0,0 12,2 Z M13,17 H11 V11 H13 Z M13,9 H11 V7 H13 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconShield">M12,2 L4,5 V11 C4,16.55 7.41,21.74 12,23 C16.59,21.74 20,16.55 20,11 V5 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconSearch">M15.5,14 H14.71 L14.43,13.73 A6.5,6.5 0 1,0 13.73,14.43 L14,14.71 V15.5 L19,20.49 L20.49,19 Z M9.5,14 A4.5,4.5 0 1,1 14,9.5 A4.5,4.5 0 0,1 9.5,14 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconClose">M19,6.41 L17.59,5 L12,10.59 L6.41,5 L5,6.41 L10.59,12 L5,17.59 L6.41,19 L12,13.41 L17.59,19 L19,17.59 L13.41,12 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconUsers">M16,11 A3,3 0 1,0 16,5 A3,3 0 0,0 16,11 Z M8,11 A3,3 0 1,0 8,5 A3,3 0 0,0 8,11 Z M8,13 C5.67,13 1,14.17 1,16.5 V19 H15 V16.5 C15,14.17 10.33,13 8,13 Z M16,13 C15.71,13 15.38,13.02 15.03,13.05 C16.19,13.89 17,15.02 17,16.5 V19 H23 V16.5 C23,14.17 18.33,13 16,13 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconServer">M4,4 H20 A1,1 0 0,1 21,5 V9 A1,1 0 0,1 20,10 H4 A1,1 0 0,1 3,9 V5 A1,1 0 0,1 4,4 Z M4,14 H20 A1,1 0 0,1 21,15 V19 A1,1 0 0,1 20,20 H4 A1,1 0 0,1 3,19 V15 A1,1 0 0,1 4,14 Z M6,6 V8 H8 V6 Z M6,16 V18 H8 V16 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconAudit">M14,2 H6 A2,2 0 0,0 4,4 V20 A2,2 0 0,0 6,22 H18 A2,2 0 0,0 20,20 V8 Z M13,9 V3.5 L18.5,9 Z M8,13 H16 V15 H8 Z M8,17 H13 V19 H8 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconFlame">M12,2 C12,2 7,7.2 7,12.5 A5,5 0 0,0 17,12.5 C17,9.6 15.2,7.1 14,5.8 C13.8,7.6 12.7,8.8 11.7,9.2 C12.4,7.4 12.6,4.6 12,2 Z M12,19 A3,3 0 0,1 9,16 C9,14.2 10.6,12.7 12,11.5 C13.4,12.7 15,14.2 15,16 A3,3 0 0,1 12,19 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconOrg">M3,21 H21 V19 H19 V5 A2,2 0 0,0 17,3 H7 A2,2 0 0,0 5,5 V19 H3 Z M9,7 H11 V9 H9 Z M13,7 H15 V9 H13 Z M9,11 H11 V13 H9 Z M13,11 H15 V13 H13 Z M10,19 V15 H14 V19 Z</StreamGeometry>
+        <StreamGeometry x:Key="IconWrench">M22.7,19 L13.6,9.9 C14.5,7.6 14,4.9 12.1,3 C10.1,1 7.1,0.6 4.7,1.7 L9,6 L6,9 L1.6,4.7 C0.4,7.1 0.9,10.1 2.9,12.1 C4.8,14 7.5,14.5 9.8,13.6 L18.9,22.7 C19.3,23.1 19.9,23.1 20.3,22.7 L22.6,20.4 C23.1,20 23.1,19.3 22.7,19 Z</StreamGeometry>
+    </Application.Resources>
+
     <Application.Styles>
         <FluentTheme />
     </Application.Styles>

@@ -397,14 +397,11 @@ public sealed class AuditLogViewModelTests
     }
 
     [Theory]
-    [InlineData(0, true, false, false, true)]   // Admin + auto -> AdminShell
-    [InlineData(2, true, false, false, true)]   // Admin + admin -> AdminShell
-    [InlineData(0, false, true, false, true)]   // Auditor + auto -> AdminShell (Audit view)
-    [InlineData(2, false, true, false, true)]   // Auditor + admin -> AdminShell (Audit view)
-    [InlineData(0, false, false, false, false)] // Regular user + auto -> UserShell
-    [InlineData(2, false, false, false, false)] // Regular user + admin -> UserShell (blocked from AdminShell)
+    [InlineData(true, false, false, true)]   // Admin -> AdminShell
+    [InlineData(false, true, false, true)]   // Auditor -> AdminShell (Audit view)
+    [InlineData(false, false, true, true)]   // ClusterView only -> AdminShell
+    [InlineData(false, false, false, false)] // Regular user -> UserShell
     public async Task MainViewModel_LoginRouting_EnforcesPermissionsForAdminAuditorAndRegularUser(
-        int modeIndex,
         bool isAdmin,
         bool isAuditor,
         bool hasClusterOnly,
@@ -441,7 +438,6 @@ public sealed class AuditLogViewModelTests
         using var mainVm = new MainViewModel(stub);
         mainVm.LoginVm.Username = "tester";
         mainVm.LoginVm.Password = "pass";
-        mainVm.LoginVm.SelectedModeIndex = modeIndex;
 
         await ((AsyncRelayCommand)mainVm.LoginVm.LoginCommand).ExecuteAsync(null);
 
@@ -486,6 +482,10 @@ public sealed class AuditLogViewModelTests
         public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken ct = default) => onListUsers is not null ? onListUsers() : inner.ListUsersAsync(ct);
         public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken ct = default) => inner.SetUserDisabledAsync(userId, disabled, ct);
         public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken ct = default) => inner.ResetPasswordAsync(userId, newPassword, ct);
+    public Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<OrganizationInfo>>([]);
+    public Task DeleteOrganizationAsync(string organizationId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken ct = default) => inner.CreateGroupAsync(name, ct);
         public Task DeleteGroupAsync(string groupId, CancellationToken ct = default) => inner.DeleteGroupAsync(groupId, ct);
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken ct = default) => inner.ListGroupsAsync(ct);
@@ -499,5 +499,8 @@ public sealed class AuditLogViewModelTests
         public Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken ct = default) => inner.ClusterStatusAsync(ct);
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken ct = default) => inner.ClusterStatusDetailsAsync(ct);
         public Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken ct = default) => inner.GetReplicationStatusAsync(fileId, version, ct);
+        public Task<WorkspaceInfo> GetWorkspaceInfoAsync(CancellationToken ct = default) => inner.GetWorkspaceInfoAsync(ct);
+        public Task<IReadOnlyList<SharedFolderInfo>> ListSharedWithMeAsync(CancellationToken ct = default) => inner.ListSharedWithMeAsync(ct);
+        public Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken ct = default) => inner.ListShareTargetsAsync(ct);
     }
 }

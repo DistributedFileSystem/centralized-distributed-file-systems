@@ -185,4 +185,61 @@ public interface IDfsClient
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The <see cref="ReplicationStatusResponse"/> containing file and chunk replica status.</returns>
     Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken cancellationToken = default);
+
+    /// <summary>Gets the current user's isolated workspace root and storage quota usage.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The workspace root and quota metrics.</returns>
+    Task<WorkspaceInfo> GetWorkspaceInfoAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Lists items shared with the current user outside their home workspace.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Accessible shared items with effective roles and owner usernames.</returns>
+    Task<IReadOnlyList<SharedFolderInfo>> ListSharedWithMeAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Lists active users and groups available as targets when sharing a folder.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Lightweight user and group references.</returns>
+    Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Creates a multi-tenant organization and its <c>/orgs/&lt;slug&gt;</c> root folder.</summary>
+    /// <param name="name">Display name of the organization.</param>
+    /// <param name="slug">Unique slug (lowercase letters, digits, hyphens).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The created organization.</returns>
+    Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default);
+
+    /// <summary>Lists organizations visible to the signed-in user.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Organizations.</returns>
+    Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes an organization.</summary>
+    /// <param name="organizationId">Id of the organization.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Completed task.</returns>
+    Task DeleteOrganizationAsync(string organizationId, CancellationToken cancellationToken = default);
+
+    /// <summary>Adds or removes a user in an organization.</summary>
+    /// <param name="organizationId">Id of the organization.</param>
+    /// <param name="userId">Id of the user.</param>
+    /// <param name="member">True to add, false to remove.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Completed task.</returns>
+    Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default);
+
+    /// <summary>Registers a new user account without requiring an admin session.</summary>
+    /// <param name="username">Desired username.</param>
+    /// <param name="password">Desired password.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The created user reference.</returns>
+    Task<UserRef> RegisterAsync(string username, string password, CancellationToken cancellationToken = default) =>
+        Task.FromException<UserRef>(new NotSupportedException("Self-service registration is not supported by this client."));
+
+    /// <summary>Updates the storage quota for a user workspace, or the default quota when <paramref name="userId"/> is <c>__default__</c>.</summary>
+    /// <param name="userId">Target user id or <c>__default__</c>.</param>
+    /// <param name="quotaLimitBytes">Quota limit in bytes (0 for unlimited).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The applied quota limit in bytes.</returns>
+    Task<long> UpdateWorkspaceQuotaAsync(string userId, long quotaLimitBytes, CancellationToken cancellationToken = default) =>
+        Task.FromException<long>(new NotSupportedException("Workspace quota updates are not supported by this client."));
 }

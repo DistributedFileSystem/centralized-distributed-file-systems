@@ -131,12 +131,12 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
     }
 
     public string MetadataSectionSubtitle => MetadataNodes.Count > 0
-        ? $"Cụm Raft {MetadataNodes.Count} Metadata Nodes (Quorum {(MetadataNodes.Count / 2) + 1}/{MetadataNodes.Count})"
+        ? $"Đang giám sát {MetadataNodes.Count} Metadata Servers và {DataServers.Count} Data Servers"
         : "Chế độ Stage 1 (1 Metadata Server)";
 
     public string ChunksSubtitle => HasMetadataNodes
-        ? "Phân tán đa bản sao (Stage 2)"
-        : "1 bản sao / chunk (Stage 1)";
+        ? "Tổng bản sao khối dữ liệu"
+        : "Tổng khối dữ liệu (Stage 1)";
 
     public bool HasQuorumWarning
     {
@@ -259,7 +259,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
     public string StorageBarColor => ClusterUsagePercent >= 90.0 ? "#DC2626" : ClusterUsagePercent >= 80.0 ? "#D97706" : "#0284C7";
 
     public string StorageSummaryText => _totalCapacityBytes > 0
-        ? $"{UiDataServerItem.FormatStorageBytes(_totalFreeBytes)} khả dụng / {UiDataServerItem.FormatStorageBytes(_totalCapacityBytes)} tổng"
+        ? $"{UiDataServerItem.FormatStorageBytes(_totalFreeBytes)} / {UiDataServerItem.FormatStorageBytes(_totalCapacityBytes)} trống"
         : "--";
 
     public int TotalChunksCount
@@ -287,7 +287,7 @@ public sealed class ClusterStatusViewModel : ViewModelBase, IDisposable
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _onOpenRepairProgress = onOpenRepairProgress;
 
-        RefreshCommand = new RelayCommand(async () =>
+        RefreshCommand = new AsyncRelayCommand(async () =>
         {
             var scope = AcquireActiveSession();
             if (scope is not null)

@@ -19,6 +19,13 @@ using CreateRoleRequest = Dfs.Shared.Messages.CreateRole;
 using CreateUserCommand = Dfs.Shared.Commands.CreateUser;
 using CreateUserRequest = Dfs.Shared.Messages.CreateUser;
 using CreateGroupCommand = Dfs.Shared.Commands.CreateGroup;
+using CreateOrganizationCommand = Dfs.Shared.Commands.CreateOrganization;
+using DeleteOrganizationCommand = Dfs.Shared.Commands.DeleteOrganization;
+using SetOrganizationMemberCommand = Dfs.Shared.Commands.SetOrganizationMember;
+using CreateOrganizationRequest = Dfs.Shared.Messages.CreateOrganization;
+using ListOrganizationsRequest = Dfs.Shared.Messages.ListOrganizations;
+using DeleteOrganizationRequest = Dfs.Shared.Messages.DeleteOrganization;
+using SetOrganizationMemberRequest = Dfs.Shared.Messages.SetOrganizationMember;
 using CreateGroupRequest = Dfs.Shared.Messages.CreateGroup;
 using DeleteGroupCommand = Dfs.Shared.Commands.DeleteGroup;
 using DeleteGroupRequest = Dfs.Shared.Messages.DeleteGroup;
@@ -730,10 +737,27 @@ public sealed class MetadataServerHost : IAsyncDisposable
                 {
                     var request = FrameSerialization.DeserializeJson<ListUsers>(frame.Payload);
                     RequireRequestId(request.RequestId);
-                    await RequireAdminPermissionAsync(request.Session, Permission.UserManage, null, cancellationToken).ConfigureAwait(false);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var canManageUsers = (await _authorizer.AuthorizeAsync(actor.Id, Permission.UserManage, null, cancellationToken).ConfigureAwait(false)).Allowed;
                     var users = await Store.ListUsersAsync(cancellationToken).ConfigureAwait(false);
+                    List<UserInfo> visibleUsers;
+                    if (canManageUsers)
+                    {
+                        visibleUsers = users.ToList();
+                    }
+                    else
+                    {
+                        visibleUsers = [];
+                        foreach (var u in users)
+                        {
+                            if (u.Disabled) continue;
+                            if (await AuthorizationPathResolver.IsSystemAdminAsync(Store, u.Id, cancellationToken).ConfigureAwait(false))
+                                continue;
+                            visibleUsers.Add(new UserInfo(u.Id, u.Username, false, []));
+                        }
+                    }
                     await FrameCodec.WriteMessageAsync(stream, MessageType.ListUsersResponse,
-                        new ListUsersResponse(request.RequestId, new ValueList<UserInfo>(users)), cancellationToken).ConfigureAwait(false);
+                        new ListUsersResponse(request.RequestId, new ValueList<UserInfo>(visibleUsers)), cancellationToken).ConfigureAwait(false);
                     return;
                 }
                 case MessageType.SetUserDisabled:
@@ -766,24 +790,129 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         new ResetPasswordResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
                     return;
                 }
+                case MessageType.RegisterUser:
+                {
+                    var request = FrameSerialization.DeserializeJson<RegisterUser>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var username = (request.Username ?? "").Trim();
+                    if (username.Length < 3 || username.Length > 32 || !username.All(ch => char.IsLetterOrDigit(ch) || ch is '_' or '-' or '.'))
+                        throw new DfsException(ErrorCode.BadRequest, "Tên đăng nhập phải dài 3-32 ký tự (chữ, số, _, -, .).");
+                    if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 6)
+                        throw new DfsException(ErrorCode.BadRequest, "Mật khẩu phải có ít nhất 6 ký tự.");
+                    var userId = "u-" + Guid.NewGuid().ToString("N");
+                    var (hash, salt) = PasswordHasher.HashPassword(request.Password);
+                    await SubmitAdminCommandAsync(new CreateUserCommand(userId, username, hash, salt,
+                        _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, userId, actorIdOverride: userId).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.RegisterUserResponse,
+                        new RegisterUserResponse(request.RequestId, new UserRef(userId, username)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.UpdateWorkspaceQuota:
+                {
+                    var request = FrameSerialization.DeserializeJson<UpdateWorkspaceQuota>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    await RequireAdminPermissionAsync(request.Session, Permission.UserManage, null, cancellationToken).ConfigureAwait(false);
+                    if (request.QuotaLimitBytes < 0)
+                        throw new DfsException(ErrorCode.BadRequest, "Hạn mức dung lượng không được âm.");
+                    await SubmitAdminCommandAsync(new Dfs.Shared.Commands.SetWorkspaceQuota(
+                        request.UserId, request.QuotaLimitBytes, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, request.UserId).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.UpdateWorkspaceQuotaResponse,
+                        new UpdateWorkspaceQuotaResponse(request.RequestId, request.UserId, request.QuotaLimitBytes), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.CreateOrganization:
+                {
+                    var request = FrameSerialization.DeserializeJson<CreateOrganizationRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var slug = request.Slug.Trim().ToLowerInvariant();
+                    var orgId = "org-" + Guid.NewGuid().ToString("N");
+                    var rootItemId = "org-root-" + Guid.NewGuid().ToString("N");
+                    var now = _timeProvider.GetUtcNow().UtcDateTime;
+                    await SubmitAdminCommandAsync(new CreateOrganizationCommand(orgId, request.Name.Trim(), slug, rootItemId, actor.Id, now), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, $"/orgs/{slug}").ConfigureAwait(false);
+                    var created = new OrganizationInfo(orgId, request.Name.Trim(), slug, $"/orgs/{slug}", new ValueList<string>([actor.Id]), now);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.CreateOrganizationResponse,
+                        new CreateOrganizationResponse(request.RequestId, created), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListOrganizations:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListOrganizationsRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var allOrgs = await Store.ListOrganizationsAsync(cancellationToken).ConfigureAwait(false);
+                    var visible = allOrgs.Where(o => o.MemberIds.Contains(actor.Id, StringComparer.Ordinal)).ToList();
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListOrganizationsResponse,
+                        new ListOrganizationsResponse(request.RequestId, new ValueList<OrganizationInfo>(visible)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.DeleteOrganization:
+                {
+                    var request = FrameSerialization.DeserializeJson<DeleteOrganizationRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var org = await Store.FindOrganizationByIdAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
+                        ?? throw new DfsException(ErrorCode.NotFound, $"Organization '{request.OrganizationId}' not found.");
+                    if (!NamespacePath.TryParseAbsolute(org.RootPath, out var orgSegs))
+                        throw new DfsException(ErrorCode.BadRequest, "Invalid organization root path.");
+                    await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+                        Store, _authorizer, actor.Id, orgSegs, Permission.OrgMemberManage, Permission.OrgMemberManage, cancellationToken).ConfigureAwait(false);
+                    await SubmitAdminCommandAsync(new DeleteOrganizationCommand(request.OrganizationId, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, request.OrganizationId).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.DeleteOrganizationResponse,
+                        new DeleteOrganizationResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.SetOrganizationMember:
+                {
+                    var request = FrameSerialization.DeserializeJson<SetOrganizationMemberRequest>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var org = await Store.FindOrganizationByIdAsync(request.OrganizationId, cancellationToken).ConfigureAwait(false)
+                        ?? throw new DfsException(ErrorCode.NotFound, $"Organization '{request.OrganizationId}' not found.");
+                    if (!NamespacePath.TryParseAbsolute(org.RootPath, out var orgSegs))
+                        throw new DfsException(ErrorCode.BadRequest, "Invalid organization root path.");
+                    await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+                        Store, _authorizer, actor.Id, orgSegs, Permission.OrgMemberManage, Permission.OrgMemberManage, cancellationToken).ConfigureAwait(false);
+                    if (request.Member && await AuthorizationPathResolver.IsSystemAdminAsync(Store, request.UserId, cancellationToken).ConfigureAwait(false))
+                        throw new DfsException(ErrorCode.Forbidden, "Tài khoản quản trị hệ thống không tham gia tổ chức của người dùng.");
+                    await SubmitAdminCommandAsync(new SetOrganizationMemberCommand(request.OrganizationId, request.UserId, request.Member, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    await RecordRequestAuditAsync(frame, true, cancellationToken, request.OrganizationId).ConfigureAwait(false);
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.SetOrganizationMemberResponse,
+                        new SetOrganizationMemberResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
                 case MessageType.CreateGroup:
                 {
                     var request = FrameSerialization.DeserializeJson<CreateGroupRequest>(frame.Payload);
                     RequireRequestId(request.RequestId);
-                    await RequireAdminPermissionAsync(request.Session, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     var groupId = "g-" + Guid.NewGuid().ToString("N");
-                    await SubmitAdminCommandAsync(new CreateGroupCommand(groupId, request.Name,
-                        _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+                    var now = _timeProvider.GetUtcNow().UtcDateTime;
+                    await SubmitAdminCommandAsync(new CreateGroupCommand(groupId, request.Name, now), cancellationToken).ConfigureAwait(false);
+                    await SubmitAdminCommandAsync(new SetGroupMemberCommand(groupId, actor.Id, true, now), cancellationToken).ConfigureAwait(false);
                     await RecordRequestAuditAsync(frame, true, cancellationToken, groupId).ConfigureAwait(false);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.CreateGroupResponse,
-                        new CreateGroupResponse(request.RequestId, new GroupInfo(groupId, request.Name, [])), cancellationToken).ConfigureAwait(false);
+                        new CreateGroupResponse(request.RequestId, new GroupInfo(groupId, request.Name, new ValueList<string>([actor.Id]))), cancellationToken).ConfigureAwait(false);
                     return;
                 }
                 case MessageType.DeleteGroup:
                 {
                     var request = FrameSerialization.DeserializeJson<DeleteGroupRequest>(frame.Payload);
                     RequireRequestId(request.RequestId);
-                    await RequireAdminPermissionAsync(request.Session, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var canManageAll = (await _authorizer.AuthorizeAsync(actor.Id, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false)).Allowed;
+                    if (!canManageAll)
+                    {
+                        var allGroups = await Store.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
+                        var targetGroup = allGroups.FirstOrDefault(g => string.Equals(g.Id, request.GroupId, StringComparison.Ordinal))
+                            ?? throw new DfsException(ErrorCode.NotFound, $"Group '{request.GroupId}' not found.");
+                        if (!targetGroup.MemberIds.Contains(actor.Id, StringComparer.Ordinal))
+                            throw new DfsException(ErrorCode.Forbidden, "You can only delete groups you belong to.");
+                    }
                     await RequireAdminForPrivilegedGroupAsync(request.Session, request.GroupId, cancellationToken).ConfigureAwait(false);
                     await SubmitAdminCommandAsync(new DeleteGroupCommand(request.GroupId,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
@@ -796,18 +925,33 @@ public sealed class MetadataServerHost : IAsyncDisposable
                 {
                     var request = FrameSerialization.DeserializeJson<ListGroups>(frame.Payload);
                     RequireRequestId(request.RequestId);
-                    await RequireAdminPermissionAsync(request.Session, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     var groups = await Store.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
+                    var canManageAll = (await _authorizer.AuthorizeAsync(actor.Id, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false)).Allowed;
+                    var visible = canManageAll
+                        ? groups
+                        : groups.Where(g => g.MemberIds.Contains(actor.Id, StringComparer.Ordinal)).ToList();
                     await FrameCodec.WriteMessageAsync(stream, MessageType.ListGroupsResponse,
-                        new ListGroupsResponse(request.RequestId, new ValueList<GroupInfo>(groups)), cancellationToken).ConfigureAwait(false);
+                        new ListGroupsResponse(request.RequestId, new ValueList<GroupInfo>(visible)), cancellationToken).ConfigureAwait(false);
                     return;
                 }
                 case MessageType.SetGroupMember:
                 {
                     var request = FrameSerialization.DeserializeJson<SetGroupMemberRequest>(frame.Payload);
                     RequireRequestId(request.RequestId);
-                    await RequireAdminPermissionAsync(request.Session, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var canManageAll = (await _authorizer.AuthorizeAsync(actor.Id, Permission.GroupManage, null, cancellationToken).ConfigureAwait(false)).Allowed;
+                    if (!canManageAll)
+                    {
+                        var allGroups = await Store.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
+                        var targetGroup = allGroups.FirstOrDefault(g => string.Equals(g.Id, request.GroupId, StringComparison.Ordinal))
+                            ?? throw new DfsException(ErrorCode.NotFound, $"Group '{request.GroupId}' not found.");
+                        if (!targetGroup.MemberIds.Contains(actor.Id, StringComparer.Ordinal))
+                            throw new DfsException(ErrorCode.Forbidden, "You can only manage members of groups you belong to.");
+                    }
                     await RequireAdminForPrivilegedGroupAsync(request.Session, request.GroupId, cancellationToken).ConfigureAwait(false);
+                    if (request.Member && await AuthorizationPathResolver.IsSystemAdminAsync(Store, request.UserId, cancellationToken).ConfigureAwait(false))
+                        throw new DfsException(ErrorCode.Forbidden, "Tài khoản quản trị hệ thống không tham gia nhóm của người dùng.");
                     await SubmitAdminCommandAsync(new SetGroupMemberCommand(request.GroupId, request.UserId, request.Member,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
                     await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
@@ -820,9 +964,15 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var request = FrameSerialization.DeserializeJson<CreateRoleRequest>(frame.Payload);
                     if (string.IsNullOrWhiteSpace(request.RequestId))
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
-                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     if (request.Scope == RoleScope.System)
+                    {
+                        await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                         await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await RequireItemRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    }
                     var roleId = "r-" + Guid.NewGuid().ToString("N");
                     await SubmitRoleCommandAsync(new CreateRoleCommand(roleId, request.Name, request.Scope,
                         request.Permissions, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
@@ -840,6 +990,18 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var item = await RequireGrantScopeAsync(request.Session, request.Path, cancellationToken).ConfigureAwait(false);
                     if (item is null)
                         await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    else if (request.SubjectType == SubjectType.User
+                        && await AuthorizationPathResolver.IsSystemAdminAsync(Store, request.SubjectId, cancellationToken).ConfigureAwait(false))
+                        throw new DfsException(ErrorCode.Forbidden, "Tài khoản quản trị hệ thống không tham gia phân quyền tài nguyên cá nhân hoặc tổ chức.");
+                    else if (item.Path.StartsWith("/orgs/", StringComparison.Ordinal) && request.SubjectType == SubjectType.User)
+                    {
+                        var orgs = await Store.ListOrganizationsAsync(cancellationToken).ConfigureAwait(false);
+                        var parentOrg = orgs.FirstOrDefault(o =>
+                            string.Equals(item.Path, o.RootPath, StringComparison.Ordinal)
+                            || item.Path.StartsWith(o.RootPath + "/", StringComparison.Ordinal));
+                        if (parentOrg is not null && !parentOrg.MemberIds.Contains(request.SubjectId, StringComparer.Ordinal))
+                            throw new DfsException(ErrorCode.Forbidden, "Chỉ có thể cấp quyền tài nguyên tổ chức cho thành viên thuộc tổ chức này.");
+                    }
                     var grantId = "gr-" + Guid.NewGuid().ToString("N");
                     await SubmitAdminCommandAsync(new SetGrant(grantId, request.RoleId, request.SubjectType,
                         request.SubjectId, item?.Id, _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
@@ -854,7 +1016,20 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var request = FrameSerialization.DeserializeJson<ListGrants>(frame.Payload);
                     RequireRequestId(request.RequestId);
                     var item = await RequireGrantScopeAsync(request.Session, request.Path, cancellationToken).ConfigureAwait(false);
-                    var grants = await Store.ListGrantsAsync(item?.Id, request.SubjectId, item is null, cancellationToken).ConfigureAwait(false);
+                    IReadOnlyList<GrantInfo> grants;
+                    if (item is not null && item.Path.StartsWith("/orgs/", StringComparison.Ordinal)
+                        && item.Path.Split('/', StringSplitOptions.RemoveEmptyEntries).Length == 2)
+                    {
+                        var allGrants = await Store.ListGrantsAsync(null, request.SubjectId, false, cancellationToken).ConfigureAwait(false);
+                        var prefix = item.Path + "/";
+                        grants = allGrants
+                            .Where(g => g.Path is not null && (string.Equals(g.Path, item.Path, StringComparison.Ordinal) || g.Path.StartsWith(prefix, StringComparison.Ordinal)))
+                            .ToList();
+                    }
+                    else
+                    {
+                        grants = await Store.ListGrantsAsync(item?.Id, request.SubjectId, item is null, cancellationToken).ConfigureAwait(false);
+                    }
                     await FrameCodec.WriteMessageAsync(stream, MessageType.ListGrantsResponse,
                         new ListGrantsResponse(request.RequestId, new ValueList<GrantInfo>(grants)), cancellationToken).ConfigureAwait(false);
                     return;
@@ -867,12 +1042,32 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     if (string.IsNullOrWhiteSpace(request.GrantId))
                         throw new DfsException(ErrorCode.BadRequest, "GrantId is required.");
                     var grant = (await Store.ListGrantsAsync(null, null, false, cancellationToken).ConfigureAwait(false))
-                        .FirstOrDefault(g => g.Id == request.GrantId)
-                        ?? throw new DfsException(ErrorCode.NotFound, "Grant not found.");
+                        .FirstOrDefault(g => g.Id == request.GrantId);
+                    var isAdmin = await AuthorizationPathResolver.IsSystemAdminAsync(Store, user.Id, cancellationToken).ConfigureAwait(false);
+                    if (grant is null)
+                    {
+                        if (!isAdmin)
+                            throw new DfsException(ErrorCode.Forbidden, "Access denied.");
+                        throw new DfsException(ErrorCode.NotFound, "Grant not found.");
+                    }
                     await RequirePermissionForUserAsync(user.Id, grant.ItemId is null ? Permission.RoleManage : Permission.ItemShare,
                         grant.ItemId, cancellationToken).ConfigureAwait(false);
                     if (grant.ItemId is null)
                         await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    if (!isAdmin)
+                    {
+                        if (grant.Id.StartsWith("g-owner-ws-", StringComparison.Ordinal) ||
+                            grant.ItemId == SqliteMetadataState.HomeRootId)
+                            throw new DfsException(ErrorCode.Forbidden, "Cannot revoke workspace root owner grant.");
+                        if (grant.ItemId is not null)
+                        {
+                            var ws = await Store.FindWorkspaceByItemIdAsync(grant.ItemId, cancellationToken).ConfigureAwait(false);
+                            if (ws is not null &&
+                                grant.SubjectType == SubjectType.User &&
+                                string.Equals(grant.SubjectId, ws.UserId, StringComparison.Ordinal))
+                                throw new DfsException(ErrorCode.Forbidden, "Cannot revoke workspace owner permissions.");
+                        }
+                    }
                     await SubmitAdminCommandAsync(new RevokeGrantCommand(request.GrantId,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
                     await RecordRequestAuditAsync(frame, true, cancellationToken).ConfigureAwait(false);
@@ -880,15 +1075,116 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         new RevokeGrantResponse(request.RequestId), cancellationToken).ConfigureAwait(false);
                     return;
                 }
+                case MessageType.GetWorkspaceInfo:
+                {
+                    var request = FrameSerialization.DeserializeJson<GetWorkspaceInfo>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var user = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var isAdmin = await AuthorizationPathResolver.IsSystemAdminAsync(Store, user.Id, cancellationToken).ConfigureAwait(false);
+                    var ws = await Store.FindWorkspaceByUserIdAsync(user.Id, cancellationToken).ConfigureAwait(false);
+                    WorkspaceInfo info;
+                    if (ws is not null)
+                    {
+                        var pending = await Store.GetWorkspacePendingBytesAsync(user.Id, cancellationToken).ConfigureAwait(false);
+                        info = new WorkspaceInfo(user.Id, ws.HomePath, ws.RootItemId, ws.QuotaLimitBytes, ws.UsedBytes, pending, isAdmin);
+                    }
+                    else
+                    {
+                        info = new WorkspaceInfo(user.Id, "/", SqliteMetadataState.RootId, 0, 0, 0, isAdmin);
+                    }
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.GetWorkspaceInfoResponse,
+                        new GetWorkspaceInfoResponse(request.RequestId, info), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListSharedWithMe:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListSharedWithMe>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var user = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var groups = await Store.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
+                    var groupIds = groups.Where(g => g.MemberIds.Contains(user.Id)).Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
+                    var roles = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(r => r.Id, StringComparer.Ordinal);
+                    var users = (await Store.ListUsersAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(u => u.Id, u => u.Username, StringComparer.Ordinal);
+                    var grants = await Store.ListGrantsAsync(null, null, false, cancellationToken).ConfigureAwait(false);
+                    var ownWs = await Store.FindWorkspaceByUserIdAsync(user.Id, cancellationToken).ConfigureAwait(false);
+
+                    var sharedByItemId = new Dictionary<string, SharedFolderInfo>(StringComparer.Ordinal);
+                    foreach (var g in grants)
+                    {
+                        if (g.ItemId is null) continue;
+                        var matchesUser = g.SubjectType == SubjectType.User && g.SubjectId == user.Id;
+                        var matchesGroup = g.SubjectType == SubjectType.Group && groupIds.Contains(g.SubjectId);
+                        if (!matchesUser && !matchesGroup) continue;
+
+                        if (!roles.TryGetValue(g.RoleId, out var role) || role.Scope != RoleScope.Item) continue;
+                        if (!role.Permissions.Contains(Permission.ItemList) && !role.Permissions.Contains(Permission.FileRead)) continue;
+
+                        var item = await Store.FindItemByIdAsync(g.ItemId, cancellationToken).ConfigureAwait(false);
+                        if (item is null || item.Id == SqliteMetadataState.HomeRootId || item.Id == SqliteMetadataState.OrgsRootId) continue;
+                        if (string.Equals(item.Path, "/orgs", StringComparison.Ordinal) || item.Path.StartsWith("/orgs/", StringComparison.Ordinal)) continue;
+
+                        if (ownWs is not null && (item.Id == ownWs.RootItemId ||
+                            string.Equals(item.Path, ownWs.HomePath, StringComparison.Ordinal) ||
+                            item.Path.StartsWith(ownWs.HomePath + "/", StringComparison.Ordinal)))
+                        {
+                            continue;
+                        }
+
+                        var auth = await _authorizer.AuthorizeAsync(user.Id, Permission.ItemList, item.Id, cancellationToken).ConfigureAwait(false);
+                        if (!auth.Allowed)
+                        {
+                            var readAuth = await _authorizer.AuthorizeAsync(user.Id, Permission.FileRead, item.Id, cancellationToken).ConfigureAwait(false);
+                            if (!readAuth.Allowed) continue;
+                        }
+
+                        var ownerWs = await Store.FindWorkspaceByItemIdAsync(item.Id, cancellationToken).ConfigureAwait(false);
+                        var ownerId = ownerWs?.UserId ?? item.OwnerId;
+                        var ownerName = users.GetValueOrDefault(ownerId) ?? ownerId;
+                        var candidate = new SharedFolderInfo(item, role.Id, role.Name, ownerName);
+                        if (!sharedByItemId.TryGetValue(item.Id, out var existing) ||
+                            roles.TryGetValue(existing.RoleId, out var existingRole) && role.Permissions.Count > existingRole.Permissions.Count)
+                        {
+                            sharedByItemId[item.Id] = candidate;
+                        }
+                    }
+
+                    var ordered = sharedByItemId.Values.OrderBy(s => s.Item.Path, StringComparer.Ordinal).ToList();
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListSharedWithMeResponse,
+                        new ListSharedWithMeResponse(request.RequestId, new ValueList<SharedFolderInfo>(ordered)), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                case MessageType.ListShareTargets:
+                {
+                    var request = FrameSerialization.DeserializeJson<ListShareTargets>(frame.Payload);
+                    RequireRequestId(request.RequestId);
+                    var user = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var allUsers = await Store.ListUsersAsync(cancellationToken).ConfigureAwait(false);
+                    var allGroups = await Store.ListGroupsAsync(cancellationToken).ConfigureAwait(false);
+                    var userRefs = allUsers
+                        .Where(u => !u.Disabled && !string.Equals(u.Id, user.Id, StringComparison.Ordinal))
+                        .OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase)
+                        .Select(u => new UserRef(u.Id, u.Username))
+                        .ToList();
+                    var groupRefs = allGroups
+                        .OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
+                        .Select(g => new GroupRef(g.Id, g.Name))
+                        .ToList();
+                    await FrameCodec.WriteMessageAsync(stream, MessageType.ListShareTargetsResponse,
+                        new ListShareTargetsResponse(request.RequestId, new ValueList<UserRef>(userRefs), new ValueList<GroupRef>(groupRefs)),
+                        cancellationToken).ConfigureAwait(false);
+                    return;
+                }
                 case MessageType.ListRoles:
                 {
                     var request = FrameSerialization.DeserializeJson<ListRoles>(frame.Payload);
                     if (string.IsNullOrWhiteSpace(request.RequestId))
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
-                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var actor = await _sessions.RequireActiveUserAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    var canManageRoles = (await _authorizer.AuthorizeAsync(actor.Id, Permission.RoleManage, null, cancellationToken).ConfigureAwait(false)).Allowed;
                     var roles = await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false);
+                    var visibleRoles = canManageRoles ? roles : roles.Where(r => r.Scope == RoleScope.Item).ToList();
                     await FrameCodec.WriteMessageAsync(stream, MessageType.ListRolesResponse,
-                        new ListRolesResponse(request.RequestId, new ValueList<RoleInfo>(roles)), cancellationToken).ConfigureAwait(false);
+                        new ListRolesResponse(request.RequestId, new ValueList<RoleInfo>(visibleRoles)), cancellationToken).ConfigureAwait(false);
                     return;
                 }
                 case MessageType.UpdateRole:
@@ -896,11 +1192,17 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var request = FrameSerialization.DeserializeJson<UpdateRoleRequest>(frame.Payload);
                     if (string.IsNullOrWhiteSpace(request.RequestId))
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
-                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     var existingRole = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false))
                         .FirstOrDefault(role => role.Id == request.RoleId);
                     if (existingRole?.Scope == RoleScope.System)
+                    {
+                        await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                         await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await RequireItemRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    }
                     await SubmitRoleCommandAsync(new UpdateRoleCommand(request.RoleId, request.Permissions,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
                     var role = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false))
@@ -984,9 +1286,10 @@ public sealed class MetadataServerHost : IAsyncDisposable
         }
         if (!NamespacePath.TryParseAbsolute(path, out var segments) || segments.Length == 0)
             throw new DfsException(ErrorCode.BadRequest, "Grant path must name a file or folder.");
-        var item = await Store.FindItemByPathAsync(path, cancellationToken).ConfigureAwait(false)
-            ?? throw new DfsException(ErrorCode.NotFound, "Grant item not found.");
-        await RequirePermissionForUserAsync(user.Id, Permission.ItemShare, item.Id, cancellationToken).ConfigureAwait(false);
+        var item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+            Store, _authorizer, user.Id, segments, Permission.ItemShare, Permission.ItemShare, cancellationToken).ConfigureAwait(false);
+        if (item.Id == SqliteMetadataState.HomeRootId || item.Id == SqliteMetadataState.OrgsRootId)
+            throw new DfsException(ErrorCode.Forbidden, "Cannot create or list grants on /home.");
         return item;
     }
 
@@ -1003,6 +1306,32 @@ public sealed class MetadataServerHost : IAsyncDisposable
         var decision = await _authorizer.AuthorizeAsync(user.Id, Permission.RoleManage, null, cancellationToken).ConfigureAwait(false);
         if (!decision.Allowed)
             throw new DfsException(ErrorCode.Forbidden, decision.Reason);
+    }
+
+    private async Task RequireItemRoleManagerAsync(string session, CancellationToken cancellationToken)
+    {
+        var user = await _sessions.RequireActiveUserAsync(session, cancellationToken).ConfigureAwait(false);
+        var decision = await _authorizer.AuthorizeAsync(user.Id, Permission.RoleManage, null, cancellationToken).ConfigureAwait(false);
+        if (decision.Allowed)
+            return;
+
+        var orgs = await Store.ListOrganizationsAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var org in orgs)
+        {
+            if (!org.MemberIds.Contains(user.Id, StringComparer.Ordinal))
+                continue;
+            if (!NamespacePath.TryParseAbsolute(org.RootPath, out var orgSegs))
+                continue;
+            try
+            {
+                await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+                    Store, _authorizer, user.Id, orgSegs, Permission.OrgMemberManage, Permission.OrgMemberManage, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (DfsException) { }
+        }
+
+        throw new DfsException(ErrorCode.Forbidden, decision.Reason);
     }
 
     private async Task RequireSystemAdminAsync(string session, CancellationToken cancellationToken)

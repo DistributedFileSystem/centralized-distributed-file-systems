@@ -115,7 +115,7 @@ public sealed class VersionHistoryViewModel : ViewModelBase
         _onClose = onClose;
         _onDownloadVersion = onDownloadVersion;
 
-        LoadVersionsCommand = new RelayCommand(async () => await LoadVersionsAsync());
+        LoadVersionsCommand = new AsyncRelayCommand(async () => await LoadVersionsAsync());
         DownloadVersionCommand = new RelayCommand(param =>
         {
             var target = param as UiVersionItem ?? SelectedVersion;

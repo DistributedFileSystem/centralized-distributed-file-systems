@@ -151,6 +151,15 @@ public sealed class MetadataStore : IMetadataStore, IDisposable
     public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default) => Read(() => _state.ListUsers());
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) =>
+        Read(() => _state.ListOrganizations());
+
+    public Task<OrganizationInfo?> FindOrganizationByIdAsync(string organizationId, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindOrganizationById(organizationId));
+
+    public Task<OrganizationInfo?> FindOrganizationBySlugAsync(string slug, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindOrganizationBySlug(slug));
+
     public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) =>
         Read(() => _state.ListGroups());
 
@@ -230,6 +239,18 @@ public sealed class MetadataStore : IMetadataStore, IDisposable
     /// <inheritdoc />
     public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from, DateTime? to, string? userId, int limit, CancellationToken cancellationToken = default) =>
         Read(() => _state.ListAudit(from, to, userId, limit));
+
+    /// <inheritdoc />
+    public Task<WorkspaceRecord?> FindWorkspaceByUserIdAsync(string userId, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindWorkspaceByUserId(userId));
+
+    /// <inheritdoc />
+    public Task<WorkspaceRecord?> FindWorkspaceByItemIdAsync(string itemId, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindWorkspaceByItemId(itemId));
+
+    /// <inheritdoc />
+    public Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken cancellationToken = default) =>
+        Read(() => _state.GetWorkspacePendingBytes(userId));
 
     /// <summary>Releases the SQLite file.</summary>
     public void Dispose()

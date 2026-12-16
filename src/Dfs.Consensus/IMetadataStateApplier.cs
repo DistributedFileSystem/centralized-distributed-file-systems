@@ -39,9 +39,15 @@ public interface IMetadataStateApplier : IDisposable
     Task<UserCredentials?> FindUserByIdAsync(string userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default);
+    Task<OrganizationInfo?> FindOrganizationByIdAsync(string organizationId, CancellationToken cancellationToken = default);
+    Task<OrganizationInfo?> FindOrganizationBySlugAsync(string slug, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? itemId, string? subjectId, bool systemOnly, CancellationToken cancellationToken = default);
     Task<SessionRecord?> FindSessionAsync(string token, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DataServerInfo>> ListDataServersAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from, DateTime? to, string? userId, int limit, CancellationToken cancellationToken = default);
+    Task<WorkspaceRecord?> FindWorkspaceByUserIdAsync(string userId, CancellationToken cancellationToken = default);
+    Task<WorkspaceRecord?> FindWorkspaceByItemIdAsync(string itemId, CancellationToken cancellationToken = default);
+    Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken cancellationToken = default);
 }

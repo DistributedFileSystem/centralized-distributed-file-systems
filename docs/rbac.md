@@ -19,6 +19,10 @@ User đăng nhập bằng username + password. Mỗi request được kiểm tra
 | Scope | Permissions |
 | --- | --- |
 | System | `user.manage`, `group.manage`, `role.manage`, `cluster.view`, `cluster.manage`, `audit.view` |
+| System | `org.manage` | Tạo, xóa và quản trị tổ chức (Organization) |
+| Organization | `org.member.manage` | Thêm/xóa thành viên tổ chức |
+| Organization | `org.workspace.manage` | Quản lý thư mục/workspace của tổ chức |
+| Organization | `org.audit.view` | Xem nhật ký kiểm toán tổ chức |
 | Thư mục / file | `item.list`, `file.read`, `file.write` (lưu version mới), `item.create`, `item.rename`, `item.delete`, `item.share` (cấp role trên item đó), `version.manage` |
 
 ## Built-in roles

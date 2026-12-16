@@ -9,71 +9,213 @@
              x:Class="Dfs.Client.Desktop.Views.FileBrowserView"
              x:DataType="vm:FileBrowserViewModel">
 
-    <Grid>
-        <!-- Main Layout: 2 Columns (Tree Sidebar + Content Area) -->
-        <Grid ColumnDefinitions="240,*">
-            <!-- Left: Directory Tree Sidebar -->
-            <Border Grid.Column="0"
-                    Background="#F8FAFC"
-                    BorderBrush="#E2E8F0"
-                    BorderThickness="0,0,1,0">
-                <Grid RowDefinitions="Auto,*">
-                    <!-- Tree Header -->
-                    <Border Grid.Row="0"
-                            Padding="16,12"
-                            BorderBrush="#E2E8F0"
-                            BorderThickness="0,0,0,1"
-                            Background="#F1F5F9">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="🌳" FontSize="15" VerticalAlignment="Center" />
-                            <TextBlock Text="CÂY THƯ MỤC"
-                                       FontWeight="Bold"
-                                       FontSize="12"
-                                       Foreground="#475569"
-                                       VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Border>
+    <UserControl.Styles>
+        <Style Selector="Button.upload-cta">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.18" />
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.upload-cta:pointerover">
+            <Setter Property="Background" Value="#0369A1" />
+            <Setter Property="RenderTransform" Value="scale(1.03)" />
+        </Style>
+        <Style Selector="Button.upload-cta:pressed">
+            <Setter Property="RenderTransform" Value="scale(0.97)" />
+        </Style>
+        <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="#E0F2FE" />
+        </Style>
+        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#F8FAFC" />
+        </Style>
+        <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#BAE6FD" />
+        </Style>
+        <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="#E0F2FE" />
+        </Style>
+    </UserControl.Styles>
 
-                    <!-- Directory TreeView -->
-                    <TreeView Grid.Row="1"
-                              ItemsSource="{Binding RootNodes}"
-                              Padding="6"
-                              Background="Transparent">
-                        <TreeView.ItemTemplate>
-                            <TreeDataTemplate ItemsSource="{Binding Children}" x:DataType="m:UiDirectoryNode">
-                                <Button Background="Transparent"
-                                        BorderThickness="0"
-                                        Padding="6,4"
-                                        HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Left"
-                                        Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).SelectTreeNodeCommand}"
-                                        CommandParameter="{Binding}">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="📁" FontSize="13" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding Name}"
-                                                   FontSize="12"
-                                                   FontWeight="Medium"
-                                                   Foreground="#1E293B"
-                                                   VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
-                            </TreeDataTemplate>
-                        </TreeView.ItemTemplate>
-                    </TreeView>
+    <UserControl.KeyBindings>
+        <KeyBinding Gesture="F2" Command="{Binding OpenRenameDialogCommand}" />
+        <KeyBinding Gesture="Delete" Command="{Binding OpenDeleteDialogCommand}" />
+        <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
+    </UserControl.KeyBindings>
+
+    <Grid Background="#F8FAFC">
+        <Grid RowDefinitions="Auto,*" Margin="14,12,14,12">
+            <!-- Top Admin Context Banner (matches Linux Workspace spec & design mockup) -->
+            <Border Grid.Row="0"
+                    IsVisible="{Binding ShowAdminBanner}"
+                    Background="#F0F9FF"
+                    BorderBrush="#BAE6FD"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14,9"
+                    Margin="0,0,0,12">
+                <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                    <PathIcon Grid.Column="0" Data="{StaticResource IconShield}" Width="15" Height="15" Foreground="#0284C7" Margin="0,0,10,0" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="Bạn đang duyệt hệ thống tệp với tư cách SYSTEM ADMIN (root) — Có toàn quyền truy cập, tạo và quản lý trên mọi Workspace."
+                               FontSize="12"
+                               Foreground="#0369A1"
+                               FontWeight="Medium"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="2"
+                            IsVisible="{Binding CanReturnToAdminPanel}"
+                            Command="{Binding ReturnToAdminPanelCommand}"
+                            Content="← Quay lại Bảng quản trị"
+                            Padding="12,5"
+                            Margin="12,0,0,0"
+                            CornerRadius="6"
+                            Background="#FFFFFF"
+                            BorderBrush="#BAE6FD"
+                            BorderThickness="1"
+                            Foreground="#0F172A"
+                            FontSize="12"
+                            FontWeight="SemiBold" />
                 </Grid>
             </Border>
 
-            <!-- Right: Main Work Area -->
-            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*,Auto" Background="#FFFFFF">
-                <!-- Row 0: Breadcrumb & Search Bar -->
+            <!-- Main Layout: Workspace Tree (Classic) + Full-Width File Browser (Enterprise) -->
+            <DockPanel Grid.Row="1" LastChildFill="True">
+                <!-- Left Card: Directory Tree Sidebar (hidden in Enterprise full-screen mode) -->
+                <Border DockPanel.Dock="Left"
+                        Width="245"
+                        Margin="0,0,12,0"
+                        IsVisible="{Binding ShowWorkspaceTree}"
+                        Background="#FFFFFF"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="1"
+                        CornerRadius="10">
+                    <Grid RowDefinitions="Auto,*">
+                        <!-- Tree Header -->
+                        <Border Grid.Row="0"
+                                Padding="14,12"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="0,0,0,1"
+                                Background="#F8FAFC"
+                                CornerRadius="10,10,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" Foreground="#475569" VerticalAlignment="Center" />
+                                <TextBlock Text="KHÔNG GIAN LÀM VIỆC"
+                                           FontWeight="Bold"
+                                           FontSize="12"
+                                           Foreground="#334155"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Directory TreeView + Shared Workspaces Section -->
+                        <ScrollViewer Grid.Row="1">
+                            <StackPanel Spacing="10" Margin="6,8">
+                                <TextBlock Text="Không gian của tôi"
+                                           IsVisible="{Binding !IsSystemAdmin}"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="#64748B"
+                                           Margin="8,2,8,0" />
+
+                                <TextBlock Text="HỆ THỐNG GỐC"
+                                           IsVisible="{Binding IsSystemAdmin}"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="#64748B"
+                                           Margin="8,2,8,0" />
+
+                                <TreeView ItemsSource="{Binding RootNodes}"
+                                          Background="Transparent">
+                                    <TreeView.ItemTemplate>
+                                        <TreeDataTemplate ItemsSource="{Binding Children}" x:DataType="m:UiDirectoryNode">
+                                            <Button Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Padding="6,4"
+                                                    HorizontalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Left"
+                                                    DragDrop.AllowDrop="True"
+                                                    Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).SelectTreeNodeCommand}"
+                                                    CommandParameter="{Binding}">
+                                                <Button.ContextMenu>
+                                                    <ContextMenu>
+                                                        <MenuItem Header="Mở thư mục"
+                                                                  Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).SelectTreeNodeCommand}"
+                                                                  CommandParameter="{Binding}" />
+                                                        <MenuItem Header="Xóa thư mục"
+                                                                  Foreground="#E11D48"
+                                                                  Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).DeleteTreeNodeCommand}"
+                                                                  CommandParameter="{Binding}" />
+                                                    </ContextMenu>
+                                                </Button.ContextMenu>
+                                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                                    <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" Foreground="#0284C7" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Name}"
+                                                               FontSize="12"
+                                                               FontWeight="Medium"
+                                                               Foreground="#1E293B"
+                                                               VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+                                        </TreeDataTemplate>
+                                    </TreeView.ItemTemplate>
+                                </TreeView>
+
+                                <Separator Background="#E2E8F0" Margin="8,4" IsVisible="{Binding !IsSystemAdmin}" />
+
+                                <StackPanel Spacing="4" Margin="8,0" IsVisible="{Binding !IsSystemAdmin}">
+                                    <TextBlock Text="Không gian được cấp quyền"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="#64748B" />
+                                    <TextBlock Text="Chưa được cấp quyền vào không gian khác"
+                                               IsVisible="{Binding HasNoSharedWorkspaces}"
+                                               FontSize="11"
+                                               Foreground="#94A3B8"
+                                               TextWrapping="Wrap"
+                                               Margin="0,2,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+
+                <!-- Right Card: Main Work Area (100% Full Width in Enterprise Mode) -->
+                <Border
+                        Background="#FFFFFF"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="1"
+                        CornerRadius="10">
+                    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+                <!-- Row 0: Breadcrumb, Role Badge & Search Bar -->
                 <Border Grid.Row="0"
-                        Background="#F8FAFC"
+                        Background="#FFFFFF"
                         BorderBrush="#E2E8F0"
                         BorderThickness="0,0,0,1"
-                        Padding="14,8">
-                    <Grid ColumnDefinitions="*,Auto,220" VerticalAlignment="Center">
+                        CornerRadius="10,10,0,0"
+                        Padding="14,10">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,220" VerticalAlignment="Center">
+                        <!-- Back to Buckets Overview (Enterprise Full-Screen Mode) -->
+                        <Button Grid.Column="0"
+                                IsVisible="{Binding ShowBackToBuckets}"
+                                Command="{Binding BackToBucketsCommand}"
+                                Background="#F8FAFC"
+                                BorderBrush="#CBD5E1"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="10,5"
+                                Margin="0,0,10,0"
+                                Cursor="Hand">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="←" FontWeight="Bold" FontSize="12" Foreground="#E21E26" />
+                                <TextBlock Text="Buckets" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" />
+                            </StackPanel>
+                        </Button>
+
                         <!-- Breadcrumbs or Manual Path Box -->
-                        <Panel Grid.Column="0" VerticalAlignment="Center">
+                        <Panel Grid.Column="1" VerticalAlignment="Center">
                             <!-- Breadcrumb buttons strip -->
                             <ScrollViewer HorizontalScrollBarVisibility="Auto"
                                           VerticalScrollBarVisibility="Disabled"
@@ -90,6 +232,7 @@
                                                 <Button Content="{Binding Name}"
                                                         Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).NavigateBreadcrumbCommand}"
                                                         CommandParameter="{Binding}"
+                                                        DragDrop.AllowDrop="True"
                                                         Padding="6,4"
                                                         Background="Transparent"
                                                         BorderThickness="0"
@@ -120,145 +263,190 @@
                                      IsVisible="{Binding IsManualPathMode}" />
                         </Panel>
 
+                        <!-- Role Context Pill -->
+                        <Border Grid.Column="2"
+                                Background="{Binding WorkspaceRoleBadgeBackground}"
+                                CornerRadius="12"
+                                Padding="10,3"
+                                Margin="8,0,6,0"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{Binding WorkspaceRoleBadgeText}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{Binding WorkspaceRoleBadgeForeground}" />
+                        </Border>
+
                         <!-- Toggle Path Edit Mode Button -->
-                        <Button Grid.Column="1"
-                                Content="✏️"
+                        <Button Grid.Column="3"
                                 Command="{Binding TogglePathEditModeCommand}"
-                                ToolTip.Tip="Chuyển đổi nhập đường dẫn trực tiếp"
-                                Padding="8,4"
-                                Margin="6,0,12,0"
+                                ToolTip.Tip="Nhập đường dẫn trực tiếp"
+                                Padding="7,6"
+                                Margin="2,0,10,0"
                                 Background="Transparent"
                                 BorderBrush="#E2E8F0"
                                 BorderThickness="1"
-                                CornerRadius="4"
-                                FontSize="11" />
+                                CornerRadius="4">
+                            <PathIcon Data="{StaticResource IconEdit}" Width="12" Height="12" Foreground="#475569" />
+                        </Button>
 
                         <!-- Search Box in Current Directory -->
-                        <TextBox Grid.Column="2"
+                        <TextBox Grid.Column="4"
                                  Text="{Binding SearchQuery, Mode=TwoWay}"
-                                 PlaceholderText="🔍 Tìm kiếm tệp..."
+                                 PlaceholderText="Tìm kiếm tệp..."
                                  Height="32"
                                  VerticalContentAlignment="Center"
                                  CornerRadius="16"
                                  BorderBrush="#CBD5E1"
-                                 Padding="10,0"
+                                 Padding="12,0"
                                  FontSize="12" />
                     </Grid>
                 </Border>
 
-                <!-- Row 1: Action Toolbar (Adaptive WrapPanel) -->
+                <!-- Row 1: Clean 1-Row Primary Toolbar + Contextual Selection Bar (Google Drive / Linux style) -->
                 <Border Grid.Row="1"
                         Background="#FFFFFF"
                         BorderBrush="#E2E8F0"
                         BorderThickness="0,0,0,1"
-                        Padding="14,6">
-                    <WrapPanel Orientation="Horizontal">
-                        <Button Content="⬆ Lên cấp"
-                                Command="{Binding NavigateUpCommand}"
-                                Padding="10,5"
-                                Margin="0,2,6,2"
-                                CornerRadius="4"
-                                Background="#F8FAFC"
-                                BorderBrush="#E2E8F0"
-                                BorderThickness="1"
-                                FontSize="12" />
+                        Padding="14,7">
+                    <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                        <!-- Primary folder actions (always 1 clean row) -->
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Button Classes="upload-cta" Command="{Binding OpenUploadDialogCommand}"
+                                    Padding="12,6"
+                                    CornerRadius="6"
+                                    Background="#0284C7"
+                                    Foreground="#FFFFFF"
+                                    FontWeight="SemiBold"
+                                    FontSize="12">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <PathIcon Data="{StaticResource IconUpload}" Width="13" Height="13" Foreground="#FFFFFF" />
+                                    <TextBlock Text="Tải lên tệp" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
 
-                        <Button Content="📁+ Thư mục mới"
-                                Command="{Binding OpenCreateFolderDialogCommand}"
-                                Padding="10,5"
-                                Margin="0,2,6,2"
-                                CornerRadius="4"
-                                Background="#F8FAFC"
-                                BorderBrush="#E2E8F0"
-                                BorderThickness="1"
-                                FontSize="12" />
+                            <Button Command="{Binding OpenCreateFolderDialogCommand}"
+                                    IsEnabled="{Binding CanCreateFolderHere}"
+                                    Padding="10,6"
+                                    CornerRadius="6"
+                                    Background="#F8FAFC"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    FontSize="12">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <PathIcon Data="{StaticResource IconFolderPlus}" Width="13" Height="13" Foreground="#334155" />
+                                    <TextBlock Text="Thư mục mới" Foreground="#1E293B" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
 
-                        <Button Content="⬇ Tải xuống"
-                                Command="{Binding DownloadItemCommand}"
-                                IsEnabled="{Binding CanDownload}"
-                                Padding="10,5"
-                                Margin="0,2,6,2"
-                                CornerRadius="4"
-                                Background="#F8FAFC"
-                                BorderBrush="#E2E8F0"
-                                BorderThickness="1"
-                                Foreground="#0284C7"
-                                FontWeight="SemiBold"
-                                FontSize="12" />
+                            <Button Command="{Binding NavigateUpCommand}"
+                                    IsEnabled="{Binding CanNavigateUp}"
+                                    ToolTip.Tip="Lên thư mục cha"
+                                    Padding="9,6"
+                                    CornerRadius="6"
+                                    Background="#F8FAFC"
+                                    BorderBrush="#E2E8F0"
+                                    BorderThickness="1">
+                                <PathIcon Data="{StaticResource IconArrowUp}" Width="13" Height="13" Foreground="#334155" />
+                            </Button>
 
-                        <Button Content="📜 Lịch sử"
-                                Command="{Binding OpenVersionHistoryDialogCommand}"
-                                IsEnabled="{Binding CanOpenVersionHistory}"
-                                ToolTip.Tip="Xem lịch sử các phiên bản của tệp tin"
-                                Padding="10,5"
-                                Margin="0,2,6,2"
-                                CornerRadius="4"
-                                Background="#F8FAFC"
-                                BorderBrush="#E2E8F0"
-                                BorderThickness="1"
-                                Foreground="#475569"
-                                FontWeight="SemiBold"
-                                FontSize="12" />
+                            <Button Command="{Binding RefreshCommand}"
+                                    ToolTip.Tip="Làm mới (F5)"
+                                    Padding="9,6"
+                                    CornerRadius="6"
+                                    Background="#F8FAFC"
+                                    BorderBrush="#E2E8F0"
+                                    BorderThickness="1">
+                                <PathIcon Data="{StaticResource IconRefresh}" Width="13" Height="13" Foreground="#334155" />
+                            </Button>
+                        </StackPanel>
 
-                        <Button Content="🧬 Bản sao"
-                                Command="{Binding OpenReplicationStatusDialogCommand}"
-                                IsEnabled="{Binding CanOpenReplicationStatus}"
-                                ToolTip.Tip="Xem trạng thái nhân bản dữ liệu của tệp tin"
-                                Padding="10,5"
-                                Margin="0,2,6,2"
-                                CornerRadius="4"
-                                Background="#F8FAFC"
-                                BorderBrush="#E2E8F0"
+                        <!-- Contextual Selection Action Bar (appears only when an item is selected) -->
+                        <Border Grid.Column="2"
+                                IsVisible="{Binding CanDeleteOrRename}"
+                                Background="#EFF6FF"
+                                BorderBrush="#BFDBFE"
                                 BorderThickness="1"
-                                Foreground="#475569"
-                                FontWeight="SemiBold"
-                                FontSize="12" />
+                                CornerRadius="6"
+                                Padding="8,3"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <Button Command="{Binding DownloadItemCommand}"
+                                        IsVisible="{Binding CanDownload}"
+                                        ToolTip.Tip="Tải xuống"
+                                        Padding="8,4"
+                                        CornerRadius="4"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        FontSize="12">
+                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <PathIcon Data="{StaticResource IconDownload}" Width="13" Height="13" Foreground="#0284C7" />
+                                        <TextBlock Text="Tải xuống" Foreground="#0284C7" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
 
-                        <Button Content="✏️ Đổi tên"
-                                Command="{Binding OpenRenameDialogCommand}"
-                                IsEnabled="{Binding CanDeleteOrRename}"
-                                Padding="10,5"
-                                Margin="0,2,6,2"
-                                CornerRadius="4"
-                                Background="#F8FAFC"
-                                BorderBrush="#E2E8F0"
-                                BorderThickness="1"
-                                FontSize="12" />
+                                <Button Command="{Binding OpenVersionHistoryDialogCommand}"
+                                        IsVisible="{Binding CanOpenVersionHistory}"
+                                        ToolTip.Tip="Lịch sử phiên bản"
+                                        Padding="7,4"
+                                        CornerRadius="4"
+                                        Background="Transparent"
+                                        BorderThickness="0">
+                                    <PathIcon Data="{StaticResource IconHistory}" Width="14" Height="14" Foreground="#475569" />
+                                </Button>
 
-                        <Button Content="✂️ Di chuyển"
-                                Command="{Binding OpenMoveDialogCommand}"
-                                IsEnabled="{Binding CanDeleteOrRename}"
-                                Padding="10,5"
-                                Margin="0,2,6,2"
-                                CornerRadius="4"
-                                Background="#F8FAFC"
-                                BorderBrush="#E2E8F0"
-                                BorderThickness="1"
-                                FontSize="12" />
+                                <Button Command="{Binding OpenShareDialogCommand}"
+                                        IsVisible="{Binding CanShare}"
+                                        ToolTip.Tip="Chia sẻ thư mục hoặc tệp tin với người dùng / nhóm khác"
+                                        Padding="9,4"
+                                        CornerRadius="4"
+                                        Background="#F0FDF4"
+                                        BorderBrush="#BBF7D0"
+                                        BorderThickness="1"
+                                        Foreground="#15803D"
+                                        FontWeight="SemiBold"
+                                        FontSize="12">
+                                    <TextBlock Text="🤝 Chia sẻ" Foreground="#15803D" VerticalAlignment="Center" />
+                                </Button>
 
-                        <Button Content="🗑️ Xóa"
-                                Command="{Binding OpenDeleteDialogCommand}"
-                                IsEnabled="{Binding CanDeleteOrRename}"
-                                Padding="10,5"
-                                Margin="0,2,6,2"
-                                CornerRadius="4"
-                                Background="#FFF5F5"
-                                BorderBrush="#FECDD3"
-                                BorderThickness="1"
-                                Foreground="#E11D48"
-                                FontSize="12" />
+                                <Button Command="{Binding OpenReplicationStatusDialogCommand}"
+                                        IsVisible="{Binding CanOpenReplicationStatus}"
+                                        ToolTip.Tip="Trạng thái bản sao"
+                                        Padding="7,4"
+                                        CornerRadius="4"
+                                        Background="Transparent"
+                                        BorderThickness="0">
+                                    <PathIcon Data="{StaticResource IconLayers}" Width="14" Height="14" Foreground="#475569" />
+                                </Button>
 
-                        <Button Content="🔄 Làm mới (F5)"
-                                HotKey="F5"
-                                Command="{Binding RefreshCommand}"
-                                Padding="10,5"
-                                Margin="0,2,0,2"
-                                CornerRadius="4"
-                                Background="#0284C7"
-                                Foreground="#FFFFFF"
-                                FontWeight="SemiBold"
-                                FontSize="12" />
-                    </WrapPanel>
+                                <Button Command="{Binding OpenRenameDialogCommand}"
+                                        ToolTip.Tip="Đổi tên (F2)"
+                                        Padding="7,4"
+                                        CornerRadius="4"
+                                        Background="Transparent"
+                                        BorderThickness="0">
+                                    <PathIcon Data="{StaticResource IconEdit}" Width="13" Height="13" Foreground="#475569" />
+                                </Button>
+
+                                <Button Command="{Binding OpenMoveDialogCommand}"
+                                        ToolTip.Tip="Di chuyển (hoặc kéo thả vào thư mục)"
+                                        Padding="7,4"
+                                        CornerRadius="4"
+                                        Background="Transparent"
+                                        BorderThickness="0">
+                                    <PathIcon Data="{StaticResource IconMove}" Width="14" Height="14" Foreground="#475569" />
+                                </Button>
+
+                                <Button Command="{Binding OpenDeleteDialogCommand}"
+                                        ToolTip.Tip="Xóa (Del)"
+                                        Padding="7,4"
+                                        CornerRadius="4"
+                                        Background="Transparent"
+                                        BorderThickness="0">
+                                    <PathIcon Data="{StaticResource IconTrash}" Width="13" Height="13" Foreground="#E11D48" />
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
                 </Border>
 
                 <!-- Row 2: Notification Banner -->
@@ -269,7 +457,20 @@
                         BorderThickness="0,0,0,1"
                         Padding="14,8">
                     <Grid ColumnDefinitions="Auto,*,Auto">
-                        <TextBlock Grid.Column="0" Text="{Binding NotificationIcon}" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <PathIcon Grid.Column="0"
+                                  Data="{StaticResource IconAlert}"
+                                  IsVisible="{Binding NotificationIsError}"
+                                  Width="14" Height="14"
+                                  Foreground="{Binding NotificationForeground}"
+                                  Margin="0,0,8,0"
+                                  VerticalAlignment="Center" />
+                        <PathIcon Grid.Column="0"
+                                  Data="{StaticResource IconInfo}"
+                                  IsVisible="{Binding !NotificationIsError}"
+                                  Width="14" Height="14"
+                                  Foreground="{Binding NotificationForeground}"
+                                  Margin="0,0,8,0"
+                                  VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1"
                                    Text="{Binding NotificationMessage}"
                                    Foreground="{Binding NotificationForeground}"
@@ -277,12 +478,12 @@
                                    FontWeight="Medium"
                                    VerticalAlignment="Center" />
                         <Button Grid.Column="2"
-                                Content="✕"
                                 Command="{Binding DismissNotificationCommand}"
                                 Background="Transparent"
                                 BorderThickness="0"
-                                Foreground="{Binding NotificationForeground}"
-                                Padding="6,2" />
+                                Padding="6,2">
+                            <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" Foreground="{Binding NotificationForeground}" />
+                        </Button>
                     </Grid>
                 </Border>
 
@@ -303,73 +504,118 @@
                         </Grid>
                     </Border>
 
-                    <!-- Items List -->
-                    <ListBox Grid.Row="1"
+                    <!-- Items List (supports drag-drop move & OS file drop upload) -->
+                    <ListBox x:Name="FileItemsListBox"
+                             Grid.Row="1"
                              ItemsSource="{Binding FilteredItems}"
                              SelectedItem="{Binding SelectedItem}"
                              DoubleTapped="OnFileListDoubleTapped"
+                             DragDrop.AllowDrop="True"
                              Background="Transparent">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="m:UiFileItem">
                                 <Grid ColumnDefinitions="3*,1*,1*,1.2*,1.8*"
                                       VerticalAlignment="Center"
-                                      Margin="0,3">
+                                      Margin="0,6"
+                                      DragDrop.AllowDrop="True"
+                                      PointerPressed="OnFileRowPointerPressed"
+                                      PointerMoved="OnFileRowPointerMoved"
+                                      PointerReleased="OnFileRowPointerReleased">
                                     <!-- Context Menu on Right Click -->
                                     <Grid.ContextMenu>
                                         <ContextMenu>
-                                            <MenuItem Header="📁 Mở thư mục"
+                                            <MenuItem Header="Mở thư mục"
                                                       IsVisible="{Binding IsFolder}"
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenItemCommand}"
                                                       CommandParameter="{Binding}" />
-                                            <MenuItem Header="⬇ Tải xuống (Download)"
+                                            <MenuItem Header="Tải xuống"
                                                       IsVisible="{Binding !IsFolder}"
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).DownloadItemCommand}"
                                                       CommandParameter="{Binding}" />
-                                            <MenuItem Header="📜 Lịch sử phiên bản..."
+                                            <MenuItem Header="Lịch sử phiên bản..."
                                                       IsVisible="{Binding !IsFolder}"
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenVersionHistoryDialogCommand}"
                                                       CommandParameter="{Binding}" />
-                                            <MenuItem Header="🧬 Trạng thái bản sao..."
+                                            <MenuItem Header="Trạng thái bản sao..."
                                                       IsVisible="{Binding !IsFolder}"
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenReplicationStatusDialogCommand}"
                                                       CommandParameter="{Binding}" />
                                             <Separator />
-                                            <MenuItem Header="✏️ Đổi tên (F2)"
+                                            <MenuItem Header="Đổi tên"
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenRenameDialogCommand}"
                                                       CommandParameter="{Binding}" />
-                                            <MenuItem Header="✂️ Di chuyển (Ctrl+X)..."
+                                            <MenuItem Header="Di chuyển..."
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenMoveDialogCommand}"
                                                       CommandParameter="{Binding}" />
                                             <Separator />
-                                            <MenuItem Header="ℹ️ Thuộc tính chi tiết..."
+                                            <MenuItem Header="Thuộc tính chi tiết..."
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenPropertiesDialogCommand}"
                                                       CommandParameter="{Binding}" />
+                                            <MenuItem Header="🤝 Chia sẻ..."
+                                                      Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenShareDialogCommand}"
+                                                      CommandParameter="{Binding}" />
                                             <Separator />
-                                            <MenuItem Header="🗑️ Xóa vĩnh viễn (Del)"
+                                            <MenuItem Header="Xóa vĩnh viễn"
                                                       Foreground="#E11D48"
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenDeleteDialogCommand}"
                                                       CommandParameter="{Binding}" />
                                         </ContextMenu>
                                     </Grid.ContextMenu>
 
-                                    <!-- Name & Icon (Double-click row to open folder or download file) -->
-                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding IconGlyph}" FontSize="16" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding Name}"
-                                                   FontWeight="{Binding NameFontWeight}"
-                                                   Foreground="#1E293B"
-                                                   VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
+                                    <!-- Name & Icon (Grid prevents long filenames from overflowing into Size/Version columns) -->
+                                    <Grid Grid.Column="0" ColumnDefinitions="Auto,*" Margin="0,0,12,0" VerticalAlignment="Center">
+                                        <PathIcon Grid.Column="0"
+                                                  Data="{StaticResource IconFolder}"
+                                                  IsVisible="{Binding IsFolder}"
+                                                  Width="15" Height="15"
+                                                  Foreground="#0284C7"
+                                                  Margin="0,0,8,0"
+                                                  VerticalAlignment="Center" />
+                                        <PathIcon Grid.Column="0"
+                                                  Data="{StaticResource IconFile}"
+                                                  IsVisible="{Binding !IsFolder}"
+                                                  Width="15" Height="15"
+                                                  Foreground="#64748B"
+                                                  Margin="0,0,8,0"
+                                                  VerticalAlignment="Center" />
+                                        <Panel Grid.Column="1" VerticalAlignment="Center">
+                                            <Button IsVisible="{Binding IsFolder}"
+                                                    Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenItemCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Padding="2,4"
+                                                    HorizontalAlignment="Left"
+                                                    Cursor="Hand">
+                                                <TextBlock Text="{Binding Name}"
+                                                           ToolTip.Tip="{Binding Name}"
+                                                           FontWeight="SemiBold"
+                                                           FontSize="13"
+                                                           Foreground="#0F172A"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </Button>
+                                            <TextBlock IsVisible="{Binding !IsFolder}"
+                                                       Text="{Binding Name}"
+                                                       ToolTip.Tip="{Binding Name}"
+                                                       FontWeight="{Binding NameFontWeight}"
+                                                       FontSize="13"
+                                                       Foreground="#1E293B"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </Panel>
+                                    </Grid>
 
                                     <!-- Size -->
                                     <TextBlock Grid.Column="1" Text="{Binding SizeString}"
+                                               Margin="0,0,8,0"
                                                VerticalAlignment="Center"
                                                Foreground="#64748B"
-                                               FontSize="12" />
+                                               FontSize="12"
+                                               TextTrimming="CharacterEllipsis" />
 
                                     <!-- Version -->
                                     <TextBlock Grid.Column="2" Text="{Binding VersionString}"
+                                               Margin="0,0,8,0"
                                                VerticalAlignment="Center"
                                                Foreground="#0284C7"
                                                FontWeight="SemiBold"
@@ -377,15 +623,18 @@
 
                                     <!-- Owner -->
                                     <TextBlock Grid.Column="3" Text="{Binding OwnerString}"
+                                               Margin="0,0,8,0"
                                                VerticalAlignment="Center"
                                                Foreground="#334155"
-                                               FontSize="12" />
+                                               FontSize="12"
+                                               TextTrimming="CharacterEllipsis" />
 
                                     <!-- Modified -->
                                     <TextBlock Grid.Column="4" Text="{Binding ModifiedString}"
                                                VerticalAlignment="Center"
                                                Foreground="#64748B"
-                                               FontSize="12" />
+                                               FontSize="12"
+                                               TextTrimming="CharacterEllipsis" />
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -396,14 +645,16 @@
                                 IsVisible="{Binding IsEmpty}"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
-                                Spacing="8">
-                        <TextBlock Text="📂" FontSize="44" HorizontalAlignment="Center" />
-                        <TextBlock Text="Thư mục hiện tại đang trống"
+                                Spacing="10">
+                        <Border Width="56" Height="56" CornerRadius="28" Background="#F1F5F9" HorizontalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconFolder}" Width="26" Height="26" Foreground="#94A3B8" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="Thư mục này chưa có tệp nào"
                                    FontSize="15"
                                    FontWeight="SemiBold"
                                    Foreground="#475569"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="Bạn có thể tạo thư mục mới từ thanh công cụ phía trên hoặc tải tệp lên tại mục Truyền tải."
+                        <TextBlock Text="Nhấn 'Tải lên tệp' hoặc 'Thư mục mới' ở thanh công cụ phía trên để bắt đầu."
                                    FontSize="12"
                                    Foreground="#94A3B8"
                                    HorizontalAlignment="Center" />
@@ -424,10 +675,9 @@
                                    VerticalAlignment="Center" />
 
                         <TextBlock Grid.Column="1"
-                                   Text="💡 Nhấp chuột để mở thư mục / tải file"
+                                   Text="Kéo thả tệp để tải lên hoặc di chuyển • Nhấp đúp để mở • F2 Đổi tên • Del Xóa"
                                    FontSize="11"
                                    Foreground="#94A3B8"
-                                   FontStyle="Italic"
                                    Margin="0,0,16,0"
                                    VerticalAlignment="Center" />
 
@@ -438,8 +688,107 @@
                                      VerticalAlignment="Center" />
                     </Grid>
                 </Border>
-            </Grid>
+                    </Grid>
+                </Border>
+            </DockPanel>
         </Grid>
+
+        <!-- MODAL OVERLAY: Upload File Dialog (Google Drive style: auto current folder, locked local path, no BaseVersion) -->
+        <Border Background="#80000000"
+                IsVisible="{Binding IsUploadDialogOpen}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+            <Border Background="#FFFFFF"
+                    CornerRadius="8"
+                    Width="460"
+                    Padding="24"
+                    BoxShadow="0 8 24 0 #40000000"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <StackPanel Spacing="14">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconUpload}" Width="18" Height="18" Foreground="#0284C7" VerticalAlignment="Center" />
+                        <TextBlock Text="Tải lên tệp mới"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   Foreground="#1E293B"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <Border Background="#F8FAFC"
+                            BorderBrush="#E2E8F0"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10,8">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" Foreground="#0284C7" VerticalAlignment="Center" />
+                            <TextBlock Text="Thư mục lưu:" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding UploadDestinationDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#1E293B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Chọn tệp từ máy tính:" FontSize="12" FontWeight="SemiBold" Foreground="#1E293B" />
+                        <Grid ColumnDefinitions="*,8,Auto">
+                            <TextBox VerticalContentAlignment="Center" Grid.Column="0"
+                                     Text="{Binding UploadLocalPath}"
+                                     IsReadOnly="True"
+                                     Focusable="False"
+                                     PlaceholderText="Nhấn 'Chọn tệp...' để chọn tệp từ máy tính"
+                                     Height="36"
+                                     CornerRadius="6"
+                                     Background="#F8FAFC"
+                                     BorderBrush="#CBD5E1"
+                                     FontSize="12" />
+                            <Button Grid.Column="2"
+                                    Click="OnBrowseUploadFileClick"
+                                    Height="36"
+                                    Padding="12,6"
+                                    CornerRadius="6"
+                                    Background="#F1F5F9"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    FontSize="12"
+                                    FontWeight="SemiBold">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <PathIcon Data="{StaticResource IconFolder}" Width="13" Height="13" Foreground="#334155" />
+                                    <TextBlock Text="Chọn tệp..." VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <TextBlock Text="{Binding UploadFileName, StringFormat='Tệp đã chọn: {0}'}"
+                                   IsVisible="{Binding HasUploadFileName}"
+                                   FontSize="12"
+                                   Foreground="#0284C7"
+                                   FontWeight="Medium"
+                                   TextTrimming="CharacterEllipsis" />
+
+                        <TextBlock Text="{Binding UploadValidationError}"
+                                   IsVisible="{Binding HasUploadValidationError}"
+                                   FontSize="11"
+                                   Foreground="#DC2626"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+                        <Button Content="Hủy"
+                                Command="{Binding CancelUploadDialogCommand}"
+                                Padding="14,7"
+                                Background="#F1F5F9"
+                                CornerRadius="5" />
+                        <Button Content="Tải lên"
+                                Command="{Binding ConfirmUploadCommand}"
+                                IsEnabled="{Binding CanConfirmUpload}"
+                                Padding="16,7"
+                                Background="#0284C7"
+                                Foreground="#FFFFFF"
+                                FontWeight="SemiBold"
+                                CornerRadius="5" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Border>
 
         <!-- MODAL OVERLAY: Create Folder Dialog -->
         <Border Background="#80000000"
@@ -456,7 +805,7 @@
                 <StackPanel Spacing="14">
                     <TextBlock Text="📁 Tạo thư mục mới" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
                     <TextBlock Text="Nhập tên cho thư mục mới:" FontSize="12" Foreground="#64748B" />
-                    <TextBox Text="{Binding NewFolderName, Mode=TwoWay}" PlaceholderText="Ví dụ: docs, reports, source" Height="36" CornerRadius="6" />
+                    <TextBox VerticalContentAlignment="Center" Text="{Binding NewFolderName, Mode=TwoWay}" PlaceholderText="Ví dụ: docs, reports, source" Height="36" CornerRadius="6" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
                         <Button Content="Hủy" Command="{Binding CancelCreateFolderCommand}" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
                         <Button Content="Tạo mới" Command="{Binding ConfirmCreateFolderCommand}" Padding="14,6" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
@@ -480,7 +829,7 @@
                 <StackPanel Spacing="14">
                     <TextBlock Text="✏️ Đổi tên tệp / thư mục" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
                     <TextBlock Text="Nhập tên mới:" FontSize="12" Foreground="#64748B" />
-                    <TextBox Text="{Binding RenameNewName, Mode=TwoWay}" Height="36" CornerRadius="6" />
+                    <TextBox VerticalContentAlignment="Center" Text="{Binding RenameNewName, Mode=TwoWay}" Height="36" CornerRadius="6" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
                         <Button Content="Hủy" Command="{Binding CancelRenameCommand}" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
                         <Button Content="Lưu thay đổi" Command="{Binding ConfirmRenameCommand}" Padding="14,6" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
@@ -502,7 +851,7 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="🗑️ Xác nhận xóa vĩnh viễn" FontSize="16" FontWeight="Bold" Foreground="#E11D48" />
+                    <TextBlock Text="Xác nhận xóa vĩnh viễn" FontSize="16" FontWeight="Bold" Foreground="#E11D48" />
                     <TextBlock Text="{Binding DeletePromptMessage}" FontSize="13" TextWrapping="Wrap" Foreground="#1E293B" />
                     <TextBlock Text="Hành động này không thể hoàn tác sau khi thực hiện!" FontSize="11" Foreground="#94A3B8" FontStyle="Italic" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
@@ -513,25 +862,46 @@
             </Border>
         </Border>
 
-        <!-- MODAL OVERLAY: Move Dialog -->
+        <!-- MODAL OVERLAY: Move Dialog (Visual Folder Picker - no manual path typing) -->
         <Border Background="#80000000"
                 IsVisible="{Binding IsMoveDialogOpen}"
                 HorizontalAlignment="Stretch"
                 VerticalAlignment="Stretch">
             <Border Background="#FFFFFF"
                     CornerRadius="8"
-                    Width="420"
+                    Width="440"
                     Padding="24"
                     BoxShadow="0 8 24 0 #40000000"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
-                <StackPanel Spacing="14">
-                    <TextBlock Text="✂️ Di chuyển mục đã chọn" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
-                    <TextBlock Text="Nhập đường dẫn thư mục đích đến:" FontSize="12" Foreground="#64748B" />
-                    <TextBox Text="{Binding MoveTargetPath, Mode=TwoWay}" PlaceholderText="Ví dụ: /projects/dfs hoặc /shared" Height="36" CornerRadius="6" FontFamily="Consolas, monospace" />
+                <StackPanel Spacing="12">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconMove}" Width="17" Height="17" Foreground="#0284C7" VerticalAlignment="Center" />
+                        <TextBlock Text="Di chuyển mục đã chọn" FontSize="16" FontWeight="Bold" Foreground="#1E293B" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <TextBlock Text="Chọn thư mục đích (hoặc kéo thả chuột trực tiếp vào thư mục):" FontSize="12" Foreground="#64748B" TextWrapping="Wrap" />
+
+                    <ListBox ItemsSource="{Binding MoveDestinationFolders}"
+                             SelectedItem="{Binding SelectedMoveDestination, Mode=TwoWay}"
+                             MaxHeight="220"
+                             BorderBrush="#CBD5E1"
+                             BorderThickness="1"
+                             CornerRadius="6"
+                             Background="#FFFFFF">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="m:UiAdminOption">
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,4" VerticalAlignment="Center">
+                                    <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" Foreground="#0284C7" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding DisplayLabel}" FontSize="12" Foreground="#1E293B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
                         <Button Content="Hủy" Command="{Binding CancelMoveCommand}" Padding="14,6" Background="#F1F5F9" CornerRadius="4" />
-                        <Button Content="Di chuyển" Command="{Binding ConfirmMoveCommand}" Padding="14,6" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
+                        <Button Content="Di chuyển" Command="{Binding ConfirmMoveCommand}" IsEnabled="{Binding CanConfirmMove}" Padding="14,6" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="4" />
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -550,7 +920,7 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <StackPanel Spacing="14">
-                    <TextBlock Text="ℹ️ Thuộc tính chi tiết" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
+                    <TextBlock Text="Thuộc tính chi tiết" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
 
                     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="Auto,*" Margin="0,4">
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Tên tệp:" FontWeight="SemiBold" FontSize="12" Margin="0,4,16,4" />
@@ -595,6 +965,107 @@
             <views:ReplicationStatusView DataContext="{Binding ReplicationStatusVm}"
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center" />
+        </Border>
+
+        <!-- MODAL OVERLAY: Share Folder / Item Dialog -->
+        <Border Background="#80000000"
+                IsVisible="{Binding IsShareDialogOpen}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+            <Border Background="#FFFFFF"
+                    CornerRadius="8"
+                    Width="500"
+                    Padding="24"
+                    BoxShadow="0 8 24 0 #40000000"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="🤝 Chia sẻ thư mục / tệp tin" FontSize="16" FontWeight="Bold" Foreground="#1E293B" />
+                    <TextBlock Text="{Binding ShareDisplayPath}" FontFamily="Consolas, monospace" FontSize="12" Foreground="#0284C7" />
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <StackPanel Grid.Column="0" Spacing="4">
+                            <TextBlock Text="Người dùng / Nhóm:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" />
+                            <Grid ColumnDefinitions="*,Auto">
+                                <AutoCompleteBox Grid.Column="0"
+                                                 ItemsSource="{Binding ShareTargetNames}"
+                                                 Text="{Binding ShareTargetSearchText, Mode=TwoWay}"
+                                                 IsDropDownOpen="{Binding IsShareTargetDropDownOpen, Mode=TwoWay}"
+                                                 FilterMode="Contains" MinimumPrefixLength="0"
+                                                 PlaceholderText="Tìm người dùng hoặc nhóm..."
+                                                 Height="34" CornerRadius="6,0,0,6" FontSize="12" />
+                                <Button Grid.Column="1" Content="▾" Command="{Binding ToggleShareTargetDropDownCommand}"
+                                        Width="30" Height="34" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="0,1,1,1"
+                                        CornerRadius="0,6,6,0" Foreground="#475569" FontSize="12" Padding="0"
+                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4">
+                            <TextBlock Text="Vai trò:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" />
+                            <ComboBox ItemsSource="{Binding ShareRoleOptions}"
+                                      SelectedItem="{Binding SelectedShareRole}"
+                                      HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Button Content="Cấp quyền chia sẻ"
+                            Command="{Binding ConfirmShareCommand}"
+                            HorizontalAlignment="Left"
+                            Padding="14,6"
+                            Background="#15803D"
+                            Foreground="#FFFFFF"
+                            FontWeight="SemiBold"
+                            CornerRadius="4" />
+
+                    <TextBlock Text="{Binding ShareStatusMessage}"
+                               IsVisible="{Binding HasShareStatus}"
+                               Foreground="{Binding ShareStatusForeground}"
+                               FontSize="12"
+                               TextWrapping="Wrap" />
+
+                    <TextBlock Text="Danh sách đang được chia sẻ:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" Margin="0,4,0,0" />
+                    <Border BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" MaxHeight="180" Padding="8">
+                        <ScrollViewer>
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="Chưa chia sẻ cho ai ngoài chủ sở hữu."
+                                           IsVisible="{Binding !HasShareGrants}"
+                                           FontSize="12"
+                                           Foreground="#94A3B8"
+                                           FontStyle="Italic" />
+                                <ItemsControl ItemsSource="{Binding ShareGrants}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="m:UiShareGrantItem">
+                                            <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+                                                <TextBlock Grid.Column="0" Text="{Binding SubjectDisplay}" FontSize="12" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{Binding RoleDisplay}" FontSize="11" Foreground="#64748B" Margin="8,0" VerticalAlignment="Center" />
+                                                <Button Grid.Column="2"
+                                                        Content="Thu hồi"
+                                                        IsVisible="{Binding CanRevoke}"
+                                                        Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).RevokeShareGrantCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        Padding="8,3"
+                                                        FontSize="11"
+                                                        Background="#FFF5F5"
+                                                        Foreground="#E11D48"
+                                                        BorderBrush="#FECDD3"
+                                                        BorderThickness="1"
+                                                        CornerRadius="4" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+
+                    <Button Content="Đóng"
+                            Command="{Binding CloseShareDialogCommand}"
+                            HorizontalAlignment="Right"
+                            Padding="16,6"
+                            Background="#F1F5F9"
+                            CornerRadius="4" />
+                </StackPanel>
+            </Border>
         </Border>
     </Grid>
 </UserControl>

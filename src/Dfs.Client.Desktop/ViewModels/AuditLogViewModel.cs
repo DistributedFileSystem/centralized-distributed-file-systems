@@ -229,9 +229,9 @@ public sealed class AuditLogViewModel : ViewModelBase
         UserFilterOptions.Add(allOption);
         _selectedUserOption = allOption;
 
-        RefreshCommand = new RelayCommand(async () => await LoadAuditAsync());
-        ApplyFilterCommand = new RelayCommand(async () => await LoadAuditAsync());
-        ClearFilterCommand = new RelayCommand(async () =>
+        RefreshCommand = new AsyncRelayCommand(async () => await LoadAuditAsync());
+        ApplyFilterCommand = new AsyncRelayCommand(async () => await LoadAuditAsync());
+        ClearFilterCommand = new AsyncRelayCommand(async () =>
         {
             UserFilter = "";
             SearchKeyword = "";
@@ -241,7 +241,7 @@ public sealed class AuditLogViewModel : ViewModelBase
             SelectedLimit = 100;
             await LoadAuditAsync();
         });
-        ApplyDatePresetCommand = new RelayCommand(async param =>
+        ApplyDatePresetCommand = new AsyncRelayCommand(async param =>
         {
             if (param is not string preset) return;
             var today = DateTime.Today;

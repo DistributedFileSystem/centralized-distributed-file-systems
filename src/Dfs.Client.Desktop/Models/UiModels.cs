@@ -65,6 +65,8 @@ public sealed class UiBreadcrumbItem
 
 public sealed class UiFileItem
 {
+    private readonly string? _ownerDisplayOverride;
+
     public ItemInfo Raw { get; }
     public string Name => Raw.Name;
     public string Path => Raw.Path;
@@ -92,12 +94,13 @@ public sealed class UiFileItem
 
     public string SizeString => IsFolder ? "-" : FormatBytes(Raw.Size);
     public string VersionString => IsFolder ? "-" : $"v{Raw.CurrentVersion}";
-    public string OwnerString => Raw.OwnerId;
+    public string OwnerString => _ownerDisplayOverride ?? Raw.OwnerId;
     public string ModifiedString => Raw.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
-    public UiFileItem(ItemInfo raw)
+    public UiFileItem(ItemInfo raw, string? ownerDisplayOverride = null)
     {
         Raw = raw;
+        _ownerDisplayOverride = string.IsNullOrWhiteSpace(ownerDisplayOverride) ? null : ownerDisplayOverride;
     }
 
     private static string FormatBytes(long bytes)
@@ -107,6 +110,18 @@ public sealed class UiFileItem
         return $"{bytes / (1024.0 * 1024.0):F2} MB";
     }
 }
+
+public sealed record UiShareTargetOption(SubjectType SubjectType, string Id, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
+public sealed record UiShareRoleOption(string RoleId, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
+public sealed record UiShareGrantItem(string GrantId, string SubjectDisplay, string RoleDisplay, bool CanRevoke);
 
 public sealed class UiChunkItem : INotifyPropertyChanged
 {
@@ -458,6 +473,8 @@ public sealed class UiGrantItem
     public string Id { get; }
     public string RoleId { get; }
     public string RoleDisplay { get; }
+    public SubjectType? SubjectType { get; }
+    public string? SubjectId { get; }
     public string Subject { get; }
     public string SubjectDisplay { get; }
     public string TargetPath { get; }
@@ -465,11 +482,56 @@ public sealed class UiGrantItem
     public string SourceText { get; }
     public bool CanRevoke => !SourceText.StartsWith("Kế thừa", StringComparison.OrdinalIgnoreCase);
 
+    public bool IsGroupGrant => SubjectType == Dfs.Shared.Messages.SubjectType.Group
+        || Subject.StartsWith("Group:", StringComparison.OrdinalIgnoreCase);
+    public string SubjectTypeLabel => IsGroupGrant ? "Nhóm" : "Người dùng";
+    public string SubjectTypeBadgeBackground => IsGroupGrant ? "#EDE9FE" : "#E0F2FE";
+    public string SubjectTypeBadgeForeground => IsGroupGrant ? "#6D28D9" : "#0369A1";
+    public string SubjectCleanName
+    {
+        get
+        {
+            var text = SubjectDisplay;
+            if (text.StartsWith("User:", StringComparison.OrdinalIgnoreCase)) text = text[5..].Trim();
+            else if (text.StartsWith("Group:", StringComparison.OrdinalIgnoreCase)) text = text[6..].Trim();
+            var parenIdx = text.LastIndexOf(" (", StringComparison.Ordinal);
+            if (parenIdx > 0 && text.EndsWith(")", StringComparison.Ordinal))
+            {
+                text = text[..parenIdx].Trim();
+            }
+            return text;
+        }
+    }
+
+    public bool IsSystemScope => string.IsNullOrWhiteSpace(TargetPath)
+        || TargetPath.Contains("Hệ thống", StringComparison.OrdinalIgnoreCase);
+    public string TargetDisplay => IsSystemScope ? "Toàn hệ thống" : TargetPath;
+
+    public string RoleBadgeBackground => RoleDisplay.ToLowerInvariant() switch
+    {
+        "admin" => "#F3E8FF",
+        "auditor" => "#FEF3C7",
+        "owner" => "#DCFCE7",
+        "editor" => "#DBEAFE",
+        _ => "#F1F5F9"
+    };
+
+    public string RoleBadgeForeground => RoleDisplay.ToLowerInvariant() switch
+    {
+        "admin" => "#7C3AED",
+        "auditor" => "#B45309",
+        "owner" => "#15803D",
+        "editor" => "#0369A1",
+        _ => "#475569"
+    };
+
     public UiGrantItem(GrantInfo raw, string? roleName = null, string? subjectDisplayName = null)
     {
         Id = raw.Id;
         RoleId = raw.RoleId;
         RoleDisplay = string.IsNullOrWhiteSpace(roleName) ? raw.RoleId : roleName;
+        SubjectType = raw.SubjectType;
+        SubjectId = raw.SubjectId;
         Subject = $"{raw.SubjectType}: {raw.SubjectId}";
         SubjectDisplay = string.IsNullOrWhiteSpace(subjectDisplayName)
             ? Subject
@@ -635,8 +697,26 @@ public sealed class UiDataServerItem
     }
 }
 
-public sealed class UiRoleItem
+public sealed class UiRoleItem : INotifyPropertyChanged
 {
+    private bool _isSelected;
+    public Action? SelectionChanged { get; set; }
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected != value)
+            {
+                _isSelected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+                SelectionChanged?.Invoke();
+            }
+        }
+    }
+
     public RoleInfo Raw { get; }
     public string Id => Raw.Id;
     public string Name => Raw.Name;

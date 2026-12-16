@@ -302,6 +302,10 @@ public class TransferManagerViewModelTests
         public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken cancellationToken = default) => _inner.ListUsersAsync(cancellationToken);
         public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken cancellationToken = default) => _inner.SetUserDisabledAsync(userId, disabled, cancellationToken);
         public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken cancellationToken = default) => _inner.ResetPasswordAsync(userId, newPassword, cancellationToken);
+        public Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<OrganizationInfo>>([]);
+        public Task DeleteOrganizationAsync(string organizationId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken cancellationToken = default) => _inner.CreateGroupAsync(name, cancellationToken);
         public Task DeleteGroupAsync(string groupId, CancellationToken cancellationToken = default) => _inner.DeleteGroupAsync(groupId, cancellationToken);
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) => _inner.ListGroupsAsync(cancellationToken);
@@ -316,6 +320,9 @@ public class TransferManagerViewModelTests
         public Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken cancellationToken = default) => _inner.ClusterStatusAsync(cancellationToken);
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken cancellationToken = default) => _inner.ClusterStatusDetailsAsync(cancellationToken);
         public Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken cancellationToken = default) => _inner.GetReplicationStatusAsync(fileId, version, cancellationToken);
+        public Task<WorkspaceInfo> GetWorkspaceInfoAsync(CancellationToken cancellationToken = default) => _inner.GetWorkspaceInfoAsync(cancellationToken);
+        public Task<IReadOnlyList<SharedFolderInfo>> ListSharedWithMeAsync(CancellationToken cancellationToken = default) => _inner.ListSharedWithMeAsync(cancellationToken);
+        public Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken cancellationToken = default) => _inner.ListShareTargetsAsync(cancellationToken);
     }
 
     private sealed class BlockingReadStream : Stream
@@ -377,6 +384,10 @@ public class TransferManagerViewModelTests
         public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken ct = default) => inner.ListUsersAsync(ct);
         public Task SetUserDisabledAsync(string userId, bool disabled, CancellationToken ct = default) => inner.SetUserDisabledAsync(userId, disabled, ct);
         public Task ResetPasswordAsync(string userId, string newPassword, CancellationToken ct = default) => inner.ResetPasswordAsync(userId, newPassword, ct);
+        public Task<OrganizationInfo> CreateOrganizationAsync(string name, string slug, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<OrganizationInfo>>([]);
+        public Task DeleteOrganizationAsync(string organizationId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task SetOrganizationMemberAsync(string organizationId, string userId, bool member, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<GroupInfo> CreateGroupAsync(string name, CancellationToken ct = default) => inner.CreateGroupAsync(name, ct);
         public Task DeleteGroupAsync(string groupId, CancellationToken ct = default) => inner.DeleteGroupAsync(groupId, ct);
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken ct = default) => inner.ListGroupsAsync(ct);
@@ -391,6 +402,9 @@ public class TransferManagerViewModelTests
         public Task<IReadOnlyList<DataServerInfo>> ClusterStatusAsync(CancellationToken ct = default) => inner.ClusterStatusAsync(ct);
         public Task<ClusterStatusResponse> ClusterStatusDetailsAsync(CancellationToken ct = default) => inner.ClusterStatusDetailsAsync(ct);
         public Task<ReplicationStatusResponse> GetReplicationStatusAsync(string fileId, int version = 0, CancellationToken ct = default) => inner.GetReplicationStatusAsync(fileId, version, ct);
+        public Task<WorkspaceInfo> GetWorkspaceInfoAsync(CancellationToken ct = default) => inner.GetWorkspaceInfoAsync(ct);
+        public Task<IReadOnlyList<SharedFolderInfo>> ListSharedWithMeAsync(CancellationToken ct = default) => inner.ListSharedWithMeAsync(ct);
+        public Task<ListShareTargetsResponse> ListShareTargetsAsync(CancellationToken ct = default) => inner.ListShareTargetsAsync(ct);
     }
 
     [Fact]

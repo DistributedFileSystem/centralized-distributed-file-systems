@@ -701,11 +701,17 @@ public sealed class ReplicationStatusTests : IAsyncDisposable
         public Task<UserCredentials?> FindUserByNameAsync(string username, CancellationToken ct = default) => inner.FindUserByNameAsync(username, ct);
         public Task<UserCredentials?> FindUserByIdAsync(string userId, CancellationToken ct = default) => inner.FindUserByIdAsync(userId, ct);
         public Task<IReadOnlyList<UserInfo>> ListUsersAsync(CancellationToken ct = default) => inner.ListUsersAsync(ct);
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<OrganizationInfo>>([]);
+    public Task<OrganizationInfo?> FindOrganizationByIdAsync(string organizationId, CancellationToken cancellationToken = default) => Task.FromResult<OrganizationInfo?>(null);
+    public Task<OrganizationInfo?> FindOrganizationBySlugAsync(string slug, CancellationToken cancellationToken = default) => Task.FromResult<OrganizationInfo?>(null);
         public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken ct = default) => inner.ListGroupsAsync(ct);
         public Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken ct = default) => inner.ListRolesAsync(ct);
         public Task<IReadOnlyList<GrantInfo>> ListGrantsAsync(string? itemId, string? subjectId, bool systemOnly, CancellationToken ct = default) => inner.ListGrantsAsync(itemId, subjectId, systemOnly, ct);
         public Task<SessionRecord?> FindSessionAsync(string token, CancellationToken ct = default) => inner.FindSessionAsync(token, ct);
         public Task<IReadOnlyList<DataServerInfo>> ListDataServersAsync(CancellationToken ct = default) => inner.ListDataServersAsync(ct);
         public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from, DateTime? to, string? userId, int limit, CancellationToken ct = default) => inner.ListAuditAsync(from, to, userId, limit, ct);
+        public Task<WorkspaceRecord?> FindWorkspaceByUserIdAsync(string userId, CancellationToken ct = default) => inner.FindWorkspaceByUserIdAsync(userId, ct);
+        public Task<WorkspaceRecord?> FindWorkspaceByItemIdAsync(string itemId, CancellationToken ct = default) => inner.FindWorkspaceByItemIdAsync(itemId, ct);
+        public Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken ct = default) => inner.GetWorkspacePendingBytesAsync(userId, ct);
     }
 }

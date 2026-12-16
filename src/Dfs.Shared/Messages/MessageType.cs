@@ -43,6 +43,18 @@ public enum MessageType : byte
     DeleteItem = 0x26,
     /// <summary>Response to <c>DeleteItem</c>.</summary>
     DeleteItemResponse = 0xA6,
+    /// <summary>Stage 2 request <c>GetWorkspaceInfo</c>.</summary>
+    GetWorkspaceInfo = 0x27,
+    /// <summary>Stage 2 response to <c>GetWorkspaceInfo</c>.</summary>
+    GetWorkspaceInfoResponse = 0xA7,
+    /// <summary>Stage 2 request <c>ListSharedWithMe</c>.</summary>
+    ListSharedWithMe = 0x28,
+    /// <summary>Stage 2 response to <c>ListSharedWithMe</c>.</summary>
+    ListSharedWithMeResponse = 0xA8,
+    /// <summary>Stage 2 request <c>ListShareTargets</c>.</summary>
+    ListShareTargets = 0x29,
+    /// <summary>Stage 2 response to <c>ListShareTargets</c>.</summary>
+    ListShareTargetsResponse = 0xA9,
     /// <summary>Request <c>CreateUpload</c>.</summary>
     CreateUpload = 0x30,
     /// <summary>Response to <c>CreateUpload</c>.</summary>
@@ -163,6 +175,30 @@ public enum MessageType : byte
     CopyChunk = 0x71,
     /// <summary>Stage 2 response to <c>CopyChunk</c>.</summary>
     CopyChunkResponse = 0xF1,
+    /// <summary>Request <c>CreateOrganization</c>.</summary>
+    CreateOrganization = 0x72,
+    /// <summary>Response to <c>CreateOrganization</c>.</summary>
+    CreateOrganizationResponse = 0xF2,
+    /// <summary>Request <c>ListOrganizations</c>.</summary>
+    ListOrganizations = 0x73,
+    /// <summary>Response to <c>ListOrganizations</c>.</summary>
+    ListOrganizationsResponse = 0xF3,
+    /// <summary>Request <c>DeleteOrganization</c>.</summary>
+    DeleteOrganization = 0x74,
+    /// <summary>Response to <c>DeleteOrganization</c>.</summary>
+    DeleteOrganizationResponse = 0xF4,
+    /// <summary>Request <c>SetOrganizationMember</c>.</summary>
+    SetOrganizationMember = 0x75,
+    /// <summary>Response to <c>SetOrganizationMember</c>.</summary>
+    SetOrganizationMemberResponse = 0xF5,
+    /// <summary>Request <c>Register</c> (self-service user registration).</summary>
+    RegisterUser = 0x76,
+    /// <summary>Response to <c>Register</c>.</summary>
+    RegisterUserResponse = 0xF6,
+    /// <summary>Request <c>UpdateWorkspaceQuota</c>.</summary>
+    UpdateWorkspaceQuota = 0x77,
+    /// <summary>Response to <c>UpdateWorkspaceQuota</c>.</summary>
+    UpdateWorkspaceQuotaResponse = 0xF7,
     /// <summary>Error response that replaces any normal response.</summary>
     Error = 0xFF,
 }

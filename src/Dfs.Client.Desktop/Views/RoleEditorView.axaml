@@ -20,18 +20,17 @@
                     Margin="0,0,0,12">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="Quản lý Vai trò &amp; Phân quyền chi tiết (Role Editor)"
+                        <TextBlock Text="Vai trò &amp; Quyền hạn"
                                    FontSize="15"
                                    FontWeight="Bold"
                                    Foreground="#0F172A" />
-                        <TextBlock Text="Tạo và cấu hình các vai trò tùy chỉnh (Custom Roles) theo phạm vi System hoặc Item."
+                        <TextBlock Text="Định nghĩa bộ quyền Hệ thống và Tài nguyên cho vai trò tùy chỉnh; các vai trò mặc định chỉ đọc."
                                    FontSize="12"
                                    Foreground="#64748B" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <Button Content="➕ Tạo vai trò mới"
-                                Command="{Binding OpenCreateRoleDialogCommand}"
+                        <Button Command="{Binding OpenCreateRoleDialogCommand}"
                                 IsVisible="{Binding CanManageRoles}"
                                 IsEnabled="{Binding CanCreateRole}"
                                 Padding="14,7"
@@ -40,10 +39,14 @@
                                 FontWeight="SemiBold"
                                 FontSize="12"
                                 CornerRadius="6"
-                                Cursor="Hand" />
+                                Cursor="Hand">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <PathIcon Data="{StaticResource IconShield}" Width="13" Height="13" Foreground="#FFFFFF" />
+                                <TextBlock Text="Tạo vai trò mới" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
-                        <Button Content="🔄 Làm mới"
-                                Command="{Binding RefreshCommand}"
+                        <Button Command="{Binding RefreshCommand}"
                                 Padding="12,7"
                                 Background="#FFFFFF"
                                 BorderBrush="#CBD5E1"
@@ -52,7 +55,12 @@
                                 FontWeight="SemiBold"
                                 FontSize="12"
                                 CornerRadius="6"
-                                Cursor="Hand" />
+                                Cursor="Hand">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <PathIcon Data="{StaticResource IconRefresh}" Width="13" Height="13" Foreground="#334155" />
+                                <TextBlock Text="Làm mới" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -85,267 +93,143 @@
                 </Grid>
             </Border>
 
-            <!-- 3. Master-Detail Content -->
-            <Grid Grid.Row="2" ColumnDefinitions="300,16,*">
-                <!-- Left Column: Roles List -->
-                <Border Grid.Column="0"
-                        BorderBrush="#E2E8F0"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Background="#F8FAFC"
-                        Padding="12">
-                    <Grid RowDefinitions="Auto,Auto,*,Auto">
-                        <TextBlock Grid.Row="0"
-                                   Text="DANH SÁCH VAI TRÒ (ROLES)"
-                                   FontSize="11"
-                                   FontWeight="Bold"
-                                   Foreground="#64748B"
-                                   Margin="0,0,0,8" />
+            <!-- 3. Enterprise Roles List Table with Checkboxes + Contextual Action Bar -->
+            <Grid Grid.Row="2" RowDefinitions="Auto,Auto,Auto,*">
+                <!-- Search + Contextual Action Bar -->
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Border IsVisible="{Binding HasCheckedRoles}"
+                                Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="10,5">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding CheckedRolesSummary}" FontSize="12" FontWeight="Bold" Foreground="#1D4ED8" VerticalAlignment="Center" />
+                                <Button Content="Xem / Sửa quyền" Command="{Binding InspectRoleCommand}"
+                                        Padding="10,4" Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="5" FontSize="11" />
+                                <Button Content="Nhân bản tùy chỉnh" Command="{Binding CloneSelectedRoleCommand}"
+                                        IsEnabled="{Binding CanCreateRole}"
+                                        Padding="10,4" Background="#FFFFFF" BorderBrush="#93C5FD" BorderThickness="1" Foreground="#1D4ED8" FontWeight="SemiBold" CornerRadius="5" FontSize="11" />
+                                <Button Content="Bỏ chọn" Command="{Binding ClearRoleSelectionCommand}"
+                                        Padding="8,4" Background="Transparent" BorderThickness="0" Foreground="#475569" FontSize="11" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="Tick chọn vai trò hoặc nhấn Xem / Sửa để xem chi tiết bộ quyền và chỉnh sửa."
+                                   IsVisible="{Binding !HasCheckedRoles}"
+                                   FontSize="12" Foreground="#64748B" VerticalAlignment="Center" />
+                    </StackPanel>
 
-                        <TextBox Grid.Row="1"
-                                 Text="{Binding SearchQuery, Mode=TwoWay}"
-                                 PlaceholderText="Tìm tên vai trò..."
-                                 Height="34"
-                                 CornerRadius="6"
-                                 FontSize="12"
-                                 Margin="0,0,0,10" />
+                    <TextBox Grid.Column="1" Text="{Binding SearchQuery, Mode=TwoWay}"
+                             PlaceholderText="Tìm tên vai trò..."
+                             Width="240" Height="34" VerticalContentAlignment="Center" CornerRadius="6" FontSize="12" />
+                </Grid>
 
-                        <Panel Grid.Row="2">
-                            <ListBox ItemsSource="{Binding FilteredRoles}"
-                                     SelectedItem="{Binding SelectedRole}"
-                                     IsVisible="{Binding HasVisibleRoles}"
-                                     Background="#FFFFFF"
-                                     BorderBrush="#E2E8F0"
-                                     BorderThickness="1"
-                                     CornerRadius="6">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate x:DataType="m:UiRoleItem">
-                                        <Grid ColumnDefinitions="*,Auto" Margin="4,4">
-                                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal" Spacing="4">
-                                                    <TextBlock Text="{Binding DisplayPrefix}" FontSize="12" />
-                                                    <TextBlock Text="{Binding Name}"
-                                                               FontWeight="SemiBold"
-                                                               FontSize="13"
-                                                               Foreground="#0F172A"
-                                                               TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
-                                                <TextBlock Text="{Binding PermissionCountText}"
-                                                           FontSize="11"
-                                                           Foreground="#64748B" />
-                                            </StackPanel>
-
-                                            <Border Grid.Column="1"
-                                                    Background="{Binding ScopeBadgeBackground}"
-                                                    CornerRadius="4"
-                                                    Padding="6,2"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding ScopeLabel}"
-                                                           Foreground="{Binding ScopeBadgeForeground}"
-                                                           FontSize="10"
-                                                           FontWeight="Bold" />
-                                            </Border>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-
-                            <!-- Empty State: Load Error -->
-                            <Border IsVisible="{Binding IsLoadErrorEmptyState}"
-                                    Background="#FEF2F2"
-                                    BorderBrush="#FCA5A5"
-                                    BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="14">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-                                    <TextBlock Text="⚠️" FontSize="22" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Không thể tải danh sách vai trò."
-                                               FontSize="12"
-                                               FontWeight="SemiBold"
-                                               Foreground="#991B1B"
-                                               TextAlignment="Center"
-                                               TextWrapping="Wrap" />
-                                    <Button Content="🔄 Thử lại"
-                                            Command="{Binding RefreshCommand}"
-                                            Padding="10,5"
-                                            Background="#FFFFFF"
-                                            BorderBrush="#FCA5A5"
-                                            BorderThickness="1"
-                                            Foreground="#991B1B"
-                                            FontSize="11"
-                                            CornerRadius="4"
-                                            HorizontalAlignment="Center" />
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Empty State: No Roles -->
-                            <Border IsVisible="{Binding IsNoRolesEmptyState}"
-                                    Background="#FFFFFF"
-                                    BorderBrush="#E2E8F0"
-                                    BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="14">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                    <TextBlock Text="🛡️" FontSize="22" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Chưa có vai trò nào."
-                                               FontSize="12"
-                                               FontWeight="SemiBold"
-                                               Foreground="#475569"
-                                               HorizontalAlignment="Center" />
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Empty State: Search Not Found -->
-                            <Border IsVisible="{Binding IsSearchEmptyState}"
-                                    Background="#FFFFFF"
-                                    BorderBrush="#E2E8F0"
-                                    BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="14">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-                                    <TextBlock Text="🔍" FontSize="22" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Không tìm thấy vai trò phù hợp."
-                                               FontSize="12"
-                                               FontWeight="SemiBold"
-                                               Foreground="#475569"
-                                               TextAlignment="Center"
-                                               TextWrapping="Wrap" />
-                                    <Button Content="Xóa tìm kiếm"
-                                            Command="{Binding ClearSearchCommand}"
-                                            Padding="10,5"
-                                            Background="#F1F5F9"
-                                            Foreground="#334155"
-                                            FontSize="11"
-                                            CornerRadius="4"
-                                            HorizontalAlignment="Center" />
-                                </StackPanel>
-                            </Border>
-                        </Panel>
-
-                        <StackPanel Grid.Row="3" Spacing="4" Margin="0,10,0,0">
-                            <TextBlock Text="ℹ️ Vai trò mặc định (Built-in 🔒) chỉ xem, không thể chỉnh sửa quyền."
-                                       FontSize="11"
-                                       Foreground="#64748B"
-                                       TextWrapping="Wrap" />
-                            <TextBlock Text="🔒 Tài khoản hiện tại chỉ có quyền xem (thiếu role.manage)."
-                                       IsVisible="{Binding IsReadOnlyRoleMode}"
-                                       FontSize="11"
-                                       Foreground="#D97706"
-                                       TextWrapping="Wrap" />
-                        </StackPanel>
+                <!-- Table Header -->
+                <Border Grid.Row="1" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8,8,0,0" Padding="14,9">
+                    <Grid ColumnDefinitions="36,2.4*,1*,1.2*,1*,1.8*">
+                        <TextBlock Grid.Column="0" Text="" />
+                        <TextBlock Grid.Column="1" Text="Tên vai trò" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                        <TextBlock Grid.Column="2" Text="Phạm vi" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                        <TextBlock Grid.Column="3" Text="Loại" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                        <TextBlock Grid.Column="4" Text="Số quyền" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                        <TextBlock Grid.Column="5" Text="Thao tác" FontWeight="Bold" FontSize="12" Foreground="#334155" TextAlignment="Right" />
                     </Grid>
                 </Border>
 
-                <!-- Right Column: Permission Matrix for Selected Role -->
-                <Border Grid.Column="2"
-                        BorderBrush="#E2E8F0"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Background="#FFFFFF"
-                        Padding="18">
-                    <Grid RowDefinitions="Auto,Auto,*,Auto">
-                        <!-- Role Detail Header -->
-                        <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,12">
-                            <TextBlock Text="{Binding SelectedRoleTitle}"
-                                       FontSize="17"
-                                       FontWeight="Bold"
-                                       Foreground="#0F172A" />
-                            <TextBlock Text="{Binding SelectedRoleMeta}"
-                                       FontSize="12"
-                                       Foreground="#475569"
-                                       IsVisible="{Binding HasSelectedRole}" />
+                <!-- Table Body -->
+                <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1,0,1,1" CornerRadius="0,0,8,8">
+                    <Panel>
+                        <ScrollViewer IsVisible="{Binding HasVisibleRoles}">
+                            <ItemsControl ItemsSource="{Binding FilteredRoles}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="m:UiRoleItem">
+                                        <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="14,10">
+                                            <Grid ColumnDefinitions="36,2.4*,1*,1.2*,1*,1.8*" VerticalAlignment="Center">
+                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding DisplayPrefix}" FontSize="12" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <Border Grid.Column="2" Background="{Binding ScopeBadgeBackground}" CornerRadius="10" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding ScopeLabel}" Foreground="{Binding ScopeBadgeForeground}" FontSize="11" FontWeight="Bold" />
+                                                </Border>
+                                                <TextBlock Grid.Column="3" Text="{Binding KindLabel}" FontSize="12" Foreground="#475569" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="4" Text="{Binding PermissionCountText}" FontSize="12" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Button Content="Xem / Sửa" Padding="9,4" Background="#F1F5F9" Foreground="#0F172A" CornerRadius="5" FontSize="11" FontWeight="SemiBold"
+                                                            Command="{Binding $parent[UserControl].((vm:RoleEditorViewModel)DataContext).InspectRoleCommand}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Content="Nhân bản" Padding="9,4" Background="#EFF6FF" Foreground="#1D4ED8" CornerRadius="5" FontSize="11" FontWeight="SemiBold"
+                                                            Command="{Binding $parent[UserControl].((vm:RoleEditorViewModel)DataContext).CloneSelectedRoleCommand}"
+                                                            CommandParameter="{Binding}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <StackPanel IsVisible="{Binding IsNoRolesEmptyState}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                            <TextBlock Text="Chưa có vai trò nào." FontSize="13" Foreground="#64748B" HorizontalAlignment="Center" />
+                            <Button Content="Tạo vai trò mới" Command="{Binding OpenCreateRoleDialogCommand}" IsEnabled="{Binding CanCreateRole}"
+                                    Background="#0284C7" Foreground="#FFFFFF" FontWeight="SemiBold" CornerRadius="6" Padding="14,7" HorizontalAlignment="Center" />
                         </StackPanel>
 
-                        <!-- Scope Guidance Banner -->
-                        <Border Grid.Row="1"
-                                Background="#F1F5F9"
-                                BorderBrush="#CBD5E1"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="10,8"
-                                Margin="0,0,0,12">
-                            <TextBlock Text="{Binding SelectedRoleScopeHint}"
-                                       FontSize="12"
-                                       Foreground="#334155"
-                                       TextWrapping="Wrap" />
-                        </Border>
-
-                        <!-- Permission Checkboxes -->
-                        <Border Grid.Row="2"
-                                BorderBrush="#E2E8F0"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="10"
-                                IsVisible="{Binding HasSelectedRole}">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <ItemsControl ItemsSource="{Binding VisiblePermissions}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="m:UiPermissionItem">
-                                            <Border BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="6,8">
-                                                <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                                          IsEnabled="{Binding IsEnabled}"
-                                                          VerticalAlignment="Center">
-                                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                                        <TextBlock Text="{Binding Key}"
-                                                                   FontFamily="Consolas, Cascadia Mono, monospace"
-                                                                   FontWeight="SemiBold"
-                                                                   FontSize="12"
-                                                                   Foreground="#0369A1"
-                                                                   Width="130"
-                                                                   VerticalAlignment="Center" />
-                                                        <TextBlock Text="{Binding Description}"
-                                                                   FontSize="12"
-                                                                   Foreground="#334155"
-                                                                   TextWrapping="Wrap"
-                                                                   VerticalAlignment="Center" />
-                                                    </StackPanel>
-                                                </CheckBox>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
-                        </Border>
-
-                        <!-- Bottom Action Buttons -->
-                        <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" Margin="0,14,0,0" IsVisible="{Binding HasSelectedRole}">
-                            <TextBlock Grid.Column="0"
-                                       Text="* Có thay đổi chưa lưu"
-                                       IsVisible="{Binding HasUnsavedChanges}"
-                                       FontSize="12"
-                                       FontStyle="Italic"
-                                       Foreground="#D97706"
-                                       VerticalAlignment="Center" />
-
-                            <Button Grid.Column="1"
-                                    Content="Khôi phục chọn ban đầu"
-                                    Command="{Binding ResetSelectionCommand}"
-                                    IsEnabled="{Binding CanSaveChanges}"
-                                    Padding="12,8"
-                                    Margin="0,0,8,0"
-                                    Background="#F1F5F9"
-                                    BorderBrush="#CBD5E1"
-                                    BorderThickness="1"
-                                    Foreground="#334155"
-                                    FontSize="12"
-                                    CornerRadius="6" />
-
-                            <Button Grid.Column="2"
-                                    Content="Lưu thay đổi quyền"
-                                    Command="{Binding SaveRolePermissionsCommand}"
-                                    IsVisible="{Binding CanManageRoles}"
-                                    IsEnabled="{Binding CanSaveChanges}"
-                                    Padding="16,8"
-                                    Background="#0284C7"
-                                    Foreground="#FFFFFF"
-                                    FontWeight="SemiBold"
-                                    FontSize="12"
-                                    CornerRadius="6" />
-                        </Grid>
-                    </Grid>
+                        <TextBlock IsVisible="{Binding IsSearchEmptyState}" Text="Không tìm thấy vai trò khớp từ khóa."
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#64748B" FontSize="13" />
+                    </Panel>
                 </Border>
             </Grid>
         </Grid>
+
+        <!-- MODAL OVERLAY: Role Detail & Edit Permissions -->
+        <Border Background="#800F172A" IsVisible="{Binding IsRoleDetailModalOpen}">
+            <Border Background="#FFFFFF" CornerRadius="12" Padding="24" Width="640" MaxHeight="620"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BoxShadow="0 20 40 0 #400F172A">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="{Binding SelectedRoleTitle}" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
+                            <TextBlock Text="{Binding SelectedRoleMeta}" FontSize="12" Foreground="#64748B" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="✕" Command="{Binding CloseRoleDetailModalCommand}"
+                                Background="Transparent" BorderThickness="0" FontSize="14" Foreground="#64748B" VerticalAlignment="Top" />
+                    </Grid>
+
+                    <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,12">
+                        <TextBlock Text="{Binding SelectedRoleScopeHint}" FontSize="12" Foreground="#475569" TextWrapping="Wrap" />
+                    </Border>
+
+                    <ScrollViewer Grid.Row="2" MaxHeight="360">
+                        <ItemsControl ItemsSource="{Binding VisiblePermissions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="m:UiPermissionItem">
+                                    <Border BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="4,8">
+                                        <Grid ColumnDefinitions="Auto,170,*" VerticalAlignment="Center">
+                                            <CheckBox Grid.Column="0" IsChecked="{Binding IsChecked, Mode=TwoWay}" IsEnabled="{Binding IsEnabled}" Margin="0,0,10,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Key}" FontWeight="SemiBold" FontSize="12" Foreground="#0369A1" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Text="{Binding Description}" FontSize="12" Foreground="#475569" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" Margin="0,16,0,0">
+                        <Button Grid.Column="0" Content="Nhân bản tùy chỉnh" Command="{Binding CloneSelectedRoleCommand}"
+                                IsEnabled="{Binding CanCreateRole}"
+                                Padding="12,8" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" Foreground="#1D4ED8" FontWeight="SemiBold" CornerRadius="6" FontSize="12" />
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                            <Button Content="Đóng" Command="{Binding CloseRoleDetailModalCommand}"
+                                    Padding="12,8" Background="#F1F5F9" Foreground="#334155" FontWeight="SemiBold" CornerRadius="6" FontSize="12" />
+                            <Button Content="Lưu thay đổi quyền" Command="{Binding SaveRolePermissionsCommand}"
+                                    IsEnabled="{Binding CanSaveChanges}"
+                                    Padding="14,8" Background="#0284C7" Foreground="#FFFFFF" FontWeight="Bold" CornerRadius="6" FontSize="12" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Border>
 
         <!-- MODAL OVERLAY: Unsaved Changes Confirmation -->
         <Border Background="#80000000"
@@ -361,10 +245,13 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="⚠️ Có thay đổi quyền chưa lưu"
-                               FontSize="16"
-                               FontWeight="Bold"
-                               Foreground="#92400E" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconAlert}" Width="18" Height="18" Foreground="#D97706" />
+                        <TextBlock Text="Có thay đổi quyền chưa lưu"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   Foreground="#92400E" />
+                    </StackPanel>
                     <TextBlock Text="Bạn đã chỉnh sửa danh sách quyền của vai trò hiện tại nhưng chưa lưu. Bạn muốn lưu trước khi chuyển hay bỏ qua các thay đổi?"
                                FontSize="12"
                                Foreground="#334155"
@@ -411,14 +298,17 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="➕ Tạo vai trò tùy chỉnh (Custom Role)"
-                               FontSize="16"
-                               FontWeight="Bold"
-                               Foreground="#0F172A" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconShield}" Width="18" Height="18" Foreground="#0284C7" />
+                        <TextBlock Text="Tạo vai trò tùy chỉnh"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   Foreground="#0F172A" />
+                    </StackPanel>
 
                     <StackPanel Spacing="4">
                         <TextBlock Text="Tên vai trò:" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
-                        <TextBox Text="{Binding NewRoleName, Mode=TwoWay}"
+                        <TextBox VerticalContentAlignment="Center" Text="{Binding NewRoleName, Mode=TwoWay}"
                                  PlaceholderText="Ví dụ: ProjectReviewer hoặc AuditReader"
                                  Height="36"
                                  CornerRadius="6" />
@@ -431,8 +321,9 @@
                                          IsChecked="{Binding IsNewRoleItemScope, Mode=TwoWay}"
                                          Content="Item (Thư mục &amp; Tệp tin)"
                                          FontSize="12" />
+                                    <RadioButton GroupName="RoleScopeGroup" Content="Organization (Tổ chức)" IsChecked="{Binding IsOrganizationScope}" />
                             <RadioButton GroupName="NewRoleScope"
-                                         IsChecked="{Binding IsNewRoleSystemScope, Mode=TwoWay}"
+                                         IsChecked="{Binding IsNewRoleSystemScope, Mode=TwoWay}" IsVisible="{Binding CanManageSystemRoles}"
                                          Content="System (Quản trị hệ thống)"
                                          FontSize="12" />
                         </StackPanel>

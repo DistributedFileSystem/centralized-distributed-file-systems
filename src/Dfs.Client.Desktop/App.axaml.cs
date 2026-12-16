@@ -23,7 +23,7 @@ public partial class App : Application
                 MetadataEndpoints = DfsClientOptions.ParseEndpoints(endpoint),
                 TlsCaCertificatePath = DfsClientOptions.FromEnvironment().TlsCaCertificatePath,
                 RequireTls = DfsClientOptions.FromEnvironment().RequireTls
-            }));
+            }), useBackblazeUi: true);
             desktop.Exit += (_, _) => mainVm.Dispose();
             desktop.MainWindow = new MainWindow(mainVm);
         }

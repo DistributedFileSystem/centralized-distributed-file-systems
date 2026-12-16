@@ -187,7 +187,7 @@
 
                             <StackPanel Spacing="4" Margin="24,0,0,0">
                                 <TextBlock Text="Tên tệp mới:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" />
-                                <TextBox Text="{Binding CopyFileName, Mode=TwoWay}"
+                                <TextBox VerticalContentAlignment="Center" Text="{Binding CopyFileName, Mode=TwoWay}"
                                          IsEnabled="{Binding IsSaveAsCopySelected}"
                                          Height="34"
                                          CornerRadius="4"

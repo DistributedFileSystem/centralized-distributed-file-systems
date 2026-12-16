@@ -206,6 +206,15 @@ public sealed class SqliteRaftStateAdapter : IMetadataStateApplier
     public Task<IReadOnlyList<GroupInfo>> ListGroupsAsync(CancellationToken cancellationToken = default) =>
         Read(() => _state.ListGroups(), cancellationToken);
 
+    public Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default) =>
+        Read(() => _state.ListOrganizations(), cancellationToken);
+
+    public Task<OrganizationInfo?> FindOrganizationByIdAsync(string organizationId, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindOrganizationById(organizationId), cancellationToken);
+
+    public Task<OrganizationInfo?> FindOrganizationBySlugAsync(string slug, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindOrganizationBySlug(slug), cancellationToken);
+
     /// <inheritdoc />
     public Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default) =>
         Read(() => _state.ListRoles(), cancellationToken);
@@ -225,6 +234,18 @@ public sealed class SqliteRaftStateAdapter : IMetadataStateApplier
     /// <inheritdoc />
     public Task<IReadOnlyList<AuditEntry>> ListAuditAsync(DateTime? from, DateTime? to, string? userId, int limit, CancellationToken cancellationToken = default) =>
         Read(() => _state.ListAudit(from, to, userId, limit), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<WorkspaceRecord?> FindWorkspaceByUserIdAsync(string userId, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindWorkspaceByUserId(userId), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<WorkspaceRecord?> FindWorkspaceByItemIdAsync(string itemId, CancellationToken cancellationToken = default) =>
+        Read(() => _state.FindWorkspaceByItemId(itemId), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken cancellationToken = default) =>
+        Read(() => _state.GetWorkspacePendingBytes(userId), cancellationToken);
 
     /// <inheritdoc />
     public void Dispose()

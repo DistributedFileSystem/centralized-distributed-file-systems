@@ -520,6 +520,27 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<OrganizationInfo>> ListOrganizationsAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.ListOrganizationsAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<OrganizationInfo?> FindOrganizationByIdAsync(string organizationId, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindOrganizationByIdAsync(organizationId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<OrganizationInfo?> FindOrganizationBySlugAsync(string slug, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindOrganizationBySlugAsync(slug, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<RoleInfo>> ListRolesAsync(CancellationToken cancellationToken = default)
     {
         await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
@@ -552,6 +573,27 @@ public sealed class RaftMetadataStore : IMetadataStore, IAsyncDisposable
     {
         await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
         return await _state.ListAuditAsync(from, to, userId, limit, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<WorkspaceRecord?> FindWorkspaceByUserIdAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindWorkspaceByUserIdAsync(userId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<WorkspaceRecord?> FindWorkspaceByItemIdAsync(string itemId, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.FindWorkspaceByItemIdAsync(itemId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<long> GetWorkspacePendingBytesAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        await EnsureLinearizableLeaderReadAsync(cancellationToken).ConfigureAwait(false);
+        return await _state.GetWorkspacePendingBytesAsync(userId, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task EnsureLinearizableLeaderReadAsync(CancellationToken cancellationToken)

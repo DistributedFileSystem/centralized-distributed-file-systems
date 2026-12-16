@@ -1,0 +1,197 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Dfs.Client.Desktop.ViewModels"
+             x:Class="Dfs.Client.Desktop.Views.B2LoginView"
+             x:DataType="vm:LoginViewModel"
+             Background="#F8F9FB">
+
+    <Grid ColumnDefinitions="440,*">
+        <!-- LEFT PANEL: Backblaze B2 Enterprise Obsidian Brand Panel -->
+        <Border Grid.Column="0" Background="#111622" Padding="42,40">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <!-- Brand Header -->
+                <StackPanel Grid.Row="0" Spacing="18">
+                    <Border Width="48" Height="48" CornerRadius="12" Background="#E21E26" HorizontalAlignment="Left">
+                        <PathIcon Data="{StaticResource IconFlame}" Width="26" Height="26" Foreground="#FFFFFF" />
+                    </Border>
+                    <StackPanel Spacing="6">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="StrataFS" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF" />
+                            <Border Background="#2A171C" BorderBrush="#E21E26" BorderThickness="1" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                                <TextBlock Text="ENTERPRISE" FontSize="10" FontWeight="Bold" Foreground="#FCA5A5" />
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Architecture Highlights -->
+                <StackPanel Grid.Row="1" VerticalAlignment="Center" Spacing="16" Margin="0,24,0,24">
+                    <TextBlock Text="CAM KẾT DỊCH VỤ"
+                               FontSize="11" FontWeight="Bold" Foreground="#64748B" LetterSpacing="1.2" />
+
+                    <Border Background="#182032" BorderBrush="#263147" BorderThickness="1" CornerRadius="10" Padding="16,14">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="High Availability" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                            <TextBlock Text="Sẵn sàng liên tục 24/7 với cơ chế tự động chuyển đổi dự phòng không gián đoạn." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="#182032" BorderBrush="#263147" BorderThickness="1" CornerRadius="10" Padding="16,14">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Data Integrity &amp; Redundancy" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                            <TextBlock Text="Nhân bản dữ liệu đa nút và kiểm chứng toàn vẹn đầu-cuối bằng SHA-256." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="#182032" BorderBrush="#263147" BorderThickness="1" CornerRadius="10" Padding="16,14">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Zero-Trust Access &amp; Audit" FontSize="13" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                            <TextBlock Text="Phân quyền chặt chẽ theo tổ chức, nhóm, vai trò cùng nhật ký kiểm toán bất biến." FontSize="12" Foreground="#94A3B8" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Bottom Accent -->
+                <StackPanel Grid.Row="2" Spacing="8">
+                    <Border Height="2" Background="#E21E26" Width="48" HorizontalAlignment="Left" CornerRadius="1" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- RIGHT PANEL: Crisp White Sign-In Surface -->
+        <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" Background="#F8F9FB" Margin="32,24">
+            <!-- Top Right UI Style Switcher -->
+            <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+                <TextBlock Text="Giao diện:" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,4,0" />
+                <Border Background="#E2E8F0" CornerRadius="8" Padding="3">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <Button Content="Enterprise"
+                                Command="{Binding SwitchToEnterpriseUiCommand}"
+                                Background="#E21E26" Foreground="#FFFFFF"
+                                FontSize="11" FontWeight="SemiBold" Padding="12,5" CornerRadius="6" BorderThickness="0" />
+                        <Button Content="Classic (Cũ)"
+                                Command="{Binding SwitchToClassicUiCommand}"
+                                Background="Transparent" Foreground="#334155"
+                                FontSize="11" FontWeight="Medium" Padding="12,5" CornerRadius="6" BorderThickness="0" Cursor="Hand" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Sign-In Card -->
+            <Border Grid.Row="1"
+                    Background="#FFFFFF"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="36,34"
+                    MaxWidth="440"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    BoxShadow="0 10 30 0 #140F172A">
+                <StackPanel Spacing="18" Width="368">
+                    <!-- Mode Switcher: Đăng nhập / Đăng ký -->
+                    <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="3">
+                        <Grid ColumnDefinitions="*,*">
+                            <Button Grid.Column="0" Content="Đăng nhập"
+                                    Command="{Binding SwitchToLoginModeCommand}"
+                                    Background="{Binding LoginTabBg}" Foreground="{Binding LoginTabFg}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                    Height="34" CornerRadius="6" FontSize="12" FontWeight="Bold" BorderThickness="0" Cursor="Hand" />
+                            <Button Grid.Column="1" Content="Đăng ký"
+                                    Command="{Binding SwitchToRegisterModeCommand}"
+                                    Background="{Binding RegisterTabBg}" Foreground="{Binding RegisterTabFg}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                    Height="34" CornerRadius="6" FontSize="12" FontWeight="Bold" BorderThickness="0" Cursor="Hand" />
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{Binding CardTitle}" FontSize="21" FontWeight="Bold" Foreground="#0F172A" />
+                        <TextBlock Text="{Binding CardSubtitle}" FontSize="12" Foreground="#64748B" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <!-- Error Banner -->
+                    <Border IsVisible="{Binding HasError}"
+                            Background="#FEF2F2"
+                            BorderBrush="#FECACA"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12,10">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <PathIcon Grid.Column="0" Data="{StaticResource IconAlert}" Width="14" Height="14" Foreground="#DC2626" Margin="0,0,8,0" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding ErrorMessage}" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <Button Grid.Column="2" Command="{Binding DismissErrorCommand}" Background="Transparent" BorderThickness="0" Padding="4" Cursor="Hand">
+                                <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" Foreground="#B91C1C" />
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- Username -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="TÊN ĐĂNG NHẬP" FontSize="11" FontWeight="Bold" Foreground="#475569" LetterSpacing="0.5" />
+                        <TextBox Text="{Binding Username, Mode=TwoWay}"
+                                 PlaceholderText="Nhập tên đăng nhập"
+                                 Height="40" VerticalContentAlignment="Center" CornerRadius="8" BorderBrush="#CBD5E1" Padding="12,0" FontSize="13" />
+                    </StackPanel>
+
+                    <!-- Password -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="MẬT KHẨU" FontSize="11" FontWeight="Bold" Foreground="#475569" LetterSpacing="0.5" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding Password, Mode=TwoWay}"
+                                     PasswordChar="{Binding PasswordChar}"
+                                     PlaceholderText="Nhập mật khẩu tài khoản..."
+                                     Height="40" VerticalContentAlignment="Center" CornerRadius="8,0,0,8" BorderBrush="#CBD5E1" Padding="12,0" FontSize="13" />
+                            <Button Grid.Column="1"
+                                    Content="{Binding RevealButtonText}"
+                                    Command="{Binding TogglePasswordRevealCommand}"
+                                    Height="40" Padding="14,0" CornerRadius="0,8,8,0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                    Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="0,1,1,1"
+                                    FontSize="12" FontWeight="SemiBold" Cursor="Hand" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Confirm Password (Register mode only) -->
+                    <StackPanel Spacing="6" IsVisible="{Binding IsRegisterMode}">
+                        <TextBlock Text="XÁC NHẬN MẬT KHẨU" FontSize="11" FontWeight="Bold" Foreground="#475569" LetterSpacing="0.5" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding ConfirmPassword, Mode=TwoWay}"
+                                     PasswordChar="{Binding ConfirmPasswordChar}"
+                                     PlaceholderText="Nhập lại mật khẩu để xác nhận"
+                                     Height="40" VerticalContentAlignment="Center" CornerRadius="8,0,0,8" BorderBrush="#CBD5E1" Padding="12,0" FontSize="13" />
+                            <Button Grid.Column="1"
+                                    Content="{Binding ConfirmRevealButtonText}"
+                                    Command="{Binding ToggleConfirmPasswordRevealCommand}"
+                                    Height="40" Padding="14,0" CornerRadius="0,8,8,0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                    Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="0,1,1,1"
+                                    FontSize="12" FontWeight="SemiBold" Cursor="Hand" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Primary Action Button -->
+                    <Button Content="{Binding PrimaryActionText}"
+                            IsDefault="True"
+                            Command="{Binding SubmitAuthCommand}"
+                            IsEnabled="{Binding !IsBusy}"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Center"
+                            VerticalContentAlignment="Center"
+                            Height="44"
+                            Margin="0,6,0,0"
+                            Background="#E21E26"
+                            Foreground="#FFFFFF"
+                            FontSize="13"
+                            FontWeight="Bold"
+                            CornerRadius="8"
+                            Cursor="Hand" />
+                </StackPanel>
+            </Border>
+
+            <!-- Footer -->
+        </Grid>
+    </Grid>
+</UserControl>

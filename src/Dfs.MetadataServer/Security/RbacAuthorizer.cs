@@ -11,7 +11,12 @@ public sealed class RbacAuthorizer(IMetadataStore store) : IAuthorizer
     private static readonly HashSet<string> SystemPermissions =
     [
         Permission.UserManage, Permission.GroupManage, Permission.RoleManage,
-        Permission.ClusterView, Permission.ClusterManage, Permission.AuditView,
+        Permission.ClusterView, Permission.ClusterManage, Permission.AuditView, Permission.OrgManage,
+    ];
+
+    private static readonly HashSet<string> OrgPermissions =
+    [
+        Permission.OrgMemberManage, Permission.OrgWorkspaceManage, Permission.OrgAuditView,
     ];
 
     private static readonly HashSet<string> ItemPermissions =
@@ -28,7 +33,8 @@ public sealed class RbacAuthorizer(IMetadataStore store) : IAuthorizer
         if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(permission))
             return AuthorizationResult.Deny("Missing user or permission.");
         var isSystem = SystemPermissions.Contains(permission);
-        if ((!isSystem && !ItemPermissions.Contains(permission)) || (isSystem && itemId is not null))
+        var isOrg = OrgPermissions.Contains(permission);
+        if ((!isSystem && !isOrg && !ItemPermissions.Contains(permission)) || (isSystem && itemId is not null) || (isOrg && itemId is null))
             return AuthorizationResult.Deny("Permission scope is invalid.");
 
         var user = await store.FindUserByIdAsync(userId, cancellationToken);
@@ -56,9 +62,14 @@ public sealed class RbacAuthorizer(IMetadataStore store) : IAuthorizer
             _ => false,
         };
 
+        // Organization isolation: System Admin manages high-level platform entities only
+        // and does NOT receive automatic wildcard permissions inside private organizations (/orgs/<slug>).
+        // Inside an organization, System Admin is evaluated strictly by their explicit organization/item grants.
+        var isInsideOrg = item is not null && item.Path.StartsWith("/orgs/", StringComparison.Ordinal);
+
         foreach (var grant in grants.Where(g => g.ItemId is null && BelongsToUser(g)))
         {
-            if (grant.RoleId == BuiltInRoles.AdminId && roles.ContainsKey(BuiltInRoles.AdminId))
+            if (grant.RoleId == BuiltInRoles.AdminId && roles.ContainsKey(BuiltInRoles.AdminId) && !isInsideOrg)
                 return AuthorizationResult.Allow("Admin system grant.");
             if (isSystem && roles.TryGetValue(grant.RoleId, out var role) &&
                 role.Scope == RoleScope.System && role.Permissions.Contains(permission))
@@ -68,24 +79,40 @@ public sealed class RbacAuthorizer(IMetadataStore store) : IAuthorizer
         if (isSystem) return AuthorizationResult.Deny("No matching system grant.");
         if (isRoot) return AuthorizationResult.Deny("Only an Admin may access the root.");
 
-        var ancestorIds = new HashSet<string>(StringComparer.Ordinal);
-        var currentPath = item!.Path;
+        if (item!.Id == SqliteMetadataState.OrgsRootId || string.Equals(item.Path, "/orgs", StringComparison.Ordinal))
+            return AuthorizationResult.Deny("Only an Admin may access /orgs.");
+        if (item!.Id == SqliteMetadataState.HomeRootId || string.Equals(item.Path, "/home", StringComparison.Ordinal))
+            return AuthorizationResult.Deny("Only an Admin may access /home.");
+
+        var orderedAncestorIds = new List<string>();
+        var currentPath = item.Path;
         while (true)
         {
             var ancestor = await store.FindItemByPathAsync(currentPath, cancellationToken);
             if (ancestor is null) break;
-            ancestorIds.Add(ancestor.Id);
+            orderedAncestorIds.Add(ancestor.Id);
             var separator = currentPath.LastIndexOf('/');
             if (separator <= 0) break;
             currentPath = currentPath[..separator];
         }
 
-        foreach (var grant in grants.Where(g => g.ItemId is not null &&
-                     ancestorIds.Contains(g.ItemId) && BelongsToUser(g)))
+        // Nearest-Ancestor Lookup: walk from the target item up to its ancestors and stop at
+        // the closest level that has at least one matching user or group item grant.
+        foreach (var ancestorId in orderedAncestorIds)
         {
-            if (roles.TryGetValue(grant.RoleId, out var role) &&
-                role.Scope == RoleScope.Item && role.Permissions.Contains(permission))
-                return AuthorizationResult.Allow($"Inherited item grant for role {role.Name}.");
+            var matchingGrants = grants
+                .Where(g => g.ItemId == ancestorId && BelongsToUser(g))
+                .ToList();
+            if (matchingGrants.Count == 0) continue;
+
+            foreach (var grant in matchingGrants)
+            {
+                if (roles.TryGetValue(grant.RoleId, out var role) &&
+                    (role.Scope == RoleScope.Item || role.Scope == RoleScope.Organization) && role.Permissions.Contains(permission))
+                    return AuthorizationResult.Allow($"Inherited item grant for role {role.Name}.");
+            }
+
+            return AuthorizationResult.Deny("Nearest item grant does not include the required permission.");
         }
 
         return AuthorizationResult.Deny("No matching item grant.");

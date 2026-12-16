@@ -16,18 +16,20 @@ using Dfs.Shared.Messages;
 
 namespace Dfs.Client.Desktop.ViewModels;
 
-public sealed class TransferManagerViewModel : ViewModelBase
+public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
 {
     private readonly IDfsClient? _client;
     private string _filter = "all";
     private string _unavailableAlert = "";
-    private string _newUploadPath = "/projects/dfs";
-    private string _newUploadFileName = "data_analysis_report.pdf";
+    private string _newUploadPath = "/";
+    private string _newUploadFileName = "";
     private string _newUploadLocalPath = "";
     private string _newUploadValidationError = "";
     private int _newUploadBaseVersion;
-    private long _newUploadSizeBytes = 12 * 1024 * 1024; // 12 MB
+    private long _newUploadSizeBytes;
     private bool _isUploadDialogOpen;
+
+    public Action? TransferCompleted { get; set; }
 
     public ObservableCollection<UiTransferItem> Transfers { get; } = [];
 
@@ -279,7 +281,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             FileName = fileName,
             DestinationPath = targetFile,
             Direction = "Upload",
-            SizeText = $"{sizeMB:F1} MB ({chunkCount} chunks)",
+            SizeText = FormatFileSize(sizeBytes),
             SizeBytes = sizeBytes,
             BaseVersion = baseVersion,
             LocalFilePath = localFilePath,
@@ -325,7 +327,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             FileName = localFileName,
             DestinationPath = dfsPath,
             Direction = "Download",
-            SizeText = $"{sizeMB:F1} MB ({chunkCount} chunks)",
+            SizeText = FormatFileSize(sizeBytes),
             Version = version,
             LocalFilePath = localFilePath,
             OpenLocalDestination = openLocalDestination,
@@ -387,9 +389,19 @@ public sealed class TransferManagerViewModel : ViewModelBase
                 {
                     return;
                 }
+
+                if (!IsDemoFakeClient(_client))
+                {
+                    throw new InvalidOperationException("Không thể tải tệp xuống từ máy chủ.");
+                }
             }
 
-            // Transfer progress simulation with cancellation checking
+            if (_client != null && !IsDemoFakeClient(_client))
+            {
+                throw new InvalidOperationException("Không thể thực hiện tác vụ truyền tải trên máy chủ hiện tại.");
+            }
+
+            // Transfer progress simulation only for FakeDfsClient / unit tests
             for (int p = 5; p <= 100; p += 5)
             {
                 ct.ThrowIfCancellationRequested();
@@ -434,6 +446,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
                 ch.Progress = 100;
                 ch.Status = "100% (SHA-256 Verified)";
             }
+            TransferCompleted?.Invoke();
         }
         catch (OperationCanceledException)
         {
@@ -442,6 +455,15 @@ public sealed class TransferManagerViewModel : ViewModelBase
             item.Status = "Đã hủy bởi người dùng";
             item.Speed = "0 MB/s";
             item.EtaText = "--";
+        }
+        catch (DfsException ex) when (ex.Code == ErrorCode.QuotaExceeded)
+        {
+            item.IsActive = false;
+            item.IsFailed = true;
+            item.Status = $"Vượt quá giới hạn dung lượng 5 GB của workspace: {ex.Message}";
+            item.Speed = "0 MB/s";
+            item.EtaText = "--";
+            UnavailableAlert = $"⚠️ Workspace đã đầy (QuotaExceeded): {ex.Message}";
         }
         catch (DfsException ex) when (ex.Code == ErrorCode.Conflict)
         {
@@ -754,6 +776,7 @@ public sealed class TransferManagerViewModel : ViewModelBase
             ch.Progress = 100;
             ch.Status = "100% (SHA-256 Verified)";
         }
+        TransferCompleted?.Invoke();
     }
 
     public async Task<ConflictResolutionResult> HandleUploadConflictAsync(
@@ -839,6 +862,17 @@ public sealed class TransferManagerViewModel : ViewModelBase
         return totalMbPerSec > 0 ? $"{totalMbPerSec:F1} MB/s" : "0 MB/s";
     }
 
+    private static bool IsDemoFakeClient(IDfsClient? client) =>
+        client is null || client.GetType().FullName?.StartsWith("Dfs.Fakes.", StringComparison.Ordinal) == true;
+
+    private static string FormatFileSize(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):F1} MB";
+        return $"{bytes / (1024.0 * 1024.0 * 1024.0):F2} GB";
+    }
+
     private void ClearCompleted()
     {
         for (int i = Transfers.Count - 1; i >= 0; i--)
@@ -849,5 +883,21 @@ public sealed class TransferManagerViewModel : ViewModelBase
             }
         }
         NotifyTransferCountsChanged();
+    }
+
+    public void Dispose()
+    {
+        foreach (var item in Transfers)
+        {
+            try
+            {
+                item.Cts?.Cancel();
+                item.Cts?.Dispose();
+            }
+            catch
+            {
+                // Ignore cancellation/disposal errors during shutdown
+            }
+        }
     }
 }

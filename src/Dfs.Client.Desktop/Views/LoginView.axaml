@@ -16,26 +16,12 @@
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center">
             <StackPanel Spacing="14">
-                <!-- App Logo & Title -->
-                <StackPanel HorizontalAlignment="Center" Spacing="4">
-                    <Border Width="60" Height="60"
-                            CornerRadius="30"
-                            Background="#EFF6FF"
-                            BorderBrush="#BFDBFE"
-                            BorderThickness="1"
-                            HorizontalAlignment="Center">
-                        <TextBlock Text="🗄️" FontSize="32" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Text="ĐĂNG NHẬP HỆ THỐNG"
-                               FontSize="18"
-                               FontWeight="Bold"
-                               Foreground="#0284C7"
-                               HorizontalAlignment="Center" />
-                    <TextBlock Text="Centralized Distributed File System (DFS) - v2.0.0"
-                               FontSize="12"
-                               Foreground="#64748B"
-                               HorizontalAlignment="Center" />
-                </StackPanel>
+                <!-- Title -->
+                <TextBlock Text="ĐĂNG NHẬP HỆ THỐNG"
+                           FontSize="20"
+                           FontWeight="Bold"
+                           Foreground="#0284C7"
+                           HorizontalAlignment="Center" />
 
                 <Separator Margin="0,2" Background="#E2E8F0" />
 
@@ -47,7 +33,7 @@
                         Padding="12,10"
                         IsVisible="{Binding HasError}">
                     <Grid ColumnDefinitions="Auto,*,Auto">
-                        <TextBlock Grid.Column="0" Text="⚠️" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Top" />
+                        <PathIcon Grid.Column="0" Data="{StaticResource IconAlert}" Width="14" Height="14" Foreground="#991B1B" Margin="0,1,8,0" VerticalAlignment="Top" />
                         <TextBlock Grid.Column="1"
                                    Text="{Binding ErrorMessage}"
                                    Foreground="#991B1B"
@@ -71,7 +57,7 @@
                                FontSize="12"
                                FontWeight="SemiBold"
                                Foreground="#1E293B" />
-                    <TextBox Text="{Binding Username, Mode=TwoWay, TargetNullValue=''}"
+                    <TextBox VerticalContentAlignment="Center" Text="{Binding Username, Mode=TwoWay, TargetNullValue=''}"
                              PlaceholderText="Nhập tên đăng nhập..."
                              Height="36"
                              CornerRadius="6"
@@ -86,7 +72,7 @@
                                FontWeight="SemiBold"
                                Foreground="#1E293B" />
                     <Grid ColumnDefinitions="*,Auto">
-                        <TextBox Grid.Column="0"
+                        <TextBox VerticalContentAlignment="Center" Grid.Column="0"
                                  Text="{Binding Password, Mode=TwoWay, TargetNullValue=''}"
                                  PasswordChar="{Binding PasswordChar}"
                                  PlaceholderText="••••••••"
@@ -108,46 +94,9 @@
                     </Grid>
                 </StackPanel>
 
-                <!-- Target Interface Selector -->
-                <StackPanel Spacing="4">
-                    <TextBlock Text="Giao diện khởi động:"
-                               FontSize="12"
-                               FontWeight="SemiBold"
-                               Foreground="#1E293B" />
-                    <ComboBox ItemsSource="{Binding AvailableModes}"
-                              SelectedIndex="{Binding SelectedModeIndex}"
-                              HorizontalAlignment="Stretch"
-                              Height="36"
-                              CornerRadius="6"
-                              IsEnabled="{Binding !IsBusy}" />
-                </StackPanel>
-
-                <!-- Metadata Server Endpoint Field -->
-                <StackPanel Spacing="4">
-                    <TextBlock Text="Máy chủ Metadata (IP:Port, hỗ trợ nhiều node cách nhau bằng dấu phẩy):"
-                               FontSize="12"
-                               FontWeight="SemiBold"
-                               Foreground="#1E293B"
-                               TextWrapping="Wrap" />
-                    <TextBox Text="{Binding Endpoint}"
-                             PlaceholderText="127.0.0.1:7000"
-                             ToolTip.Tip="Nhập 1 hoặc nhiều Metadata endpoint cách nhau bởi dấu phẩy để hỗ trợ Raft failover (vd: 192.168.10.11:7000,192.168.10.12:7000)"
-                             Height="36"
-                             CornerRadius="6"
-                             BorderBrush="#CBD5E1"
-                             FontFamily="Consolas, Cascadia Mono, monospace"
-                             IsEnabled="{Binding !IsBusy}" />
-                </StackPanel>
-
-                <!-- Options Row: Remember Me -->
-                <CheckBox Content="Ghi nhớ tên đăng nhập"
-                          IsChecked="{Binding RememberMe}"
-                          FontSize="12"
-                          Foreground="#475569"
-                          IsEnabled="{Binding !IsBusy}" />
-
                 <!-- Submit Button -->
                 <Button Content="ĐĂNG NHẬP"
+                        IsDefault="True"
                         HotKey="Enter"
                         Command="{Binding LoginCommand}"
                         IsEnabled="{Binding !IsBusy}"

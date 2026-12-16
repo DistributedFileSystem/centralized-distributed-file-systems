@@ -13,7 +13,7 @@ public class LoginViewModelTests
     private readonly FakeDfsClient _fakeClient = new();
 
     private LoginViewModel CreateViewModel(Action<LoginResponse, string>? onLoginSuccess = null)
-        => new(_fakeClient, onLoginSuccess ?? ((_, _) => { }), stateFilePath: "");
+        => new(_fakeClient, onLoginSuccess ?? ((_, _) => { }));
 
     [Fact]
     public void Constructor_DefaultValues_ArePopulated()
@@ -101,7 +101,12 @@ public class LoginViewModelTests
     public async Task Login_WhenRetypedWithValidCredentials_Succeeds()
     {
         LoginResponse? successResponse = null;
-        var vm = CreateViewModel((resp, _) => successResponse = resp);
+        string? routedMode = null;
+        var vm = CreateViewModel((resp, mode) =>
+        {
+            successResponse = resp;
+            routedMode = mode;
+        });
 
         // Clear and retype credentials
         vm.Username = "";
@@ -114,6 +119,7 @@ public class LoginViewModelTests
 
         Assert.NotNull(successResponse);
         Assert.Equal("demo", successResponse.User.Username);
+        Assert.Equal("auto", routedMode);
         Assert.False(vm.HasError);
     }
 
@@ -132,14 +138,13 @@ public class LoginViewModelTests
     }
 
     [Fact]
-    public void ResetForLogout_ClearsSensitiveState_AndRespectsRememberMe()
+    public void ResetForLogout_ClearsSensitiveState()
     {
         var vm = CreateViewModel();
         vm.Username = "alice";
         vm.Password = "secret123";
         vm.IsPasswordRevealed = true;
         vm.ErrorMessage = "Some error";
-        vm.RememberMe = false;
 
         vm.ResetForLogout();
 
@@ -147,15 +152,6 @@ public class LoginViewModelTests
         Assert.Equal("", vm.Password);
         Assert.False(vm.IsPasswordRevealed);
         Assert.Equal("", vm.ErrorMessage);
-
-        vm.Username = "admin";
-        vm.Password = "admin123";
-        vm.RememberMe = true;
-
-        vm.ResetForLogout();
-
-        Assert.Equal("admin", vm.Username);
-        Assert.Equal("", vm.Password);
     }
 
     [Fact]
@@ -172,5 +168,48 @@ public class LoginViewModelTests
         Assert.True(shell.IsTransfersTab);
         Assert.Equal("Transparent", shell.FilesButtonBackground);
         Assert.Equal("#0284C7", shell.TransfersButtonBackground);
+    }
+
+    [Fact]
+    public async Task MainViewModel_AdminCanSwitchBetweenAdminShellAndUserShell_WithoutLogout()
+    {
+        using var mainVm = new MainViewModel(_fakeClient);
+        mainVm.LoginVm.Username = "demo";
+        mainVm.LoginVm.Password = "demo";
+
+        await ((AsyncRelayCommand)mainVm.LoginVm.LoginCommand).ExecuteAsync(null);
+        var adminShell = Assert.IsType<AdminShellViewModel>(mainVm.CurrentPage);
+        Assert.True(adminShell.CanSwitchToUserShell);
+
+        adminShell.SwitchToUserShellCommand.Execute(null);
+        var userShell = Assert.IsType<UserShellViewModel>(mainVm.CurrentPage);
+        Assert.True(userShell.IsSystemAdmin);
+        Assert.Equal("SYSTEM ADMIN (root)", userShell.RoleBadgeText);
+        Assert.True(userShell.CanSwitchToAdmin);
+
+        userShell.SwitchToAdminCommand.Execute(null);
+        Assert.IsType<AdminShellViewModel>(mainVm.CurrentPage);
+    }
+
+    [Fact]
+    public void FileBrowserViewModel_LocksNavigateUp_AtWorkspaceRoots_ForRegularUser()
+    {
+        var user = new UserRef("u-1", "alice");
+        var fb = new FileBrowserViewModel(_fakeClient, user, isSystemAdmin: false);
+
+        fb.CurrentPath = "/home/alice";
+        Assert.False(fb.CanNavigateUp);
+
+        fb.CurrentPath = "/home/alice/docs";
+        Assert.True(fb.CanNavigateUp);
+
+        fb.CurrentPath = "/home/bob";
+        Assert.False(fb.CanNavigateUp);
+
+        fb.CurrentPath = "/groups/g-team-a";
+        Assert.False(fb.CanNavigateUp);
+
+        fb.CurrentPath = "/groups/g-team-a/reports";
+        Assert.True(fb.CanNavigateUp);
     }
 }

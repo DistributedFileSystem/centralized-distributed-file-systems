@@ -15,10 +15,10 @@ public class SecurityContractTests
     {
         // docs/rbac.md – Permissions (TC6)
         var documented = ContractSupport.Section(ContractSupport.DocLines("docs/rbac.md"), "Permissions")
-            .Where(l => l.StartsWith("| System") || l.StartsWith("| Thư mục"))
+            .Where(l => l.StartsWith("| System") || l.StartsWith("| Organization") || l.StartsWith("| Thư mục"))
             .SelectMany(l => ContractSupport.BacktickTokens(l.Split('|')[2]))
             .ToHashSet();
-        Assert.Equal(14, documented.Count);
+        Assert.Equal(18, documented.Count);
 
         var type = ContractSupport.Require(ContractSupport.SecurityNs, "Permission");
         Assert.Equal(documented.OrderBy(x => x), ConstStrings(type).OrderBy(x => x));
@@ -30,6 +30,8 @@ public class SecurityContractTests
     [InlineData("Owner", "r-owner")]
     [InlineData("Editor", "r-editor")]
     [InlineData("Viewer", "r-viewer")]
+    [InlineData("OrgAdmin", "r-org-admin")]
+    [InlineData("OrgMember", "r-org-member")]
     public void BuiltInRoles_ContainNameAndFixedId(string name, string id)
     {
         // docs/rbac.md – Built-in roles ("Mỗi built-in role có id cố định")

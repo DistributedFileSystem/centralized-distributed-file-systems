@@ -8,6 +8,21 @@
              x:Class="Dfs.Client.Desktop.Views.AdminShellView"
              x:DataType="vm:AdminShellViewModel">
 
+    <UserControl.Styles>
+        <Style Selector="Button.sidebar-nav:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#1E293B" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="Button.sidebar-nav:pressed /template/ ContentPresenter">
+            <Setter Property="Background" Value="#334155" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="Button.sidebar-logout:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#334155" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+    </UserControl.Styles>
+
     <UserControl.DataTemplates>
         <DataTemplate DataType="{x:Type vm:AdminPanelViewModel}">
             <views:AdminPanelView />
@@ -29,124 +44,172 @@
                 Background="#0F172A"
                 BorderBrush="#1E293B"
                 BorderThickness="0,0,1,0">
-            <Grid RowDefinitions="Auto,*,Auto">
-                <!-- Brand / App Header -->
-                <Border Grid.Row="0" Padding="20,22" BorderBrush="#1E293B" BorderThickness="0,0,0,1">
-                    <StackPanel Spacing="6">
-                        <StackPanel Orientation="Horizontal" Spacing="10">
-                            <Border Width="38" Height="38" CornerRadius="8" Background="#7C3AED" VerticalAlignment="Center">
-                                <TextBlock Text="DFS" FontSize="14" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="DFS Admin Panel"
-                                           FontSize="16"
-                                           FontWeight="Bold"
-                                           Foreground="#F8FAFC" />
-                                <TextBlock Text="Quản trị người dùng &amp; quyền"
-                                           FontSize="11"
-                                           Foreground="#A78BFA"
-                                           FontWeight="SemiBold" />
-                            </StackPanel>
-                        </StackPanel>
-                    </StackPanel>
-                </Border>
-
+            <Grid RowDefinitions="*,Auto">
                 <!-- Admin Navigation Buttons List -->
-                <StackPanel Grid.Row="1" Spacing="6" Margin="12,14">
-                    <Button Content="Quản lý Người dùng"
+                <StackPanel Grid.Row="0" Spacing="6" Margin="12,18,12,14">
+                    <Button Classes="sidebar-nav"
                             Command="{Binding NavigateUsersCommand}"
                             IsVisible="{Binding HasAdminPanelAccess}"
                             Background="{Binding UsersButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
-                            Padding="16,11"
+                            Padding="14,11"
                             CornerRadius="6"
                             Foreground="#F8FAFC"
                             FontSize="13"
                             FontWeight="SemiBold"
-                            Cursor="Hand" />
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconUser}" Width="15" Height="15" Foreground="#F8FAFC" />
+                            <TextBlock Text="Quản lý Người dùng" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
 
-                    <Button Content="Quản lý Nhóm"
+                    <Button Classes="sidebar-nav"
                             Command="{Binding NavigateGroupsCommand}"
                             IsVisible="{Binding HasAdminPanelAccess}"
                             Background="{Binding GroupsButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
-                            Padding="16,11"
+                            Padding="14,11"
                             CornerRadius="6"
                             Foreground="#F8FAFC"
                             FontSize="13"
                             FontWeight="SemiBold"
-                            Cursor="Hand" />
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconUsers}" Width="15" Height="15" Foreground="#F8FAFC" />
+                            <TextBlock Text="Quản lý Nhóm" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
 
-                    <Button Content="Phân quyền thư mục (RBAC)"
+                    <Button HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Command="{Binding NavigateOrganizationsCommand}"
+                            Padding="12,10"
+                            Background="{Binding OrganizationsButtonBackground}"
+                            BorderThickness="0"
+                            CornerRadius="8"
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconFolder}" Width="15" Height="15" Foreground="#F8FAFC" />
+                            <TextBlock Text="Quản lý Tổ chức" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Classes="sidebar-nav"
                             Command="{Binding NavigateGrantsCommand}"
                             IsVisible="{Binding HasAdminPanelAccess}"
                             Background="{Binding GrantsButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
-                            Padding="16,11"
+                            Padding="14,11"
                             CornerRadius="6"
                             Foreground="#F8FAFC"
                             FontSize="13"
                             FontWeight="SemiBold"
-                            Cursor="Hand" />
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconShield}" Width="15" Height="15" Foreground="#F8FAFC" />
+                            <TextBlock Text="Phân quyền truy cập" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
 
-                    <Button Content="Vai trò &amp; Quyền (Roles)"
+                    <Button Classes="sidebar-nav"
                             Command="{Binding NavigateRolesCommand}"
                             IsVisible="{Binding HasAdminPanelAccess}"
                             Background="{Binding RolesButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
-                            Padding="16,11"
+                            Padding="14,11"
                             CornerRadius="6"
                             Foreground="#F8FAFC"
                             FontSize="13"
                             FontWeight="SemiBold"
-                            Cursor="Hand" />
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconEdit}" Width="14" Height="14" Foreground="#F8FAFC" />
+                            <TextBlock Text="Vai trò &amp; Quyền" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
 
-                    <Button Content="Trạng thái cụm (Cluster)"
+                    <Button Classes="sidebar-nav"
                             Command="{Binding NavigateClusterCommand}"
                             IsVisible="{Binding CanViewCluster}"
                             Background="{Binding ClusterButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
-                            Padding="16,11"
+                            Padding="14,11"
                             CornerRadius="6"
                             Foreground="#F8FAFC"
                             FontSize="13"
                             FontWeight="SemiBold"
-                            Cursor="Hand" />
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconServer}" Width="15" Height="15" Foreground="#F8FAFC" />
+                            <TextBlock Text="Trạng thái cụm" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
 
-                    <Button Content="Tiến độ phục hồi (Repair)"
+                    <Button Classes="sidebar-nav"
                             Command="{Binding NavigateRepairCommand}"
                             IsVisible="{Binding CanViewRepair}"
                             Background="{Binding RepairButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
-                            Padding="16,11"
+                            Padding="14,11"
                             CornerRadius="6"
                             Foreground="#F8FAFC"
                             FontSize="13"
                             FontWeight="SemiBold"
-                            Cursor="Hand" />
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconWrench}" Width="14" Height="14" Foreground="#F8FAFC" />
+                            <TextBlock Text="Tiến độ phục hồi" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
 
-                    <Button Content="Nhật ký Audit (Audit Log)"
+                    <Button Classes="sidebar-nav"
                             Command="{Binding NavigateAuditLogCommand}"
                             IsVisible="{Binding CanViewAudit}"
                             Background="{Binding AuditLogButtonBackground}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Left"
-                            Padding="16,11"
+                            Padding="14,11"
                             CornerRadius="6"
                             Foreground="#F8FAFC"
                             FontSize="13"
                             FontWeight="SemiBold"
-                            Cursor="Hand" />
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconAudit}" Width="15" Height="15" Foreground="#F8FAFC" />
+                            <TextBlock Text="Nhật ký hệ thống" Foreground="#F8FAFC" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Separator Background="#1E293B" Margin="4,8" IsVisible="{Binding CanSwitchToUserShell}" />
+
+                    <Button Classes="sidebar-nav"
+                            Command="{Binding SwitchToUserShellCommand}"
+                            IsVisible="{Binding CanSwitchToUserShell}"
+                            Background="Transparent"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="14,11"
+                            CornerRadius="6"
+                            Foreground="#38BDF8"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <PathIcon Data="{StaticResource IconFolder}" Width="15" Height="15" Foreground="#38BDF8" />
+                            <TextBlock Text="Trình duyệt tệp" Foreground="#38BDF8" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
 
                 <!-- Bottom Admin Profile Card -->
-                <Border Grid.Row="2"
+                <Border Grid.Row="1"
                         Background="#090D16"
                         BorderBrush="#1E293B"
                         BorderThickness="0,1,0,0"
@@ -158,10 +221,11 @@
                                 CornerRadius="18"
                                 Background="#7C3AED"
                                 Margin="0,0,10,0">
-                            <TextBlock Text="👑"
-                                       FontSize="16"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center" />
+                            <PathIcon Data="{StaticResource IconShield}"
+                                      Width="16" Height="16"
+                                      Foreground="#FFFFFF"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center" />
                         </Border>
 
                         <!-- Username & Role -->
@@ -181,7 +245,7 @@
 
                         <!-- Logout Button -->
                         <Button Grid.Column="2"
-                                Content="🚪 Thoát"
+                                Classes="sidebar-logout"
                                 Command="{Binding LogoutCommand}"
                                 Padding="8,5"
                                 FontSize="11"
@@ -189,7 +253,12 @@
                                 Background="#1E293B"
                                 Foreground="#F8FAFC"
                                 BorderThickness="0"
-                                VerticalAlignment="Center" />
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                <PathIcon Data="{StaticResource IconLogout}" Width="12" Height="12" Foreground="#F8FAFC" />
+                                <TextBlock Text="Thoát" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                     </Grid>
                 </Border>
             </Grid>

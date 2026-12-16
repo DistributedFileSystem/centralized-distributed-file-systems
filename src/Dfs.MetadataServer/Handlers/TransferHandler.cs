@@ -194,25 +194,9 @@ public sealed class TransferHandler
         else
         {
             var parentPath = segments.Length == 1 ? "/" : "/" + string.Join('/', segments[..^1]);
-            if (parentPath == "/")
-            {
-                parentId = SqliteMetadataState.RootId;
-            }
-            else
-            {
-                var parent = await _store.FindItemByPathAsync(parentPath, cancellationToken).ConfigureAwait(false);
-                if (parent is null)
-                {
-                    throw new DfsException(ErrorCode.NotFound, $"Parent folder '{parentPath}' not found.");
-                }
-                if (parent.Kind != ItemKind.Folder)
-                {
-                    throw new DfsException(ErrorCode.BadRequest, $"Parent path '{parentPath}' is not a folder.");
-                }
-                parentId = parent.Id;
-            }
-
-            await AuthorizeAsync(userId, Permission.ItemCreate, parentId, cancellationToken).ConfigureAwait(false);
+            var parent = await AuthorizationPathResolver.ResolveParentForCreateAuthorizedAsync(
+                _store, _authorizer!, userId, parentPath, Permission.ItemCreate, cancellationToken).ConfigureAwait(false);
+            parentId = parent?.Id ?? SqliteMetadataState.RootId;
 
             if (request.BaseVersion != 0)
             {
@@ -220,6 +204,21 @@ public sealed class TransferHandler
             }
 
             itemId = Guid.NewGuid().ToString("D");
+        }
+
+        if (parentId != SqliteMetadataState.RootId)
+        {
+            var ws = await _store.FindWorkspaceByItemIdAsync(parentId, cancellationToken).ConfigureAwait(false);
+            if (ws is not null)
+            {
+                var pendingBytes = await _store.GetWorkspacePendingBytesAsync(ws.UserId, cancellationToken).ConfigureAwait(false);
+                if (ws.QuotaLimitBytes - ws.UsedBytes - pendingBytes < request.Size)
+                {
+                    throw new DfsException(
+                        ErrorCode.QuotaExceeded,
+                        $"Workspace storage quota exceeded ({ws.UsedBytes + pendingBytes + request.Size} > {ws.QuotaLimitBytes} bytes).");
+                }
+            }
         }
 
         // Data Server Allocation ("Chọn Data Server theo chỗ trống", tối đa 1 bản sao / laptop)
@@ -415,13 +414,8 @@ public sealed class TransferHandler
         }
 
         var normalizedPath = "/" + string.Join('/', segments);
-        var item = await _store.FindItemByPathAsync(normalizedPath, cancellationToken).ConfigureAwait(false);
-        if (item is null)
-        {
-            throw new DfsException(ErrorCode.NotFound, $"File '{normalizedPath}' not found.");
-        }
-
-        await AuthorizeAsync(userId, Permission.FileRead, item.Id, cancellationToken).ConfigureAwait(false);
+        var item = await AuthorizationPathResolver.ResolveExistingItemAuthorizedAsync(
+            _store, _authorizer!, userId, segments, Permission.FileRead, Permission.ItemList, cancellationToken).ConfigureAwait(false);
 
         if (item.Kind != ItemKind.File)
         {
@@ -495,6 +489,11 @@ public sealed class TransferHandler
         var item = await _store.FindItemByIdAsync(request.FileId, cancellationToken).ConfigureAwait(false);
         if (item is null)
         {
+            var isAdmin = await AuthorizationPathResolver.IsSystemAdminAsync(_store, userId, cancellationToken).ConfigureAwait(false);
+            if (!isAdmin)
+            {
+                throw new DfsException(ErrorCode.Forbidden, "Access denied.");
+            }
             throw new DfsException(ErrorCode.NotFound, $"File '{request.FileId}' not found.");
         }
 

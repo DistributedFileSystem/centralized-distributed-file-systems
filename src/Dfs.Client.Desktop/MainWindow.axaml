@@ -4,26 +4,49 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:Dfs.Client.Desktop.ViewModels"
         xmlns:views="using:Dfs.Client.Desktop.Views"
-        mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="800"
+        mc:Ignorable="d" d:DesignWidth="1360" d:DesignHeight="840"
         x:Class="Dfs.Client.Desktop.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="{Binding WindowTitle}"
-        Width="1280" Height="800"
+        Width="1360" Height="840"
         MinWidth="1024" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI, Noto Sans, Ubuntu, -apple-system, sans-serif">
 
     <Window.DataTemplates>
-        <DataTemplate DataType="{x:Type vm:LoginViewModel}">
-            <views:LoginView />
-        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:UserShellViewModel}">
             <views:UserShellView />
         </DataTemplate>
         <DataTemplate DataType="{x:Type vm:AdminShellViewModel}">
             <views:AdminShellView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:B2EnterpriseShellViewModel}">
+            <views:B2EnterpriseShellView />
+        </DataTemplate>
     </Window.DataTemplates>
 
-    <ContentControl Content="{Binding CurrentPage}" />
+    <Grid RowDefinitions="Auto,*">
+        <!-- Subtle top switcher ONLY when Classic UI is active, so user can jump back to Enterprise B2 in 1 click -->
+        <Border Grid.Row="0" IsVisible="{Binding IsClassicUi}" Background="#111622" Padding="16,6">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Border Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" />
+                    <TextBlock Text="Classic GUI Mode (Giao diện cũ)" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Chuyển sang Giao diện Enterprise"
+                        Command="{Binding SwitchToBackblazeUiCommand}"
+                        Background="#E21E26" Foreground="#FFFFFF"
+                        FontSize="11" FontWeight="Bold" Padding="12,4" CornerRadius="5" BorderThickness="0" Cursor="Hand" />
+            </Grid>
+        </Border>
+
+        <Panel Grid.Row="1">
+            <!-- Backblaze B2 Enterprise Login -->
+            <views:B2LoginView DataContext="{Binding LoginVm}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowB2Login}" />
+            <!-- Classic Login (Old GUI preserved intact) -->
+            <views:LoginView DataContext="{Binding LoginVm}" IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowClassicLogin}" />
+            <!-- Logged-in Shell (Enterprise B2 OR Classic AdminShell/UserShell) -->
+            <ContentControl Content="{Binding CurrentPage}" IsVisible="{Binding !IsShowingLoginPage}" />
+        </Panel>
+    </Grid>
 </Window>

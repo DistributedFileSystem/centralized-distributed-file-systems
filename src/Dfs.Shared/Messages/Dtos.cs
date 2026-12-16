@@ -109,3 +109,34 @@ public sealed record ChecksumInfo(string ChunkId, long Size, string Sha256);
 /// <param name="Size">Size in bytes.</param>
 /// <param name="Sha256">Lower-case hex SHA-256 of the chunk.</param>
 public sealed record ChunkInfo(string ChunkId, long Size, string Sha256);
+
+/// <summary>Short group reference returned when picking share recipients.</summary>
+/// <param name="Id">Id of the group.</param>
+/// <param name="Name">Name of the group.</param>
+public sealed record GroupRef(string Id, string Name);
+
+/// <summary>Workspace root and quota usage summary for the signed-in user.</summary>
+/// <param name="UserId">Id of the user.</param>
+/// <param name="HomePath">Root path of the workspace (<c>/home/&lt;username&gt;</c> or <c>/</c> for admin).</param>
+/// <param name="RootItemId">Item id of the workspace root (<c>root</c> for admin).</param>
+/// <param name="QuotaLimitBytes">Configured quota limit in bytes (0 when unlimited for admin root).</param>
+/// <param name="UsedBytes">Committed storage bytes currently used in the workspace.</param>
+/// <param name="PendingBytes">Reserved bytes for in-flight uploads in the workspace.</param>
+/// <param name="IsAdmin">True when the user holds a system Admin grant with global root access.</param>
+public sealed record WorkspaceInfo(string UserId, string HomePath, string RootItemId, long QuotaLimitBytes, long UsedBytes, long PendingBytes, bool IsAdmin);
+
+/// <summary>Item shared with the current user outside their home workspace.</summary>
+/// <param name="Item">Shared folder or file metadata.</param>
+/// <param name="RoleId">Effective granted role id.</param>
+/// <param name="RoleName">Effective granted role display name.</param>
+/// <param name="OwnerUsername">Username of the item or workspace owner.</param>
+public sealed record SharedFolderInfo(ItemInfo Item, string RoleId, string RoleName, string OwnerUsername);
+
+/// <summary>Multi-tenant organization summary and membership.</summary>
+/// <param name="Id">Unique organization id.</param>
+/// <param name="Name">Display name of the organization.</param>
+/// <param name="Slug">URL-safe unique slug used in <c>/orgs/&lt;slug&gt;</c>.</param>
+/// <param name="RootPath">Namespace root path of the organization (<c>/orgs/&lt;slug&gt;</c>).</param>
+/// <param name="MemberIds">User ids belonging to this organization.</param>
+/// <param name="CreatedAt">UTC creation timestamp.</param>
+public sealed record OrganizationInfo(string Id, string Name, string Slug, string RootPath, ValueList<string> MemberIds, DateTime CreatedAt);

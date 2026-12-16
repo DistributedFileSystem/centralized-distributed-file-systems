@@ -92,7 +92,7 @@ erDiagram
 
 `ITEMS.parent_id` của item cấp cao nhất là chuỗi `root` (không có row cho root). `USERS` có thêm `created_at`. Bảng `APPLIED_SEQ` (1 dòng: `seq`) lưu `seq` đã apply, dùng khi replay op log. `UNIQUE(parent_id, name)` trên `ITEMS`.
 
-Thêm các bảng: `SESSIONS` (token, user_id, expires_at), `UPLOADS` (id, item_id, parent_id, name, base_version, size, chunk_size, created_by, created_at, chunks_json), `AUDIT_LOG` (time, user, action, target, allowed). `GRANTS.item_id` = NULL nghĩa là system grant.
+Thêm các bảng: `WORKSPACES` (user_id PK, root_item_id UNIQUE, home_path UNIQUE, quota_limit_bytes, used_bytes), `SESSIONS` (token, user_id, expires_at), `UPLOADS` (id, item_id, parent_id, name, base_version, size, chunk_size, created_by, created_at, chunks_json, workspace_user_id), `AUDIT_LOG` (time, user, action, target, allowed). `GRANTS.item_id` = NULL nghĩa là system grant. Mỗi user không phải system admin được khởi tạo `/home/<username>` kèm `WORKSPACES` mặc định `5,368,709,120` bytes (5 GiB).
 
 `DeleteGroup` là một command trong op log/Raft: trong cùng transaction, xóa `GRANTS` có `subject_type = Group` và `subject_id` tương ứng, xóa `GROUP_MEMBERS` của group, rồi xóa row `GROUPS`. Grant của user hoặc group khác được giữ nguyên. `ResetPassword` cập nhật hash/salt và xóa mọi row `SESSIONS` có `user_id` mục tiêu trong cùng transaction; command bị từ chối thì cả mật khẩu và session đều giữ nguyên.
 

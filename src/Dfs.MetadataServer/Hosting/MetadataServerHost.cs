@@ -1756,6 +1756,8 @@ public sealed class MetadataServerHost : IAsyncDisposable
             ClientAddress: clientAddress,
             Peers: peers,
             WalDirectory: config.RaftWalDir,
+            LowerElectionTimeoutMs: config.RaftLowerElectionTimeoutMs,
+            UpperElectionTimeoutMs: config.RaftUpperElectionTimeoutMs,
             SnapshotDirectory: config.SnapshotDir,
             SnapshotIntervalOps: config.SnapshotIntervalOps);
     }

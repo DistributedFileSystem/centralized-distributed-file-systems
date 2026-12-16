@@ -24,7 +24,9 @@ public sealed record MetadataServerConfig(
     string? TlsCertificatePath = null,
     string? TlsCertificatePassword = null,
     string? TlsCaCertificatePath = null,
-    bool RequireTls = false)
+    bool RequireTls = false,
+    int RaftLowerElectionTimeoutMs = MetadataServerConfig.DefaultRaftLowerElectionTimeoutMs,
+    int RaftUpperElectionTimeoutMs = MetadataServerConfig.DefaultRaftUpperElectionTimeoutMs)
 {
     /// <summary>Default port for the Metadata Server.</summary>
     public const int DefaultPort = 7000;
@@ -43,6 +45,12 @@ public sealed record MetadataServerConfig(
 
     /// <summary>Default policy disallowing placing multiple replicas of the same chunk on the same host.</summary>
     public const bool DefaultAllowSameHostReplicas = false;
+
+    /// <summary>Default lower Raft election timeout in milliseconds.</summary>
+    public const int DefaultRaftLowerElectionTimeoutMs = 150;
+
+    /// <summary>Default upper Raft election timeout in milliseconds.</summary>
+    public const int DefaultRaftUpperElectionTimeoutMs = 300;
 
     /// <summary>Path to the SQLite database file inside <see cref="DataDir"/>.</summary>
     public string DatabasePath => Path.Combine(DataDir, "metadata.db");
@@ -118,6 +126,16 @@ public sealed record MetadataServerConfig(
             ? allowSameHost
             : DefaultAllowSameHostReplicas;
 
+        var raftLowerStr = Environment.GetEnvironmentVariable("RAFT_LOWER_ELECTION_TIMEOUT_MS");
+        var raftLowerMs = int.TryParse(raftLowerStr, out var rl) && rl > 0
+            ? rl
+            : DefaultRaftLowerElectionTimeoutMs;
+
+        var raftUpperStr = Environment.GetEnvironmentVariable("RAFT_UPPER_ELECTION_TIMEOUT_MS");
+        var raftUpperMs = int.TryParse(raftUpperStr, out var ru) && ru > raftLowerMs
+            ? ru
+            : Math.Max(DefaultRaftUpperElectionTimeoutMs, raftLowerMs * 2);
+
         return new MetadataServerConfig(
             nodeRole,
             nodeId,
@@ -138,7 +156,9 @@ public sealed record MetadataServerConfig(
             Environment.GetEnvironmentVariable("TLS_CERT_PATH"),
             Environment.GetEnvironmentVariable("TLS_CERT_PASSWORD"),
             Environment.GetEnvironmentVariable("TLS_CA_CERT_PATH"),
-            ReadRequireTls());
+            ReadRequireTls(),
+            raftLowerMs,
+            raftUpperMs);
     }
 
     private static bool ReadRequireTls()

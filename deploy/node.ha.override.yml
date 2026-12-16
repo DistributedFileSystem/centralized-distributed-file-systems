@@ -1,0 +1,16 @@
+# Full HA Raft + Headroom override for deploy/node.yml (multi-device Cloudflare Mesh)
+services:
+  metadata:
+    ports:
+      - "${BIND_HOST:-0.0.0.0}:${RAFT_PORT:-7100}:${RAFT_PORT:-7100}"
+    environment:
+      RAFT_PORT: "${RAFT_PORT:-7100}"
+      RAFT_PEERS: "${RAFT_PEERS:-}"
+      RAFT_LOWER_ELECTION_TIMEOUT_MS: "${RAFT_LOWER_ELECTION_TIMEOUT_MS:-1500}"
+      RAFT_UPPER_ELECTION_TIMEOUT_MS: "${RAFT_UPPER_ELECTION_TIMEOUT_MS:-3000}"
+      ALLOW_SAME_HOST_REPLICAS: "${ALLOW_SAME_HOST_REPLICAS:-false}"
+      UPLOAD_TIMEOUT_MINUTES: "${UPLOAD_TIMEOUT_MINUTES:-60}"
+
+  data:
+    environment:
+      RESERVED_HEADROOM_PERCENT: "${RESERVED_HEADROOM_PERCENT:-10}"

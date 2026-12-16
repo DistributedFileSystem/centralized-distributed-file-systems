@@ -1155,10 +1155,14 @@ public sealed class MetadataServerHost : IAsyncDisposable
                     var request = FrameSerialization.DeserializeJson<CreateRoleRequest>(frame.Payload);
                     if (string.IsNullOrWhiteSpace(request.RequestId))
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
-                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     if (request.Scope == RoleScope.System)
                     {
+                        await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                         await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await RequireItemRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     }
                     var roleId = "r-" + Guid.NewGuid().ToString("N");
                     await SubmitRoleCommandAsync(new CreateRoleCommand(roleId, request.Name, request.Scope,
@@ -1418,10 +1422,14 @@ public sealed class MetadataServerHost : IAsyncDisposable
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
                     var existingRole = (await Store.ListRolesAsync(cancellationToken).ConfigureAwait(false))
                         .FirstOrDefault(role => role.Id == request.RoleId);
-                    await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     if (existingRole?.Scope == RoleScope.System)
                     {
+                        await RequireRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                         await RequireSystemAdminAsync(request.Session, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await RequireItemRoleManagerAsync(request.Session, cancellationToken).ConfigureAwait(false);
                     }
                     await SubmitRoleCommandAsync(new UpdateRoleCommand(request.RoleId, request.Permissions,
                         _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);

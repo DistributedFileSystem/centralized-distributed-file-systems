@@ -651,8 +651,9 @@ internal sealed class SqliteMetadataState : IDisposable
         if (orgsRootId is null)
         {
             orgsRootId = OrgsRootId;
+            var rootOwnerId = Scalar("SELECT owner_id FROM items WHERE id = $id", ("$id", RootId)) as string ?? BootstrapUserId;
             Exec("INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, 'orgs', 'Folder', $owner, 0, 0, $at)",
-                ("$id", orgsRootId), ("$p", RootId), ("$owner", c.OwnerUserId), ("$at", at));
+                ("$id", orgsRootId), ("$p", RootId), ("$owner", rootOwnerId), ("$at", at));
         }
         var rootItemId = c.RootItemId;
         Exec("INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, $slug, 'Folder', $owner, 0, 0, $at)",

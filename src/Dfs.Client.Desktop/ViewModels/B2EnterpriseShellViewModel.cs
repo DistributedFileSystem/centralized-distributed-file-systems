@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Dfs.Shared.Client;
@@ -13,9 +14,10 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     private readonly IDfsClient _client;
     private readonly Action _onLogout;
     private readonly Action _onSwitchToClassicUi;
+    private readonly SemaphoreSlim _metricsRefreshGate = new(1, 1);
     private bool _disposed;
-    private bool _adminLoaded;
-    private bool _auditLoaded;
+    private bool _userNavigated;
+    private bool _workspaceRootInitialized;
 
     private string _activeSection = "files";
     private string _sectionTitle = "Organizations";
@@ -388,7 +390,10 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
             IsEnterpriseMode = true,
             BackToBucketsAction = ShowBucketsOverviewPage
         };
-        TransferManagerVm = new TransferManagerViewModel(_client);
+        TransferManagerVm = new TransferManagerViewModel(_client)
+        {
+            NewUploadPath = _personalWorkspacePath
+        };
 
         FileBrowserVm.DownloadRequested = item =>
         {
@@ -431,21 +436,39 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
             AuditLogVm = new AuditLogViewModel(_client);
         }
 
-        NavigateFilesCommand = new RelayCommand(ShowBucketsOverviewPage);
-        NavigateExplorerCommand = new AsyncRelayCommand(async () => await OpenFilesSectionAsync(PersonalWorkspacePath));
-        NavigateSharedCommand = new AsyncRelayCommand(async () => await OpenSharedSectionAsync());
+        NavigateFilesCommand = new RelayCommand(() =>
+        {
+            _userNavigated = true;
+            ShowBucketsOverviewPage();
+        });
+        NavigateExplorerCommand = new AsyncRelayCommand(async () =>
+        {
+            _userNavigated = true;
+            await OpenFilesSectionAsync(PersonalWorkspacePath);
+        });
+        NavigateSharedCommand = new AsyncRelayCommand(async () =>
+        {
+            _userNavigated = true;
+            await OpenSharedSectionAsync();
+        });
         NavigateTransfersCommand = new RelayCommand(() =>
         {
+            _userNavigated = true;
             ClusterStatusVm?.Deactivate();
             ActiveSection = "transfers";
             SectionTitle = "Truyền tải";
             SectionSubtitle = "Theo dõi tiến trình tải lên và tải xuống theo thời gian thực";
         });
-        NavigateOrgsCommand = new AsyncRelayCommand(async () => await OpenAdminTabAsync("orgs", 4, "Tổ chức & IAM", "Quản trị độc lập thành viên, phân quyền tài nguyên và vai trò cho từng tổ chức"));
+        NavigateOrgsCommand = new AsyncRelayCommand(async () =>
+        {
+            _userNavigated = true;
+            await OpenOrganizationsTabAsync();
+        });
         OpenOrganizationIamCommand = new AsyncRelayCommand(async param =>
         {
             if (param is OrganizationInfo org)
             {
+                _userNavigated = true;
                 await OpenOrganizationSpaceAsync(org, initialTabIndex: 1);
             }
         });
@@ -472,7 +495,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
             {
                 await _client.DeleteOrganizationAsync(target.Id);
                 await RefreshDashboardMetricsAsync();
-                if (_adminLoaded) await AdminPanelVm.LoadDataAsync();
+                await AdminPanelVm.LoadDataAsync();
                 ShowBucketsOverviewPage();
             }
             catch (Exception ex)
@@ -481,13 +504,27 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
                 AdminPanelVm.StatusIsError = true;
             }
         });
-        NavigateUsersCommand = new AsyncRelayCommand(async () => await OpenAdminTabAsync("users", 0, "Người dùng", "Tạo tài khoản, quản lý trạng thái và đặt lại mật khẩu"));
-        NavigateGroupsCommand = new AsyncRelayCommand(async () => await OpenAdminTabAsync("groups", 1, "Nhóm", "Tổ chức thành viên theo phòng ban hoặc dự án"));
-        NavigateGrantsCommand = new AsyncRelayCommand(async () => await OpenAdminTabAsync("grants", 2, "IAM Hệ thống", "Gán quyền chi tiết cho từng tài nguyên theo Người dùng hoặc Nhóm"));
-        NavigateRolesCommand = new AsyncRelayCommand(async () => await OpenAdminTabAsync("roles", 3, "IAM Hệ thống", "Tạo vai trò và cấu hình bộ quyền chi tiết theo phạm vi"));
-        NavigateAccessControlCommand = new AsyncRelayCommand(async () => await OpenAdminTabAsync("roles", 3, "IAM Hệ thống", "Tạo vai trò, bộ quyền và phân quyền chi tiết cho từng tài nguyên"));
-        NavigateClusterCommand = new AsyncRelayCommand(async () => await OpenClusterSectionAsync());
-        NavigateAuditCommand = new AsyncRelayCommand(async () => await OpenAuditSectionAsync());
+        NavigateUsersCommand = new AsyncRelayCommand(
+            async () => { _userNavigated = true; await OpenAdminTabAsync("users", 0, "Người dùng", "Tạo tài khoản, quản lý trạng thái và đặt lại mật khẩu"); },
+            canExecute: () => HasAdminPanelAccess);
+        NavigateGroupsCommand = new AsyncRelayCommand(
+            async () => { _userNavigated = true; await OpenAdminTabAsync("groups", 1, "Nhóm", "Tổ chức thành viên theo phòng ban hoặc dự án"); },
+            canExecute: () => HasAdminPanelAccess);
+        NavigateGrantsCommand = new AsyncRelayCommand(
+            async () => { _userNavigated = true; await OpenAdminTabAsync("grants", 2, "IAM Hệ thống", "Gán quyền chi tiết cho từng tài nguyên theo Người dùng hoặc Nhóm"); },
+            canExecute: () => HasAdminPanelAccess);
+        NavigateRolesCommand = new AsyncRelayCommand(
+            async () => { _userNavigated = true; await OpenAdminTabAsync("roles", 3, "IAM Hệ thống", "Tạo vai trò và cấu hình bộ quyền chi tiết theo phạm vi"); },
+            canExecute: () => HasAdminPanelAccess);
+        NavigateAccessControlCommand = new AsyncRelayCommand(
+            async () => { _userNavigated = true; await OpenAdminTabAsync("roles", 3, "IAM Hệ thống", "Tạo vai trò, bộ quyền và phân quyền chi tiết cho từng tài nguyên"); },
+            canExecute: () => HasAdminPanelAccess);
+        NavigateClusterCommand = new AsyncRelayCommand(
+            async () => { _userNavigated = true; await OpenClusterSectionAsync(); },
+            canExecute: () => CanViewCluster);
+        NavigateAuditCommand = new AsyncRelayCommand(
+            async () => { _userNavigated = true; await OpenAuditSectionAsync(); },
+            canExecute: () => CanViewAudit);
 
         OpenQuickCreateOrgCommand = new RelayCommand(() =>
         {
@@ -530,11 +567,16 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
                 QuickOrgError = ex.Message;
             }
         });
-        OpenPersonalWorkspaceCommand = new AsyncRelayCommand(async () => await OpenFilesSectionAsync(PersonalWorkspacePath, PrimaryBucketTitle));
+        OpenPersonalWorkspaceCommand = new AsyncRelayCommand(async () =>
+        {
+            _userNavigated = true;
+            await OpenFilesSectionAsync(PersonalWorkspacePath, PrimaryBucketTitle);
+        });
         OpenOrganizationRootCommand = new AsyncRelayCommand(async param =>
         {
             if (param is OrganizationInfo org)
             {
+                _userNavigated = true;
                 await OpenOrganizationSpaceAsync(org, initialTabIndex: 0);
             }
         });
@@ -548,6 +590,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
     private async Task InitializeAsync(string initialSection)
     {
         await RefreshDashboardMetricsAsync();
+        if (_disposed || _userNavigated) return;
         if (IsSystemAdmin)
         {
             if (CanViewCluster)
@@ -589,13 +632,38 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
 
     private async Task RefreshDashboardMetricsAsync()
     {
+        if (_disposed) return;
+        await _metricsRefreshGate.WaitAsync();
+        try
+        {
+            if (_disposed) return;
+            await RefreshDashboardMetricsCoreAsync();
+        }
+        finally
+        {
+            _metricsRefreshGate.Release();
+        }
+    }
+
+    private async Task RefreshDashboardMetricsCoreAsync()
+    {
         try
         {
             var ws = await _client.GetWorkspaceInfoAsync();
+            if (_disposed) return;
             if (!IsSystemAdmin && !string.IsNullOrWhiteSpace(ws.HomePath))
             {
                 PersonalWorkspacePath = ws.HomePath;
-                FileBrowserVm.SetWorkspaceRoot(ws.HomePath, ws.IsAdmin);
+                if (!_workspaceRootInitialized)
+                {
+                    _workspaceRootInitialized = true;
+                    FileBrowserVm.UpdatePersonalWorkspaceRoot(ws.HomePath, ws.IsAdmin);
+                    TransferManagerVm.NewUploadPath = ws.HomePath;
+                }
+                else
+                {
+                    FileBrowserVm.UpdatePersonalWorkspaceRoot(ws.HomePath, ws.IsAdmin);
+                }
             }
             var usedMb = ws.UsedBytes / (1024.0 * 1024.0);
             var quotaGb = ws.QuotaLimitBytes / (1024.0 * 1024.0 * 1024.0);
@@ -668,11 +736,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
 
         if (AdminPanelVm != null)
         {
-            if (!_adminLoaded)
-            {
-                await AdminPanelVm.LoadDataAsync();
-                _adminLoaded = true;
-            }
+            await AdminPanelVm.LoadDataAsync();
             await AdminPanelVm.SelectOrganizationAsync(org.Id);
             if (!AdminPanelVm.IsCurrentUserSelectedOrgAdmin && OrgSpaceTabIndex is 3 or 4)
             {
@@ -710,22 +774,26 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         await FileBrowserVm.EnterSharedModeAsync();
     }
 
-    private async Task OpenAdminTabAsync(string sectionKey, int tabIndex, string title, string subtitle)
+    private async Task OpenOrganizationsTabAsync()
     {
         if (AdminPanelVm is null) return;
+        ClusterStatusVm?.Deactivate();
+        ActiveSection = "orgs";
+        SectionTitle = "Tổ chức & IAM";
+        SectionSubtitle = "Quản trị độc lập thành viên, phân quyền tài nguyên và vai trò cho từng tổ chức";
+        AdminPanelVm.SelectedTabIndex = 4;
+        await AdminPanelVm.LoadDataAsync();
+    }
+
+    private async Task OpenAdminTabAsync(string sectionKey, int tabIndex, string title, string subtitle)
+    {
+        if (!HasAdminPanelAccess || AdminPanelVm is null) return;
         ClusterStatusVm?.Deactivate();
         ActiveSection = sectionKey;
         SectionTitle = title;
         SectionSubtitle = subtitle;
         AdminPanelVm.SelectedTabIndex = tabIndex;
-        if (!_adminLoaded)
-        {
-            await AdminPanelVm.LoadDataAsync();
-            if (AdminPanelVm.Users.Count > 0 || AdminPanelVm.Groups.Count > 0 || AdminPanelVm.Organizations.Count > 0)
-            {
-                _adminLoaded = true;
-            }
-        }
+        await AdminPanelVm.LoadDataAsync();
         if (tabIndex == 3 && !AdminPanelVm.RoleEditorVm.HasUnsavedChanges)
         {
             await AdminPanelVm.RoleEditorVm.LoadRolesAsync();
@@ -743,19 +811,12 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
 
     private async Task OpenAuditSectionAsync()
     {
-        if (AuditLogVm is null) return;
+        if (!CanViewAudit || AuditLogVm is null) return;
         ClusterStatusVm?.Deactivate();
         ActiveSection = "audit";
         SectionTitle = "Nhật ký kiểm toán";
         SectionSubtitle = "Lịch sử kiểm tra quyền truy cập và thao tác quản trị hệ thống";
-        if (!_auditLoaded)
-        {
-            await AuditLogVm.LoadAuditAsync();
-            if (AuditLogVm.Entries.Count > 0)
-            {
-                _auditLoaded = true;
-            }
-        }
+        await AuditLogVm.LoadAuditAsync();
     }
 
     private static string FormatBytes(long bytes)
@@ -766,6 +827,23 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         return $"{bytes / (1024.0 * 1024.0 * 1024.0):0.##} GiB";
     }
 
+    private static bool IsUploadInCurrentDirectory(string? destinationFilePath, string? currentPath)
+    {
+        if (string.IsNullOrWhiteSpace(destinationFilePath) || string.IsNullOrWhiteSpace(currentPath))
+        {
+            return false;
+        }
+
+        var normalizedDest = destinationFilePath.Replace('\\', '/').TrimEnd('/');
+        var lastSlash = normalizedDest.LastIndexOf('/');
+        var parentDir = lastSlash <= 0 ? "/" : normalizedDest[..lastSlash];
+
+        var normalizedCurrent = currentPath.Replace('\\', '/').TrimEnd('/');
+        if (string.IsNullOrEmpty(normalizedCurrent)) normalizedCurrent = "/";
+
+        return string.Equals(parentDir, normalizedCurrent, StringComparison.OrdinalIgnoreCase);
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -773,5 +851,6 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         ClusterStatusVm?.Deactivate();
         if (ClusterStatusVm is IDisposable c) c.Dispose();
         TransferManagerVm.Dispose();
+        FileBrowserVm.Dispose();
     }
 }

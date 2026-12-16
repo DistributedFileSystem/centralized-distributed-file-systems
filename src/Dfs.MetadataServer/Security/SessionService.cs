@@ -31,7 +31,7 @@ public sealed class SessionService(IMetadataStore store, TimeProvider? timeProvi
         {
             var permissions = new ValueList<string>([
                 Permission.UserManage, Permission.GroupManage, Permission.RoleManage,
-                Permission.ClusterView, Permission.ClusterManage, Permission.AuditView,
+                Permission.ClusterView, Permission.ClusterManage, Permission.AuditView, Permission.OrgManage,
             ]);
             await RequireSuccessAsync(new CreateRole(BuiltInRoles.AdminId, BuiltInRoles.Admin,
                 RoleScope.System, permissions, Now()), cancellationToken);

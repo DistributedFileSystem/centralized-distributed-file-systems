@@ -270,7 +270,7 @@ public sealed class RepairManager : IAsyncDisposable
     {
         try
         {
-            var token = _tokenSigner.Sign("system-repair", chunk.ChunkId, "r");
+            var token = _tokenSigner.SignCopy(chunk.ChunkId, source.Address, chunk.Sha256);
             var request = new CopyChunk(
                 Guid.NewGuid().ToString("D"),
                 chunk.ChunkId,

@@ -31,7 +31,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
     private DateTime? _sessionExpiresAt;
     private bool _sessionExpired;
 
-    private bool _disposed;
+    private int _disposed;
 
     /// <summary>
     /// Initializes a new instance of <see cref="DfsClient"/> with the specified options.
@@ -190,7 +190,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         }
         finally
         {
-            _streamLock.Release();
+            ReleaseStreamLockSafe();
         }
     }
 
@@ -1228,6 +1228,14 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 {
                     await FrameCodec.WriteMessageAsync(_stream!, requestType, request, token).ConfigureAwait(false);
                 }
+                catch (Exception ex) when ((ex is IOException or SocketException) && !token.IsCancellationRequested)
+                {
+                    if (await TryFailoverOnDisconnectAsync(rejectedEndpoints, token).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+                    throw;
+                }
                 catch
                 {
                     DisconnectInternal();
@@ -1239,6 +1247,14 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 {
                     receivedFrame = await FrameCodec.ReadRawFrameAsync(_stream!, token).ConfigureAwait(false);
                 }
+                catch (Exception ex) when ((ex is IOException or SocketException) && !token.IsCancellationRequested)
+                {
+                    if (await TryFailoverOnDisconnectAsync(rejectedEndpoints, token).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+                    throw;
+                }
                 catch
                 {
                     DisconnectInternal();
@@ -1247,7 +1263,10 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
 
                 if (receivedFrame is null)
                 {
-                    DisconnectInternal();
+                    if (await TryFailoverOnDisconnectAsync(rejectedEndpoints, token).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
                     throw new DfsException(ErrorCode.Unavailable, "Connection closed by metadata server (EOF).");
                 }
 
@@ -1392,7 +1411,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 }
             }
 
-            _streamLock.Release();
+            ReleaseStreamLockSafe();
         }
     }
 
@@ -1420,6 +1439,40 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         }
 
         return null;
+    }
+
+    private async Task<bool> TryFailoverOnDisconnectAsync(HashSet<string> rejectedEndpoints, CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(_connectedEndpoint))
+        {
+            rejectedEndpoints.Add(_connectedEndpoint);
+        }
+
+        var candidates = _endpoints
+            .Select(endpoint => endpoint?.Trim() ?? string.Empty)
+            .Where(endpoint => !string.IsNullOrEmpty(endpoint) && !rejectedEndpoints.Contains(endpoint))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        DisconnectInternal();
+        if (candidates.Count == 0)
+        {
+            return false;
+        }
+
+        await ConnectInternalAsync(cancellationToken, candidates, rejectedEndpoints).ConfigureAwait(false);
+        return true;
+    }
+
+    private void ReleaseStreamLockSafe()
+    {
+        try
+        {
+            _streamLock.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private void DisconnectInternal()
@@ -1525,7 +1578,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
 
     private void ThrowIfDisposed()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     }
 
     /// <inheritdoc />
@@ -1545,12 +1598,11 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
 
     protected virtual void Dispose(bool disposing)
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
         if (disposing)
         {
             DisconnectInternal();
@@ -1560,18 +1612,17 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
 
     protected virtual async ValueTask DisposeAsyncCore()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
-
-        if (_stream is not null)
+        var stream = Interlocked.Exchange(ref _stream, null);
+        if (stream is not null)
         {
             try
             {
-                await _stream.DisposeAsync().ConfigureAwait(false);
+                await stream.DisposeAsync().ConfigureAwait(false);
             }
             catch
             {

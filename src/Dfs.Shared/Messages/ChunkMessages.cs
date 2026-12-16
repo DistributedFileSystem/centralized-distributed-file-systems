@@ -31,7 +31,8 @@ public sealed record ReadChunkResponse(string RequestId, string ChunkId, long Si
 /// <summary>Metadata Server asks a Data Server to delete chunks (0x42).</summary>
 /// <param name="RequestId">Correlation id (GUID string).</param>
 /// <param name="ChunkIds">Ids of the chunks to delete.</param>
-public sealed record DeleteChunk(string RequestId, ValueList<string> ChunkIds);
+/// <param name="Token">Signed metadata-server delete token.</param>
+public sealed record DeleteChunk(string RequestId, ValueList<string> ChunkIds, string? Token = null);
 
 /// <summary>Response to <see cref="DeleteChunk"/> (0xC2).</summary>
 /// <param name="RequestId">Correlation id of the request.</param>

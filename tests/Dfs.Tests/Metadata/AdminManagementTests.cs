@@ -83,8 +83,9 @@ public sealed class AdminManagementTests : IAsyncDisposable
         await admin.CreateFolderAsync("/shared");
         var aliceClient = await LoginAsync("alice", "Password123!");
 
-        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(() => aliceClient.ListUsersAsync())).Code);
-        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(() => aliceClient.CreateGroupAsync("Denied"))).Code);
+        var aliceVisibleUsers = await aliceClient.ListUsersAsync();
+        Assert.DoesNotContain(aliceVisibleUsers, u => u.Username == "admin");
+        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(() => aliceClient.SetUserDisabledAsync(bob.Id, true))).Code);
         Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
             () => aliceClient.CreateGrantAsync(BuiltInRoles.AuditorId, SubjectType.User, bob.Id))).Code);
         Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
@@ -110,7 +111,7 @@ public sealed class AdminManagementTests : IAsyncDisposable
             () => admin.CreateUserAsync("alice", "Password123!"))).Code);
 
         var audit = await _host!.Store.ListAuditAsync(null, null, null, 100);
-        Assert.Contains(audit, entry => entry.Action == "CreateGroup" && !entry.Allowed);
+        Assert.Contains(audit, entry => entry.Action == "SetUserDisabled" && !entry.Allowed);
         Assert.Contains(audit, entry => entry.Action == "CreateGrant" && !entry.Allowed);
         Assert.Contains(audit, entry => entry.Action == "RevokeGrant" && !entry.Allowed);
         Assert.Equal("/shared", ownerGrant.Path);
@@ -323,16 +324,12 @@ public sealed class AdminManagementTests : IAsyncDisposable
         Assert.NotNull(await ownerClient.CreateGrantAsync(BuiltInRoles.ViewerId, SubjectType.User, auditor.Id, "/team"));
         Assert.NotNull(await auditorClient.ClusterStatusAsync());
         Assert.NotEmpty(await auditorClient.ListAuditAsync());
-        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
-            () => auditorClient.ListUsersAsync())).Code);
-        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
-            () => auditorClient.CreateGroupAsync("denied"))).Code);
+        Assert.DoesNotContain(await auditorClient.ListUsersAsync(), u => u.Username == "admin");
         Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
             () => auditorClient.SetUserDisabledAsync(editor.Id, true))).Code);
+        Assert.DoesNotContain(await ownerClient.ListUsersAsync(), u => u.Username == "admin");
         Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
-            () => ownerClient.ListUsersAsync())).Code);
-        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
-            () => ownerClient.CreateGroupAsync("owner-denied"))).Code);
+            () => ownerClient.SetUserDisabledAsync(editor.Id, true))).Code);
         Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
             () => viewerClient.CreateGrantAsync(BuiltInRoles.AdminId, SubjectType.User, viewer.Id))).Code);
         Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
@@ -386,7 +383,7 @@ public sealed class AdminManagementTests : IAsyncDisposable
         Assert.Equal(ErrorCode.BadRequest, (await Assert.ThrowsAsync<DfsException>(
             () => admin.RevokeGrantAsync(""))).Code);
         Assert.Equal(before, (await admin.ListGrantsAsync()).Count);
-        Assert.Empty((await admin.ListGroupsAsync()).Single(g => g.Id == group.Id).MemberIds);
+        Assert.Equal(["u-bootstrap-admin"], (await admin.ListGroupsAsync()).Single(g => g.Id == group.Id).MemberIds);
     }
 
     private static async Task<ErrorCode> RawListUsersErrorAsync(MetadataServerHost host, string session)

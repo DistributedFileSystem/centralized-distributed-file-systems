@@ -181,7 +181,10 @@ public sealed class LoginViewModel : ViewModelBase
     {
         Username = "";
         Password = "";
+        ConfirmPassword = "";
         IsPasswordRevealed = false;
+        IsConfirmPasswordRevealed = false;
+        IsRegisterMode = false;
         ErrorMessage = "";
     }
 
@@ -241,6 +244,7 @@ public sealed class LoginViewModel : ViewModelBase
 
     private async Task ExecuteRegisterAsync()
     {
+        if (IsBusy) return;
         ErrorMessage = "";
         var user = (Username ?? "").Trim();
         if (user.Length < 3 || user.Length > 32)
@@ -266,11 +270,12 @@ public sealed class LoginViewModel : ViewModelBase
             var activeClient = _resolveClientForEndpoint is not null && !string.IsNullOrWhiteSpace(endpoint)
                 ? _resolveClientForEndpoint(endpoint)
                 : _client;
+            _client = activeClient;
             await activeClient.RegisterAsync(user, Password);
             var loginResp = await activeClient.LoginAsync(user, Password);
             IsRegisterMode = false;
             ConfirmPassword = "";
-            _onLoginSuccess(loginResp, endpoint);
+            _onLoginSuccess(loginResp, "auto");
         }
         catch (Exception ex)
         {

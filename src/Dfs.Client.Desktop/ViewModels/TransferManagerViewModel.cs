@@ -177,13 +177,15 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
             }
         });
 
-        RetryTransferCommand = new RelayCommand(param =>
-        {
-            if (param is UiTransferItem item)
+        RetryTransferCommand = new RelayCommand(
+            param =>
             {
-                _ = StartTransferAsync(item);
-            }
-        });
+                if (param is UiTransferItem item && !item.IsActive)
+                {
+                    _ = StartTransferAsync(item);
+                }
+            },
+            param => param is UiTransferItem item && !item.IsActive);
 
         OpenUploadDialogCommand = new RelayCommand(() =>
         {
@@ -358,7 +360,11 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
 
     private async Task StartTransferAsync(UiTransferItem item)
     {
-        item.Cts?.Dispose();
+        if (item.Cts is { } existingCts)
+        {
+            try { existingCts.Cancel(); } catch { }
+            existingCts.Dispose();
+        }
         item.Cts = new CancellationTokenSource();
         var ct = item.Cts.Token;
 
@@ -447,6 +453,7 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
                 ch.Progress = 100;
                 ch.Status = "100% (SHA-256 Verified)";
             }
+            LastCompletedTransfer = item;
             TransferCompleted?.Invoke();
         }
         catch (OperationCanceledException)
@@ -547,10 +554,11 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
             Directory.CreateDirectory(directory);
         }
 
+        var partPath = $"{targetPath}.{Guid.NewGuid():N}.part";
         try
         {
             await using (var fileStream = new FileStream(
-                targetPath,
+                partPath,
                 FileMode.Create,
                 FileAccess.Write,
                 FileShare.None,
@@ -560,18 +568,19 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
                 await DownloadWithClientAsync(item, fileStream, ct);
             }
 
+            File.Move(partPath, targetPath, overwrite: true);
             item.LocalFilePath = targetPath;
             CompleteRealDownload(item, targetPath);
             return true;
         }
         catch (NotSupportedException)
         {
-            TryDeleteFile(targetPath);
+            TryDeleteFile(partPath);
             return false;
         }
         catch
         {
-            TryDeleteFile(targetPath);
+            TryDeleteFile(partPath);
             throw;
         }
     }
@@ -786,6 +795,7 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
             ch.Progress = 100;
             ch.Status = "100% (SHA-256 Verified)";
         }
+        LastCompletedTransfer = item;
         TransferCompleted?.Invoke();
     }
 
@@ -824,7 +834,13 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
             item.IsCancelled = false;
             item.IsCompleted = true;
             item.Progress = 100;
+            if (!string.IsNullOrWhiteSpace(result.ResolvedPath))
+            {
+                item.DestinationPath = result.ResolvedPath;
+            }
             item.Status = $"Đã giải quyết xung đột: lưu bản sao mới '{result.ResolvedPath}' (v{result.NewVersion ?? 1})";
+            LastCompletedTransfer = item;
+            TransferCompleted?.Invoke();
         }
         else if (result.Choice == ConflictResolutionChoice.ReloadLatest)
         {
@@ -856,6 +872,7 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(ActiveCountText));
         OnPropertyChanged(nameof(HasActiveTransfers));
         OnPropertyChanged(nameof(TotalSpeedText));
+        (RetryTransferCommand as RelayCommand)?.RaiseCanExecuteChanged();
     }
 
     private string ComputeTotalSpeedText()
@@ -889,6 +906,16 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
         {
             if (Transfers[i].IsCompleted || Transfers[i].IsCancelled)
             {
+                var removed = Transfers[i];
+                try
+                {
+                    removed.Cts?.Dispose();
+                }
+                catch
+                {
+                    // Ignore CTS disposal errors on completed/cancelled items
+                }
+                removed.Cts = null;
                 Transfers.RemoveAt(i);
             }
         }
@@ -909,5 +936,6 @@ public sealed class TransferManagerViewModel : ViewModelBase, IDisposable
                 // Ignore cancellation/disposal errors during shutdown
             }
         }
+        ConflictDialogVm.Dispose();
     }
 }

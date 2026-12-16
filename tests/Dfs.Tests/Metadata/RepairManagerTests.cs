@@ -43,12 +43,13 @@ public sealed class RepairManagerTests : IAsyncDisposable
         await sourceStorage.WriteChunkAsync("c-copy-1", payload);
 
         var signer = new DataTokenSigner(TokenKey);
-        var readToken = signer.Sign("system-repair", "c-copy-1", "r");
+        var sourceAddr = $"127.0.0.1:{source.BoundPort}";
+        var copyToken = signer.SignCopy("c-copy-1", sourceAddr, expectedSha);
 
         var response = await SendCopyChunkAsync(
             target.BoundPort,
             new CopyChunk(Guid.NewGuid().ToString("D"), "c-copy-1",
-                $"127.0.0.1:{source.BoundPort}", expectedSha, readToken));
+                sourceAddr, expectedSha, copyToken));
 
         Assert.Equal("c-copy-1", response.ChunkId);
         Assert.Equal(payload.Length, response.Size);
@@ -69,45 +70,48 @@ public sealed class RepairManagerTests : IAsyncDisposable
         await sourceStorage.WriteChunkAsync("c-real", payload);
 
         var signer = new DataTokenSigner(TokenKey);
-        var realToken = signer.Sign("system-repair", "c-real", "r");
-        var missingToken = signer.Sign("system-repair", "c-missing", "r");
+        var sourceAddr = $"127.0.0.1:{source.BoundPort}";
 
         // 1. Checksum mismatch -> Internal, chunk NOT saved on target
+        var mismatchToken = signer.SignCopy("c-real", sourceAddr, wrongSha);
         var mismatchEx = await Assert.ThrowsAsync<DfsException>(() => SendCopyChunkAsync(
             target.BoundPort,
             new CopyChunk(Guid.NewGuid().ToString("D"), "c-real",
-                $"127.0.0.1:{source.BoundPort}", wrongSha, realToken)));
+                sourceAddr, wrongSha, mismatchToken)));
         Assert.Equal(ErrorCode.Internal, mismatchEx.Code);
         Assert.DoesNotContain(await targetStorage.ListChunksAsync(), c => c.ChunkId == "c-real");
 
         // 2. Source missing chunk -> NotFound
+        var missingToken = signer.SignCopy("c-missing", sourceAddr, actualSha);
         var missingEx = await Assert.ThrowsAsync<DfsException>(() => SendCopyChunkAsync(
             target.BoundPort,
             new CopyChunk(Guid.NewGuid().ToString("D"), "c-missing",
-                $"127.0.0.1:{source.BoundPort}", actualSha, missingToken)));
+                sourceAddr, actualSha, missingToken)));
         Assert.Equal(ErrorCode.NotFound, missingEx.Code);
 
         // 3. Unreachable source -> Unavailable
+        var unreachableToken = signer.SignCopy("c-real", "127.0.0.1:1", actualSha);
         var unreachableEx = await Assert.ThrowsAsync<DfsException>(() => SendCopyChunkAsync(
             target.BoundPort,
             new CopyChunk(Guid.NewGuid().ToString("D"), "c-real",
-                "127.0.0.1:1", actualSha, realToken)));
+                "127.0.0.1:1", actualSha, unreachableToken)));
         Assert.Equal(ErrorCode.Unavailable, unreachableEx.Code);
 
         // 4. Expired token -> TokenExpired
         var expiredSigner = new DataTokenSigner(TokenKey, new FixedTimeProvider(DateTimeOffset.UtcNow.AddHours(-1)));
-        var expiredToken = expiredSigner.Sign("system-repair", "c-real", "r");
+        var expiredToken = expiredSigner.SignCopy("c-real", sourceAddr, actualSha);
         var expiredEx = await Assert.ThrowsAsync<DfsException>(() => SendCopyChunkAsync(
             target.BoundPort,
             new CopyChunk(Guid.NewGuid().ToString("D"), "c-real",
-                $"127.0.0.1:{source.BoundPort}", actualSha, expiredToken)));
+                sourceAddr, actualSha, expiredToken)));
         Assert.Equal(ErrorCode.TokenExpired, expiredEx.Code);
 
         // 5. Malformed request -> BadRequest
+        var badToken = signer.SignCopy("c-real", "invalid-address", "not-hex");
         var badEx = await Assert.ThrowsAsync<DfsException>(() => SendCopyChunkAsync(
             target.BoundPort,
             new CopyChunk(Guid.NewGuid().ToString("D"), "c-real",
-                "invalid-address", "not-hex", realToken)));
+                "invalid-address", "not-hex", badToken)));
         Assert.Equal(ErrorCode.BadRequest, badEx.Code);
     }
 

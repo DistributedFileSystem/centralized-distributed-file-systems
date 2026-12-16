@@ -9,12 +9,14 @@ using Dfs.Shared.Messages;
 
 namespace Dfs.Client.Desktop.ViewModels;
 
-public sealed class ConflictDialogViewModel : ViewModelBase
+public sealed class ConflictDialogViewModel : ViewModelBase, IDisposable
 {
     private readonly IConflictResolutionService? _service;
+    private readonly SemaphoreSlim _dialogGate = new(1, 1);
     private ConflictContext? _context;
     private TaskCompletionSource<ConflictResolutionResult>? _pendingTcs;
     private CancellationTokenSource? _operationCts;
+    private bool _disposed;
 
     private bool _isOpen;
     private bool _isLoadingServerInfo;
@@ -209,9 +211,9 @@ public sealed class ConflictDialogViewModel : ViewModelBase
         SelectSaveAsCopyCommand = new RelayCommand(() => SelectedChoice = ConflictResolutionChoice.SaveAsCopy);
         SelectReloadCommand = new RelayCommand(() => SelectedChoice = ConflictResolutionChoice.ReloadLatest);
 
-        ConfirmSaveAsCopyCommand = new RelayCommand(
-            async _ => await ExecuteSaveAsCopyAsync(),
-            _ => CanSaveAsCopy);
+        ConfirmSaveAsCopyCommand = new AsyncRelayCommand(
+            ExecuteSaveAsCopyAsync,
+            () => CanSaveAsCopy);
 
         RequestReloadCommand = new RelayCommand(
             _ =>
@@ -221,9 +223,9 @@ public sealed class ConflictDialogViewModel : ViewModelBase
             },
             _ => CanRequestReload);
 
-        ConfirmReloadCommand = new RelayCommand(
-            async _ => await ExecuteReloadAsync(),
-            _ => CanConfirmReload);
+        ConfirmReloadCommand = new AsyncRelayCommand(
+            ExecuteReloadAsync,
+            () => CanConfirmReload);
 
         CancelReloadConfirmationCommand = new RelayCommand(
             _ => IsReloadConfirmationVisible = false,
@@ -232,23 +234,41 @@ public sealed class ConflictDialogViewModel : ViewModelBase
         CancelCommand = new RelayCommand(ExecuteCancel);
     }
 
-    public Task<ConflictResolutionResult> OpenAsync(ConflictContext context)
+    public async Task<ConflictResolutionResult> OpenAsync(ConflictContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (_disposed)
+        {
+            return new ConflictResolutionResult(null);
+        }
 
-        _operationCts?.Cancel();
-        _operationCts?.Dispose();
-        _operationCts = new CancellationTokenSource();
+        await _dialogGate.WaitAsync();
+        try
+        {
+            if (_disposed)
+            {
+                return new ConflictResolutionResult(null);
+            }
 
-        _pendingTcs?.TrySetResult(new ConflictResolutionResult(null));
-        _pendingTcs = new TaskCompletionSource<ConflictResolutionResult>();
+            _operationCts?.Cancel();
+            _operationCts?.Dispose();
+            _operationCts = new CancellationTokenSource();
 
-        _context = context;
-        ApplyContext(context);
-        IsOpen = true;
+            var tcs = new TaskCompletionSource<ConflictResolutionResult>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            _pendingTcs = tcs;
 
-        _ = LoadServerInfoAsync(context, _operationCts.Token);
-        return _pendingTcs.Task;
+            _context = context;
+            ApplyContext(context);
+            IsOpen = true;
+
+            _ = LoadServerInfoAsync(context, _operationCts.Token);
+            return await tcs.Task;
+        }
+        finally
+        {
+            _dialogGate.Release();
+        }
     }
 
     private void ApplyContext(ConflictContext context)
@@ -307,7 +327,10 @@ public sealed class ConflictDialogViewModel : ViewModelBase
         }
         finally
         {
-            IsLoadingServerInfo = false;
+            if (!ct.IsCancellationRequested)
+            {
+                IsLoadingServerInfo = false;
+            }
         }
     }
 
@@ -496,9 +519,9 @@ public sealed class ConflictDialogViewModel : ViewModelBase
         OnPropertyChanged(nameof(CanRequestReload));
         OnPropertyChanged(nameof(CanConfirmReload));
 
-        (ConfirmSaveAsCopyCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (ConfirmSaveAsCopyCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
         (RequestReloadCommand as RelayCommand)?.RaiseCanExecuteChanged();
-        (ConfirmReloadCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (ConfirmReloadCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
         (CancelReloadConfirmationCommand as RelayCommand)?.RaiseCanExecuteChanged();
     }
 
@@ -519,6 +542,23 @@ public sealed class ConflictDialogViewModel : ViewModelBase
         var lastSlash = dfsPath.LastIndexOf('/');
         if (lastSlash <= 0) return "/";
         return dfsPath[..lastSlash];
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try
+        {
+            _operationCts?.Cancel();
+        }
+        catch
+        {
+            // Ignore cancellation errors during disposal.
+        }
+        _operationCts?.Dispose();
+        _operationCts = null;
+        CloseWithResult(new ConflictResolutionResult(null));
     }
 
     private static string FormatBytes(long bytes)

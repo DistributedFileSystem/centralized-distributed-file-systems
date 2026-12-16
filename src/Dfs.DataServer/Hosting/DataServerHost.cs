@@ -231,7 +231,7 @@ public sealed class DataServerHost : IAsyncDisposable
                         break;
                     }
 
-                    await DispatchFrameAsync(stream, frame, remote, cancellationToken).ConfigureAwait(false);
+                    await DispatchFrameAsync(stream, frame, hello.NodeType, remote, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (DfsException ex)
@@ -259,7 +259,7 @@ public sealed class DataServerHost : IAsyncDisposable
         }
     }
 
-    private async Task DispatchFrameAsync(Stream stream, RawFrame frame, string remote, CancellationToken cancellationToken)
+    private async Task DispatchFrameAsync(Stream stream, RawFrame frame, NodeType peerNodeType, string remote, CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
         string? currentRequestId = null;
@@ -340,10 +340,13 @@ public sealed class DataServerHost : IAsyncDisposable
                 {
                     var request = FrameSerialization.DeserializeJson<DeleteChunk>(frame.Payload);
                     currentRequestId = request.RequestId;
+                    if (peerNodeType != NodeType.Metadata)
+                        throw new DfsException(ErrorCode.Forbidden, "DeleteChunk is only permitted from a Metadata Server.");
                     if (string.IsNullOrWhiteSpace(request.RequestId))
                         throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
                     if (request.ChunkIds is null)
                         throw new DfsException(ErrorCode.BadRequest, "ChunkIds must not be null.");
+                    _tokenVerifier.VerifyDelete(request.Token, request.RequestId, request.ChunkIds);
 
                     Log($"REQ  DeleteChunk reqId={request.RequestId} from={remote} count={request.ChunkIds.Count}");
                     var deleted = await _storage.DeleteChunksAsync(request.ChunkIds, cancellationToken).ConfigureAwait(false);
@@ -357,7 +360,7 @@ public sealed class DataServerHost : IAsyncDisposable
                 {
                     var request = FrameSerialization.DeserializeJson<CopyChunk>(frame.Payload);
                     currentRequestId = request.RequestId;
-                    var response = await HandleCopyChunkAsync(request, remote, sw, cancellationToken).ConfigureAwait(false);
+                    var response = await HandleCopyChunkAsync(request, peerNodeType, remote, sw, cancellationToken).ConfigureAwait(false);
                     await FrameCodec.WriteMessageAsync(stream, MessageType.CopyChunkResponse, response, cancellationToken).ConfigureAwait(false);
                     Log($"OK   CopyChunk reqId={request.RequestId} chunk={request.ChunkId} size={response.Size} ({sw.ElapsedMilliseconds}ms)");
                     return;
@@ -441,10 +444,13 @@ public sealed class DataServerHost : IAsyncDisposable
 
     private async Task<CopyChunkResponse> HandleCopyChunkAsync(
         CopyChunk request,
+        NodeType peerNodeType,
         string remote,
         Stopwatch sw,
         CancellationToken cancellationToken)
     {
+        if (peerNodeType != NodeType.Metadata)
+            throw new DfsException(ErrorCode.Forbidden, "CopyChunk is only permitted from a Metadata Server.");
         if (string.IsNullOrWhiteSpace(request.RequestId))
             throw new DfsException(ErrorCode.BadRequest, "RequestId must not be empty.");
         if (string.IsNullOrWhiteSpace(request.ChunkId))
@@ -455,7 +461,7 @@ public sealed class DataServerHost : IAsyncDisposable
             throw new DfsException(ErrorCode.BadRequest, "Token must not be empty.");
 
         var (host, port) = ParseReplicationTarget(request.SourceAddress);
-        _tokenVerifier.Verify(request.Token, request.ChunkId, "r");
+        _tokenVerifier.VerifyCopy(request.Token, request.ChunkId, request.SourceAddress, request.ExpectedSha256);
 
         Log($"REQ  CopyChunk reqId={request.RequestId} from={remote} chunk={request.ChunkId} source={request.SourceAddress}");
 
@@ -475,7 +481,8 @@ public sealed class DataServerHost : IAsyncDisposable
             if (helloResponse.NodeType != NodeType.Data)
                 throw new DfsException(ErrorCode.BadRequest, $"Copy source '{request.SourceAddress}' is not a Data Server.");
 
-            var readRequest = new ReadChunk(request.RequestId, request.ChunkId, request.Token);
+            var readToken = _tokenVerifier.CreateReadToken("system-repair", request.ChunkId);
+            var readRequest = new ReadChunk(request.RequestId, request.ChunkId, readToken);
             await FrameCodec.WriteMessageAsync(stream, MessageType.ReadChunk, readRequest, timeoutCts.Token).ConfigureAwait(false);
             chunkFrame = await FrameCodec.ReadChunkFrameAsync<ReadChunkResponse>(stream, MessageType.ReadChunkResponse, timeoutCts.Token).ConfigureAwait(false);
         }

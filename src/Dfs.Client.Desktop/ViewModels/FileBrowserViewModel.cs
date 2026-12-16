@@ -16,7 +16,7 @@ namespace Dfs.Client.Desktop.ViewModels;
 
 public sealed record SaveFilePickResult(bool Cancelled, string? LocalPath, string? ErrorMessage = null);
 
-public sealed class FileBrowserViewModel : ViewModelBase
+public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
 {
     private readonly IDfsClient _client;
     private readonly UserRef? _currentUser;
@@ -853,6 +853,27 @@ public sealed class FileBrowserViewModel : ViewModelBase
         }
     }
 
+    public void UpdatePersonalWorkspaceRoot(string workspaceRootPath, bool isAdmin)
+    {
+        var normalized = string.IsNullOrWhiteSpace(workspaceRootPath) ? "/" : workspaceRootPath.TrimEnd('/');
+        if (normalized.Length == 0) normalized = "/";
+
+        _isAdminWorkspace = isAdmin;
+
+        // Only initialize workspace root when not already navigating inside a subfolder, org root, or shared view.
+        var isDefaultOrPersonalRoot = !_isSharedMode
+            && (string.Equals(_workspaceRootPath, "/", StringComparison.Ordinal)
+                || string.Equals(_workspaceRootPath, normalized, StringComparison.Ordinal))
+            && (string.IsNullOrWhiteSpace(CurrentPath)
+                || string.Equals(CurrentPath, "/", StringComparison.Ordinal)
+                || string.Equals(CurrentPath, _workspaceRootPath, StringComparison.Ordinal));
+
+        if (isDefaultOrPersonalRoot && !string.Equals(_workspaceRootPath, normalized, StringComparison.Ordinal))
+        {
+            SetWorkspaceRoot(normalized, isAdmin);
+        }
+    }
+
     public async Task OpenBucketRootAsync(string rootPath)
     {
         var normalized = string.IsNullOrWhiteSpace(rootPath) ? "/" : rootPath.TrimEnd('/');
@@ -1128,6 +1149,12 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     public void UploadDroppedFiles(IEnumerable<string> localPaths)
     {
+        if (IsViewingSharedRoot)
+        {
+            ShowNotification("Không thể tải tệp lên tại gốc 'Được chia sẻ với tôi'. Vui lòng mở một thư mục cụ thể.", isError: true);
+            return;
+        }
+
         var uploaded = 0;
         var targetFolder = string.IsNullOrWhiteSpace(CurrentPath) ? "/" : CurrentPath;
         foreach (var rawPath in localPaths)
@@ -1229,6 +1256,13 @@ public sealed class FileBrowserViewModel : ViewModelBase
 
     private void ExecuteConfirmUpload()
     {
+        if (IsViewingSharedRoot)
+        {
+            UploadValidationError = "Không thể tải tệp lên tại gốc 'Được chia sẻ với tôi'. Vui lòng mở một thư mục cụ thể.";
+            ShowNotification(UploadValidationError, isError: true);
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(UploadLocalPath) || !File.Exists(UploadLocalPath))
         {
             UploadValidationError = "Vui lòng chọn tệp từ nút Chọn tệp trước khi tải lên.";
@@ -1550,7 +1584,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             {
                 created = await _client.CreateFolderAsync(folderPath);
             }
-            catch (NotSupportedException)
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client))
             {
                 created = new ItemInfo(
                     Id: $"i-{Guid.NewGuid():N}"[..8],
@@ -1568,6 +1602,8 @@ public sealed class FileBrowserViewModel : ViewModelBase
             ShowNotification($"Đã tạo thư mục '{folderName}' thành công.", isError: false);
             StatusText = $"Đã tạo thư mục: {folderPath}";
             OnPropertyChanged(nameof(FilteredItems));
+            OnPropertyChanged(nameof(HasItems));
+            OnPropertyChanged(nameof(IsEmpty));
         }
         catch (DfsException ex)
         {
@@ -1620,7 +1656,7 @@ public sealed class FileBrowserViewModel : ViewModelBase
             {
                 renamed = await _client.RenameAsync(oldPath, newName);
             }
-            catch (NotSupportedException)
+            catch (NotSupportedException) when (IsFakeOrTestClient(_client))
             {
                 renamed = new ItemInfo(
                     Id: targetItem.Raw.Id,
@@ -1640,9 +1676,17 @@ public sealed class FileBrowserViewModel : ViewModelBase
                 SelectedItem = Items[index];
             }
 
+            if (targetItem.IsFolder)
+            {
+                RemoveFolderFromTree(oldPath);
+                AddFolderToTree(newPath, newName);
+            }
+
             ShowNotification($"Đã đổi tên '{targetItem.Name}' thành '{newName}'.", isError: false);
             StatusText = $"Đã đổi tên: {newPath}";
             OnPropertyChanged(nameof(FilteredItems));
+            OnPropertyChanged(nameof(HasItems));
+            OnPropertyChanged(nameof(IsEmpty));
         }
         catch (DfsException ex)
         {
@@ -1799,11 +1843,22 @@ public sealed class FileBrowserViewModel : ViewModelBase
             {
                 Items.Remove(targetItem);
                 SelectedItem = null;
+                if (targetItem.IsFolder)
+                {
+                    RemoveFolderFromTree(targetItem.Path);
+                    var normalizedDest = destinationFolder.TrimEnd('/');
+                    var movedPath = string.IsNullOrEmpty(normalizedDest) || normalizedDest == "/"
+                        ? $"/{targetItem.Name}"
+                        : $"{normalizedDest}/{targetItem.Name}";
+                    AddFolderToTree(movedPath, targetItem.Name);
+                }
             }
 
             ShowNotification($"Đã di chuyển '{targetItem.Name}' sang '{destinationFolder}'.", isError: false);
             StatusText = $"Đã di chuyển tới: {destinationFolder}";
             OnPropertyChanged(nameof(FilteredItems));
+            OnPropertyChanged(nameof(HasItems));
+            OnPropertyChanged(nameof(IsEmpty));
         }
         catch (DfsException ex)
         {
@@ -2071,6 +2126,11 @@ public sealed class FileBrowserViewModel : ViewModelBase
             if (found != null) return found;
         }
         return null;
+    }
+
+    public void Dispose()
+    {
+        CloseReplicationStatusDialog();
     }
 
     private void CloseReplicationStatusDialog()

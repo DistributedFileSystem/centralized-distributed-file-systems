@@ -16,7 +16,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
     public UserRef CurrentUser { get; }
     public bool HasAdminPanelAccess { get; }
     public bool CanViewCluster { get; }
-    public bool CanViewRepair => CanViewCluster || HasAdminPanelAccess;
+    public bool CanViewRepair => CanViewCluster;
     public bool CanViewAudit { get; }
     public bool CanSwitchToUserShell => _onSwitchToUserShell is not null;
     public string RoleBadgeText => HasAdminPanelAccess
@@ -91,7 +91,7 @@ public sealed class AdminShellViewModel : ViewModelBase, IDisposable
         CanViewCluster = canViewCluster;
         CanViewAudit = canViewAudit;
 
-        AdminPanelVm = new AdminPanelViewModel(_client, canManageRoles);
+        AdminPanelVm = new AdminPanelViewModel(_client, canManageRoles, user.Id);
         RepairProgressVm = new RepairProgressViewModel(_client);
         ClusterStatusVm = new ClusterStatusViewModel(_client, () => NavigateRepairCommand!.Execute(null));
         AuditLogVm = new AuditLogViewModel(_client);

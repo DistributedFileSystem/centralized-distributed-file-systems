@@ -118,6 +118,8 @@ internal sealed class SqliteMetadataState : IDisposable
         CreateSession c => ValidateSession(c),
         DeleteSession => null,
         RegisterDataServer c => ValidateRegisterDataServer(c),
+        MarkDataServersDead c => c.NodeIds is null || c.NodeIds.Count == 0
+            ? CommandResult.Fail(ErrorCode.BadRequest, "NodeIds must not be empty.") : null,
         UpdateHeartbeat c => ValidateUpdateHeartbeat(c),
         RemoveExcessReplica c => ValidateRemoveExcessReplica(c),
         AddChunkLocation c => ValidateAddChunkLocation(c),
@@ -208,9 +210,9 @@ internal sealed class SqliteMetadataState : IDisposable
                 Exec("DELETE FROM grants WHERE item_id = (SELECT root_item_id FROM organizations WHERE id = $id)", ("$id", c.OrganizationId));
                 Exec("DELETE FROM organization_members WHERE org_id = $id", ("$id", c.OrganizationId));
                 Exec("DELETE FROM organizations WHERE id = $id", ("$id", c.OrganizationId));
-                if (delRootId is not null && Scalar("SELECT 1 FROM items WHERE parent_id = $p LIMIT 1", ("$p", delRootId)) is null)
+                if (delRootId is not null)
                 {
-                    Exec("DELETE FROM items WHERE id = $id", ("$id", delRootId));
+                    DeleteSubtree(delRootId);
                 }
                 break;
             case SetOrganizationMember c:
@@ -265,6 +267,15 @@ internal sealed class SqliteMetadataState : IDisposable
                 break;
             case DeleteSession c:
                 Exec("DELETE FROM sessions WHERE token = $token", ("$token", c.SessionToken));
+                break;
+            case MarkDataServersDead c:
+                foreach (var nodeId in c.NodeIds)
+                {
+                    if (!string.IsNullOrWhiteSpace(nodeId))
+                    {
+                        Exec("UPDATE data_servers SET status = 'Dead' WHERE id = $id AND status = 'Alive'", ("$id", nodeId));
+                    }
+                }
                 break;
             case RegisterDataServer c:
                 Exec(
@@ -359,7 +370,7 @@ internal sealed class SqliteMetadataState : IDisposable
 
                     foreach (var serverAddr in planned.Servers)
                     {
-                        var serverId = Scalar("SELECT id FROM data_servers WHERE address = $addr OR id = $addr", ("$addr", serverAddr)) as string;
+                        var serverId = Scalar("SELECT id FROM data_servers WHERE address = $addr OR id = $addr ORDER BY CASE WHEN status = 'Alive' THEN 0 ELSE 1 END, last_heartbeat DESC, id ASC LIMIT 1", ("$addr", serverAddr)) as string;
                         if (serverId is not null)
                         {
                             Exec("INSERT OR IGNORE INTO chunk_locations (chunk_id, server_id) VALUES ($c, $s)", ("$c", cs.ChunkId), ("$s", serverId));
@@ -638,13 +649,9 @@ internal sealed class SqliteMetadataState : IDisposable
             Exec("INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, 'orgs', 'Folder', $owner, 0, 0, $at)",
                 ("$id", orgsRootId), ("$p", RootId), ("$owner", c.OwnerUserId), ("$at", at));
         }
-        var existingRootId = Scalar("SELECT id FROM items WHERE parent_id = $p AND name = $slug", ("$p", orgsRootId), ("$slug", c.Slug)) as string;
-        var rootItemId = existingRootId ?? c.RootItemId;
-        if (existingRootId is null)
-        {
-            Exec("INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, $slug, 'Folder', $owner, 0, 0, $at)",
-                ("$id", rootItemId), ("$p", orgsRootId), ("$slug", c.Slug), ("$owner", c.OwnerUserId), ("$at", at));
-        }
+        var rootItemId = c.RootItemId;
+        Exec("INSERT INTO items (id, parent_id, name, kind, owner_id, current_version, size, modified_at) VALUES ($id, $p, $slug, 'Folder', $owner, 0, 0, $at)",
+            ("$id", rootItemId), ("$p", orgsRootId), ("$slug", c.Slug), ("$owner", c.OwnerUserId), ("$at", at));
         Exec("INSERT OR REPLACE INTO organizations (id, name, slug, root_item_id, created_at) VALUES ($id, $name, $slug, $root, $at)",
             ("$id", c.OrganizationId), ("$name", c.Name), ("$slug", c.Slug), ("$root", rootItemId), ("$at", at));
         Exec("INSERT OR IGNORE INTO organization_members (org_id, user_id) VALUES ($o, $u)",
@@ -699,6 +706,10 @@ internal sealed class SqliteMetadataState : IDisposable
             return CommandResult.Fail(ErrorCode.BadRequest, "Organization slug must be a valid lowercase path segment.");
         if (Scalar("SELECT 1 FROM organizations WHERE id = $id OR slug = $slug", ("$id", c.OrganizationId), ("$slug", c.Slug)) is not null)
             return CommandResult.Fail(ErrorCode.AlreadyExists, "Organization already exists.");
+        var orgsRootId = Scalar("SELECT id FROM items WHERE parent_id = $p AND name = 'orgs'", ("$p", RootId)) as string;
+        if (orgsRootId is not null &&
+            Scalar("SELECT 1 FROM items WHERE parent_id = $p AND name = $slug", ("$p", orgsRootId), ("$slug", c.Slug)) is not null)
+            return CommandResult.Fail(ErrorCode.AlreadyExists, $"Folder '/orgs/{c.Slug}' already exists.");
         return null;
     }
 

@@ -23,7 +23,8 @@ public class VersionHistoryViewModelTests
         Assert.Equal("/projects/dfs/readme.txt", vm.FilePath);
         Assert.Equal("readme.txt", vm.FileName);
         Assert.Contains("readme.txt", vm.Title);
-        Assert.Contains("Write-Once", vm.Subtitle);
+        Assert.False(vm.ShowTechnicalDetails);
+        Assert.Contains("5 phiên bản", vm.Subtitle);
         Assert.False(vm.HasSelectedVersion);
         Assert.Empty(vm.Versions);
     }
@@ -144,5 +145,50 @@ public class VersionHistoryViewModelTests
 
         fbVm.CloseVersionHistoryDialogCommand.Execute(null);
         Assert.False(fbVm.IsVersionHistoryDialogOpen);
+    }
+
+    [Fact]
+    public async Task FileBrowserViewModel_HidesReplicationStatusForRegularUser_KeepsMinimalVersionHistory()
+    {
+        await _client.LoginAsync("demo", "demo");
+
+        var regularUserVm = new FileBrowserViewModel(
+            _client,
+            new UserRef("u-nguyen", "nguyen"),
+            isSystemAdmin: false,
+            canInspectInfrastructure: false);
+
+        await regularUserVm.LoadDirectoryAsync("/projects/dfs");
+        var userFile = regularUserVm.Items.FirstOrDefault(i => !i.IsFolder);
+        Assert.NotNull(userFile);
+
+        regularUserVm.SelectedItem = userFile;
+        Assert.False(regularUserVm.CanInspectInfrastructure);
+        Assert.True(regularUserVm.CanOpenVersionHistory);
+        Assert.False(regularUserVm.CanOpenReplicationStatus);
+        Assert.False(userFile!.ShowAdminFileInspectMenu);
+
+        regularUserVm.OpenVersionHistoryDialogCommand.Execute(userFile);
+        regularUserVm.OpenReplicationStatusDialogCommand.Execute(userFile);
+        Assert.True(regularUserVm.IsVersionHistoryDialogOpen);
+        Assert.NotNull(regularUserVm.VersionHistoryVm);
+        Assert.False(regularUserVm.VersionHistoryVm!.ShowTechnicalDetails);
+        Assert.False(regularUserVm.IsReplicationStatusDialogOpen);
+
+        var adminVm = new FileBrowserViewModel(
+            _client,
+            new UserRef("u-admin", "admin"),
+            isSystemAdmin: true,
+            canInspectInfrastructure: true);
+
+        await adminVm.LoadDirectoryAsync("/projects/dfs");
+        var adminFile = adminVm.Items.FirstOrDefault(i => !i.IsFolder);
+        Assert.NotNull(adminFile);
+
+        adminVm.SelectedItem = adminFile;
+        Assert.True(adminVm.CanInspectInfrastructure);
+        Assert.True(adminVm.CanOpenVersionHistory);
+        Assert.True(adminVm.CanOpenReplicationStatus);
+        Assert.True(adminFile!.ShowAdminFileInspectMenu);
     }
 }

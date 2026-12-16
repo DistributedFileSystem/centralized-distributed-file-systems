@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using Dfs.Client.Desktop.Models;
 using Dfs.Shared.Client;
 using Dfs.Shared.Messages;
 
@@ -428,7 +429,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         CanViewAudit = canViewAudit;
         _personalWorkspacePath = isSystemAdmin ? "/" : $"/home/{currentUser.Username}";
 
-        FileBrowserVm = new FileBrowserViewModel(_client, currentUser, isSystemAdmin: isSystemAdmin)
+        FileBrowserVm = new FileBrowserViewModel(_client, currentUser, isSystemAdmin: isSystemAdmin, canInspectInfrastructure: isSystemAdmin || canViewCluster)
         {
             IsEnterpriseMode = true,
             BackToBucketsAction = ShowBucketsOverviewPage
@@ -471,7 +472,7 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
 
         if (canViewCluster)
         {
-            RepairProgressVm = new RepairProgressViewModel(_client);
+            RepairProgressVm = new RepairProgressViewModel(_client, initialFilterMode: RepairFilterMode.Everything);
             ClusterStatusVm = new ClusterStatusViewModel(_client, onOpenRepairProgress: () => _ = OpenRepairSectionAsync());
         }
 
@@ -887,8 +888,8 @@ public sealed class B2EnterpriseShellViewModel : ViewModelBase, IDisposable
         if (!CanViewCluster || RepairProgressVm is null) return;
         ClusterStatusVm?.Deactivate();
         ActiveSection = "repair";
-        SectionTitle = "Tiến độ phục hồi";
-        SectionSubtitle = "Theo dõi và kích hoạt tiến trình tái nhân bản chunk trên các nút lưu trữ";
+        SectionTitle = "Bản sao & Phục hồi dữ liệu";
+        SectionSubtitle = "Giám sát phân bổ bản sao 3x trên Data Server và tiến trình tự phục hồi (Self-Healing)";
         await RepairProgressVm.ActivateAsync();
     }
 

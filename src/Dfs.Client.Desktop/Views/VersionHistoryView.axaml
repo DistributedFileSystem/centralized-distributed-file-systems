@@ -12,8 +12,8 @@
             BorderThickness="1"
             BoxShadow="0 10 25 0 #25000000"
             Padding="24"
-            MaxWidth="760"
-            MaxHeight="580">
+            MaxWidth="720"
+            MaxHeight="480">
         <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto">
             <!-- Header Row -->
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
@@ -71,13 +71,12 @@
 
             <!-- Version List Header -->
             <Border Grid.Row="2" Background="#F1F5F9" CornerRadius="6,6,0,0" Padding="12,8" BorderBrush="#E2E8F0" BorderThickness="1,1,1,0">
-                <Grid ColumnDefinitions="120,90,90,110,140,*">
+                <Grid ColumnDefinitions="130,100,130,160,*">
                     <TextBlock Grid.Column="0" Text="Phiên bản" FontWeight="Bold" FontSize="11" Foreground="#475569" />
                     <TextBlock Grid.Column="1" Text="Kích thước" FontWeight="Bold" FontSize="11" Foreground="#475569" />
-                    <TextBlock Grid.Column="2" Text="Số chunk" FontWeight="Bold" FontSize="11" Foreground="#475569" />
-                    <TextBlock Grid.Column="3" Text="Người tạo" FontWeight="Bold" FontSize="11" Foreground="#475569" />
-                    <TextBlock Grid.Column="4" Text="Thời gian tạo" FontWeight="Bold" FontSize="11" Foreground="#475569" />
-                    <TextBlock Grid.Column="5" Text="Hành động" FontWeight="Bold" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="2" Text="Người tạo" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                    <TextBlock Grid.Column="3" Text="Thời gian tạo" FontWeight="Bold" FontSize="11" Foreground="#475569" />
+                    <TextBlock Grid.Column="4" Text="Hành động" FontWeight="Bold" FontSize="11" Foreground="#475569" HorizontalAlignment="Right" />
                 </Grid>
             </Border>
 
@@ -86,10 +85,10 @@
                 <ListBox ItemsSource="{Binding Versions}"
                          SelectedItem="{Binding SelectedVersion}"
                          Background="Transparent"
-                         MaxHeight="180">
+                         MaxHeight="260">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="models:UiVersionItem">
-                            <Grid ColumnDefinitions="120,90,90,110,140,*" Margin="4,2">
+                            <Grid ColumnDefinitions="130,100,130,160,*" Margin="4,2">
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                     <Border Background="{Binding BadgeBackground}"
                                             CornerRadius="4"
@@ -102,11 +101,10 @@
                                 </StackPanel>
 
                                 <TextBlock Grid.Column="1" Text="{Binding FormattedSize}" FontSize="12" Foreground="#334155" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="2" Text="{Binding ChunkCountText}" FontSize="12" Foreground="#64748B" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="3" Text="{Binding CreatedBy}" FontSize="12" Foreground="#334155" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="4" Text="{Binding FormattedCreatedAt}" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{Binding CreatedBy}" FontSize="12" Foreground="#334155" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="3" Text="{Binding FormattedCreatedAt}" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" />
 
-                                <StackPanel Grid.Column="5" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <Button Content="Tải về"
                                             Command="{Binding $parent[UserControl].((vm:VersionHistoryViewModel)DataContext).DownloadVersionCommand}"
                                             CommandParameter="{Binding}"
@@ -124,8 +122,9 @@
                 </ListBox>
             </Border>
 
-            <!-- Verification Detail Pane -->
+            <!-- Verification Detail Pane (Hidden for simplified user version history) -->
             <Border Grid.Row="4"
+                    IsVisible="{Binding ShowTechnicalDetails}"
                     Background="#F8FAFC"
                     BorderBrush="#E2E8F0"
                     BorderThickness="1"

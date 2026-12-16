@@ -291,8 +291,9 @@
                 VerticalAlignment="Stretch">
             <Border Background="#FFFFFF"
                     CornerRadius="8"
-                    MaxWidth="520"
-                    MaxHeight="600"
+                    Width="640"
+                    MaxWidth="680"
+                    MaxHeight="620"
                     Margin="16"
                     Padding="22"
                     BoxShadow="0 8 24 0 #40000000"
@@ -317,17 +318,24 @@
 
                     <StackPanel Spacing="6">
                         <TextBlock Text="Phạm vi áp dụng (Scope):" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
-                        <StackPanel Orientation="Horizontal" Spacing="20">
+                        <WrapPanel Orientation="Horizontal">
                             <RadioButton GroupName="NewRoleScope"
                                          IsChecked="{Binding IsNewRoleItemScope, Mode=TwoWay}"
                                          Content="Item (Thư mục &amp; Tệp tin)"
+                                         Margin="0,0,18,4"
                                          FontSize="12" />
-                                    <RadioButton GroupName="RoleScopeGroup" Content="Organization (Tổ chức)" IsChecked="{Binding IsOrganizationScope}" />
                             <RadioButton GroupName="NewRoleScope"
-                                         IsChecked="{Binding IsNewRoleSystemScope, Mode=TwoWay}" IsVisible="{Binding CanManageSystemRoles}"
-                                         Content="System (Quản trị hệ thống)"
+                                         IsChecked="{Binding IsOrganizationScope, Mode=TwoWay}"
+                                         Content="Organization (Tổ chức)"
+                                         Margin="0,0,18,4"
                                          FontSize="12" />
-                        </StackPanel>
+                            <RadioButton GroupName="NewRoleScope"
+                                         IsChecked="{Binding IsNewRoleSystemScope, Mode=TwoWay}"
+                                         IsVisible="{Binding CanManageSystemRoles}"
+                                         Content="System (Quản trị hệ thống)"
+                                         Margin="0,0,0,4"
+                                         FontSize="12" />
+                        </WrapPanel>
                     </StackPanel>
 
                     <StackPanel Spacing="4">
@@ -337,19 +345,25 @@
                                 <ItemsControl ItemsSource="{Binding NewRolePermissions}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="m:UiPermissionItem">
-                                            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" Margin="4,3">
-                                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                                    <TextBlock Text="{Binding Key}"
+                                            <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                      HorizontalAlignment="Stretch"
+                                                      Margin="4,3">
+                                                <Grid ColumnDefinitions="185,*">
+                                                    <TextBlock Grid.Column="0"
+                                                               Text="{Binding Key}"
                                                                FontFamily="Consolas, Cascadia Mono, monospace"
                                                                FontWeight="SemiBold"
                                                                FontSize="11"
                                                                Foreground="#0369A1"
-                                                               Width="115" />
-                                                    <TextBlock Text="{Binding Description}"
+                                                               Margin="0,0,10,0"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1"
+                                                               Text="{Binding Description}"
                                                                FontSize="11"
                                                                Foreground="#475569"
-                                                               TextWrapping="Wrap" />
-                                                </StackPanel>
+                                                               TextWrapping="Wrap"
+                                                               VerticalAlignment="Center" />
+                                                </Grid>
                                             </CheckBox>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

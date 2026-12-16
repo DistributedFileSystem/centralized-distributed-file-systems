@@ -25,11 +25,14 @@ public sealed class VersionHistoryViewModel : ViewModelBase
     private string _statusMessage = "";
     private bool _statusIsError;
 
+    public bool ShowTechnicalDetails { get; }
     public string FilePath => _filePath;
     public string FileName => _fileName;
     public string Title => $"Lịch sử phiên bản: {_fileName}";
     public string HeaderInfo => $"Tệp tin: {_fileName} | Đường dẫn: {_filePath}";
-    public string Subtitle => "Hệ thống lưu giữ tối đa 5 phiên bản gần nhất theo cơ chế Write-Once.";
+    public string Subtitle => ShowTechnicalDetails
+        ? "Hệ thống lưu giữ tối đa 5 phiên bản gần nhất theo cơ chế Write-Once."
+        : "Hệ thống lưu giữ tối đa 5 phiên bản gần nhất để bạn xem lại và tải về khi cần.";
 
     public ObservableCollection<UiVersionItem> Versions { get; } = [];
     public ObservableCollection<UiChunkItem> SelectedVersionChunks { get; } = [];
@@ -107,13 +110,15 @@ public sealed class VersionHistoryViewModel : ViewModelBase
         string filePath,
         string fileName,
         Action onClose,
-        Action<string, string, long, int>? onDownloadVersion = null)
+        Action<string, string, long, int>? onDownloadVersion = null,
+        bool showTechnicalDetails = false)
     {
         _client = client;
         _filePath = filePath;
         _fileName = fileName;
         _onClose = onClose;
         _onDownloadVersion = onDownloadVersion;
+        ShowTechnicalDetails = showTechnicalDetails;
 
         LoadVersionsCommand = new AsyncRelayCommand(async () => await LoadVersionsAsync());
         DownloadVersionCommand = new RelayCommand(param =>

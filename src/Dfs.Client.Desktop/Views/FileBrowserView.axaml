@@ -520,7 +520,7 @@
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenVersionHistoryDialogCommand}"
                                                       CommandParameter="{Binding}" />
                                             <MenuItem Header="Trạng thái bản sao..."
-                                                      IsVisible="{Binding !IsFolder}"
+                                                      IsVisible="{Binding ShowAdminFileInspectMenu}"
                                                       Command="{Binding $parent[UserControl].((vm:FileBrowserViewModel)DataContext).OpenReplicationStatusDialogCommand}"
                                                       CommandParameter="{Binding}" />
                                             <Separator />

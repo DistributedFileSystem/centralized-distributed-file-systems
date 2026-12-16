@@ -117,7 +117,7 @@
                                                 <!-- COLLABORATION SECTION (Self-Service for ALL authenticated users) -->
                         </StackPanel>
 
-                        <StackPanel Margin="0,14,0,0" Spacing="4">
+                        <StackPanel IsVisible="{Binding !HasAdminPanelAccess}" Margin="0,14,0,0" Spacing="4">
                             <TextBlock Text="CỘNG TÁC" FontSize="10" FontWeight="Bold" Foreground="#64748B" LetterSpacing="1.1" Margin="10,4,0,6" />
 
                             <Button Command="{Binding NavigateGroupsCommand}"
@@ -144,6 +144,17 @@
                                     <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" HorizontalAlignment="Left" IsVisible="{Binding IsUsersActive}" />
                                     <PathIcon Grid.Column="1" Data="{StaticResource IconUser}" Width="15" Height="15" Foreground="#94A3B8" Margin="0,0,10,0" VerticalAlignment="Center" />
                                     <TextBlock Grid.Column="2" Text="Người dùng" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+
+                            <Button Command="{Binding NavigateGroupsCommand}"
+                                    Background="{Binding GroupsNavBg}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                    Padding="8,9" CornerRadius="6" BorderThickness="0">
+                                <Grid ColumnDefinitions="11,Auto,*">
+                                    <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" HorizontalAlignment="Left" IsVisible="{Binding IsGroupsActive}" />
+                                    <PathIcon Grid.Column="1" Data="{StaticResource IconUsers}" Width="15" Height="15" Foreground="#94A3B8" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="Nhóm" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
                                 </Grid>
                             </Button>
 
@@ -182,8 +193,8 @@
                                     Padding="8,9" CornerRadius="6" BorderThickness="0">
                                 <Grid ColumnDefinitions="11,Auto,*">
                                     <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2" Background="#E21E26" HorizontalAlignment="Left" IsVisible="{Binding IsRepairActive}" />
-                                    <PathIcon Grid.Column="1" Data="{StaticResource IconWrench}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="2" Text="Tiến độ phục hồi" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                                    <PathIcon Grid.Column="1" Data="{StaticResource IconLayers}" Width="15" Height="15" Foreground="#CBD5E1" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="Bản sao &amp; Phục hồi" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
                                 </Grid>
                             </Button>
 

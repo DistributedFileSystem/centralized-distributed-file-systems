@@ -20,7 +20,8 @@ public enum RepairFilterMode
     Unavailable,
     OverReplicated,
     Restored,
-    Healthy
+    Healthy,
+    Everything
 }
 
 public sealed record RepairSessionProgress(
@@ -44,6 +45,10 @@ public sealed class UiRepairChunkItem
     public bool IsRestoredInSession { get; }
     public IReadOnlyList<string> AliveReplicaNodeIds { get; }
     public IReadOnlyList<string> DeadOrUnregisteredNodeIds { get; }
+    public string? PrimaryFileId { get; }
+    public int PrimaryVersion { get; }
+    public string? PrimaryFileName { get; }
+    public bool CanInspectFileReplication => !string.IsNullOrWhiteSpace(PrimaryFileId);
 
     public string ReplicaCountText => IsRestoredInSession && InitialAliveReplicas < AliveReplicas
         ? $"{InitialAliveReplicas} → {AliveReplicas} / {TargetReplicas}"
@@ -115,7 +120,10 @@ public sealed class UiRepairChunkItem
         ReplicationHealth health,
         bool isRestoredInSession,
         IReadOnlyList<string> aliveReplicaNodeIds,
-        IReadOnlyList<string> deadOrUnregisteredNodeIds)
+        IReadOnlyList<string> deadOrUnregisteredNodeIds,
+        string? primaryFileId = null,
+        int primaryVersion = 0,
+        string? primaryFileName = null)
     {
         ChunkId = chunkId;
         FilePath = filePath;
@@ -129,6 +137,9 @@ public sealed class UiRepairChunkItem
         IsRestoredInSession = isRestoredInSession;
         AliveReplicaNodeIds = aliveReplicaNodeIds;
         DeadOrUnregisteredNodeIds = deadOrUnregisteredNodeIds;
+        PrimaryFileId = primaryFileId;
+        PrimaryVersion = primaryVersion;
+        PrimaryFileName = primaryFileName;
     }
 }
 

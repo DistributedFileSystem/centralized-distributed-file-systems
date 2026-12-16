@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:Dfs.Client.Desktop.ViewModels"
              xmlns:m="using:Dfs.Client.Desktop.Models"
+             xmlns:views="using:Dfs.Client.Desktop.Views"
              mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="720"
              x:Class="Dfs.Client.Desktop.Views.RepairProgressView"
              x:DataType="vm:RepairProgressViewModel">
@@ -38,12 +39,13 @@
         </Style>
     </UserControl.Styles>
 
+    <Panel Background="#FFFFFF">
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" Background="#FFFFFF" Margin="24">
         <!-- 1. Header & Refresh Controls -->
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,16">
             <StackPanel Grid.Column="0" Spacing="5">
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <TextBlock Text="Tiến độ phục hồi dữ liệu"
+                    <TextBlock Text="Bản sao &amp; Phục hồi dữ liệu"
                                FontSize="20"
                                FontWeight="Bold"
                                Foreground="#0F172A"
@@ -67,7 +69,7 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
-                <TextBlock Text="Theo dõi quá trình tự động sao chép bù các bản sao chunk bị thiếu khi có Data Server gặp sự cố."
+                <TextBlock Text="Giám sát phân bổ bản sao chunk trên các Data Server (Replication x3) và tiến trình tự động sao chép bù khi có node gặp sự cố."
                            FontSize="12"
                            Foreground="#64748B" />
             </StackPanel>
@@ -293,6 +295,11 @@
         <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,0,0,10" IsVisible="{Binding ShowDataContent}">
             <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="Bộ lọc:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,8,4" />
+                <Button Content="{Binding EverythingFilterText}"
+                        Command="{Binding FilterEverythingCommand}"
+                        Classes="filter-btn"
+                        Classes.active="{Binding IsEverythingFilter}"
+                        Margin="0,0,8,4" />
                 <Button Content="{Binding AllFilterText}"
                         Command="{Binding FilterAllCommand}"
                         Classes="filter-btn"
@@ -354,13 +361,14 @@
                 CornerRadius="6,6,0,0"
                 Padding="16,10"
                 IsVisible="{Binding ShowDataContent}">
-            <Grid ColumnDefinitions="1.5*,2.2*,0.9*,1.1*,1.4*,2.5*">
+            <Grid ColumnDefinitions="1.4*,2.1*,0.8*,1.0*,1.3*,2.2*,84">
                 <TextBlock Grid.Column="0" Text="Chunk ID" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="1" Text="Đường dẫn tệp" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="2" Text="Phiên bản" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="3" Text="Bản sao sống" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="4" Text="Trạng thái" FontWeight="Bold" FontSize="12" Foreground="#334155" />
                 <TextBlock Grid.Column="5" Text="Các node lưu trữ" FontWeight="Bold" FontSize="12" Foreground="#334155" />
+                <TextBlock Grid.Column="6" Text="Chi tiết" FontWeight="Bold" FontSize="12" Foreground="#334155" HorizontalAlignment="Right" />
             </Grid>
         </Border>
 
@@ -378,7 +386,7 @@
                                 <Border BorderBrush="#E2E8F0"
                                         BorderThickness="0,0,0,1"
                                         Padding="16,11">
-                                    <Grid ColumnDefinitions="1.5*,2.2*,0.9*,1.1*,1.4*,2.5*" VerticalAlignment="Center">
+                                    <Grid ColumnDefinitions="1.4*,2.1*,0.8*,1.0*,1.3*,2.2*,84" VerticalAlignment="Center">
                                         <!-- Chunk ID + Size -->
                                         <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,8,0" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding ChunkId}"
@@ -504,6 +512,24 @@
                                                        FontSize="11"
                                                        Foreground="#94A3B8" />
                                         </StackPanel>
+
+                                        <!-- Drill-down to detailed per-file ReplicationStatus modal -->
+                                        <Button Grid.Column="6"
+                                                Content="Chi tiết"
+                                                IsVisible="{Binding CanInspectFileReplication}"
+                                                Command="{Binding $parent[UserControl].((vm:RepairProgressViewModel)DataContext).OpenChunkReplicationDetailsCommand}"
+                                                CommandParameter="{Binding}"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Padding="10,5"
+                                                CornerRadius="5"
+                                                Background="#EFF6FF"
+                                                BorderBrush="#BFDBFE"
+                                                BorderThickness="1"
+                                                Foreground="#0284C7"
+                                                FontSize="11"
+                                                FontWeight="SemiBold"
+                                                Cursor="Hand" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>
@@ -516,12 +542,12 @@
                             Spacing="8"
                             IsVisible="{Binding IsEmptyChunks}">
                     <PathIcon Data="{StaticResource IconShield}" Width="28" Height="28" Foreground="#16A34A" HorizontalAlignment="Center" />
-                    <TextBlock Text="Không có chunk thiếu bản sao hoặc khớp bộ lọc hiện tại."
+                    <TextBlock Text="Không có chunk nào khớp bộ lọc hoặc hệ thống chưa có tệp."
                                FontSize="14"
                                FontWeight="SemiBold"
                                Foreground="#475569"
                                HorizontalAlignment="Center" />
-                    <TextBlock Text="Hệ thống sẽ tự động cập nhật mỗi 2 giây khi phát hiện sự cố Data Server."
+                    <TextBlock Text="Tải tệp lên từ tài khoản người dùng hoặc chuyển bộ lọc để xem các chunk bản sao x3 trên cụm."
                                FontSize="12"
                                Foreground="#94A3B8"
                                HorizontalAlignment="Center" />
@@ -568,4 +594,13 @@
             </Grid>
         </Border>
     </Grid>
+
+        <!-- Per-file Replication Detail Modal -->
+        <Border Background="#800F172A"
+                IsVisible="{Binding IsReplicationStatusDialogOpen}">
+            <views:ReplicationStatusView DataContext="{Binding SelectedReplicationStatusVm}"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center" />
+        </Border>
+    </Panel>
 </UserControl>

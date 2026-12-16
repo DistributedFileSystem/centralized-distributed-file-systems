@@ -78,7 +78,8 @@
             </StackPanel>
 
             <!-- Sign-In Card -->
-            <Border Grid.Row="1"
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <Border
                     Background="#FFFFFF"
                     BorderBrush="#E2E8F0"
                     BorderThickness="1"
@@ -94,11 +95,13 @@
                         <Grid ColumnDefinitions="*,*">
                             <Button Grid.Column="0" Content="Đăng nhập"
                                     Command="{Binding SwitchToLoginModeCommand}"
+                                    IsEnabled="{Binding !IsBusy}"
                                     Background="{Binding LoginTabBg}" Foreground="{Binding LoginTabFg}"
                                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                     Height="34" CornerRadius="6" FontSize="12" FontWeight="Bold" BorderThickness="0" Cursor="Hand" />
                             <Button Grid.Column="1" Content="Đăng ký"
                                     Command="{Binding SwitchToRegisterModeCommand}"
+                                    IsEnabled="{Binding !IsBusy}"
                                     Background="{Binding RegisterTabBg}" Foreground="{Binding RegisterTabFg}"
                                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                     Height="34" CornerRadius="6" FontSize="12" FontWeight="Bold" BorderThickness="0" Cursor="Hand" />
@@ -130,6 +133,7 @@
                     <StackPanel Spacing="6">
                         <TextBlock Text="TÊN ĐĂNG NHẬP" FontSize="11" FontWeight="Bold" Foreground="#475569" LetterSpacing="0.5" />
                         <TextBox Text="{Binding Username, Mode=TwoWay}"
+                                 IsEnabled="{Binding !IsBusy}"
                                  PlaceholderText="Nhập tên đăng nhập"
                                  Height="40" VerticalContentAlignment="Center" CornerRadius="8" BorderBrush="#CBD5E1" Padding="12,0" FontSize="13" />
                     </StackPanel>
@@ -140,12 +144,14 @@
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBox Grid.Column="0"
                                      Text="{Binding Password, Mode=TwoWay}"
+                                     IsEnabled="{Binding !IsBusy}"
                                      PasswordChar="{Binding PasswordChar}"
                                      PlaceholderText="Nhập mật khẩu tài khoản..."
                                      Height="40" VerticalContentAlignment="Center" CornerRadius="8,0,0,8" BorderBrush="#CBD5E1" Padding="12,0" FontSize="13" />
                             <Button Grid.Column="1"
                                     Content="{Binding RevealButtonText}"
                                     Command="{Binding TogglePasswordRevealCommand}"
+                                    IsEnabled="{Binding !IsBusy}"
                                     Height="40" Padding="14,0" CornerRadius="0,8,8,0"
                                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                     Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="0,1,1,1"
@@ -159,12 +165,14 @@
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBox Grid.Column="0"
                                      Text="{Binding ConfirmPassword, Mode=TwoWay}"
+                                     IsEnabled="{Binding !IsBusy}"
                                      PasswordChar="{Binding ConfirmPasswordChar}"
                                      PlaceholderText="Nhập lại mật khẩu để xác nhận"
                                      Height="40" VerticalContentAlignment="Center" CornerRadius="8,0,0,8" BorderBrush="#CBD5E1" Padding="12,0" FontSize="13" />
                             <Button Grid.Column="1"
                                     Content="{Binding ConfirmRevealButtonText}"
                                     Command="{Binding ToggleConfirmPasswordRevealCommand}"
+                                    IsEnabled="{Binding !IsBusy}"
                                     Height="40" Padding="14,0" CornerRadius="0,8,8,0"
                                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                     Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="0,1,1,1"
@@ -188,8 +196,11 @@
                             FontWeight="Bold"
                             CornerRadius="8"
                             Cursor="Hand" />
+                                    <!-- Busy Progress Indicator -->
+                    <ProgressBar IsIndeterminate="True" Height="3" CornerRadius="2" Foreground="{StaticResource AccentPrimaryBrush}" IsVisible="{Binding IsBusy}" />
                 </StackPanel>
             </Border>
+            </ScrollViewer>
 
             <!-- Footer -->
         </Grid>

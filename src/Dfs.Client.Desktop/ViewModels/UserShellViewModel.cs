@@ -6,7 +6,7 @@ using Dfs.Shared.Messages;
 
 namespace Dfs.Client.Desktop.ViewModels;
 
-public sealed class UserShellViewModel : ViewModelBase
+public sealed class UserShellViewModel : ViewModelBase, IDisposable
 {
     private readonly IDfsClient _client;
     private readonly Action _onLogout;
@@ -15,6 +15,7 @@ public sealed class UserShellViewModel : ViewModelBase
     private string _activeTab = "files";
     private object _currentPage;
     private WorkspaceInfo? _workspace;
+    private bool _quotaLoadFailed;
 
     public UserRef CurrentUser { get; }
     public bool IsSystemAdmin { get; }
@@ -52,7 +53,9 @@ public sealed class UserShellViewModel : ViewModelBase
     public string QuotaText => _workspace is { QuotaLimitBytes: > 0 } ws
         ? $"{FormatSize(ws.UsedBytes)} / {FormatSize(ws.QuotaLimitBytes)}" +
           (ws.PendingBytes > 0 ? $" (+{FormatSize(ws.PendingBytes)} đang tải)" : "")
-        : (_workspace?.IsAdmin == true ? "Admin Root (/)" : "Đang tải dung lượng...");
+        : (_workspace?.IsAdmin == true
+            ? "Admin Root (/)"
+            : (_quotaLoadFailed ? "Không thể tải dung lượng" : "Đang tải dung lượng..."));
     public string QuotaBarColor => QuotaProgressPercent >= 95 ? "#EF4444" : (QuotaProgressPercent >= 80 ? "#F59E0B" : "#38BDF8");
 
     public object CurrentPage
@@ -107,7 +110,15 @@ public sealed class UserShellViewModel : ViewModelBase
             TransferManagerVm.QueueNewUpload(fileName, destinationFolder, sizeBytes, baseVersion, localFilePath);
         };
         FileBrowserVm.WorkspaceMutated = () => _ = RefreshQuotaAsync();
-        TransferManagerVm.TransferCompleted = () => _ = RefreshQuotaAsync();
+        TransferManagerVm.TransferCompleted = () =>
+        {
+            _ = RefreshQuotaAsync();
+            var completed = TransferManagerVm.LastCompletedTransfer;
+            if (completed is { Direction: "Upload" } && IsUploadInCurrentDirectory(completed.DestinationPath, FileBrowserVm.CurrentPath))
+            {
+                _ = FileBrowserVm.LoadDirectoryAsync(FileBrowserVm.CurrentPath);
+            }
+        };
 
         _currentPage = FileBrowserVm;
 
@@ -158,6 +169,7 @@ public sealed class UserShellViewModel : ViewModelBase
         try
         {
             _workspace = await _client.GetWorkspaceInfoAsync();
+            _quotaLoadFailed = false;
             OnPropertyChanged(nameof(HasQuota));
             OnPropertyChanged(nameof(QuotaProgressPercent));
             OnPropertyChanged(nameof(QuotaText));
@@ -165,8 +177,32 @@ public sealed class UserShellViewModel : ViewModelBase
         }
         catch
         {
-            // Keep existing workspace state if quota query is temporarily unavailable.
+            _quotaLoadFailed = true;
+            OnPropertyChanged(nameof(QuotaText));
         }
+    }
+
+    private static bool IsUploadInCurrentDirectory(string? destinationFilePath, string? currentPath)
+    {
+        if (string.IsNullOrWhiteSpace(destinationFilePath) || string.IsNullOrWhiteSpace(currentPath))
+        {
+            return false;
+        }
+
+        var normalizedDest = destinationFilePath.Replace('\\', '/').TrimEnd('/');
+        var lastSlash = normalizedDest.LastIndexOf('/');
+        var parentDir = lastSlash <= 0 ? "/" : normalizedDest[..lastSlash];
+
+        var normalizedCurrent = currentPath.Replace('\\', '/').TrimEnd('/');
+        if (string.IsNullOrEmpty(normalizedCurrent)) normalizedCurrent = "/";
+
+        return string.Equals(parentDir, normalizedCurrent, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void Dispose()
+    {
+        TransferManagerVm.Dispose();
+        FileBrowserVm.Dispose();
     }
 
     private static string FormatSize(long bytes)

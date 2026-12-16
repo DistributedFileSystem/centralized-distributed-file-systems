@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 
@@ -48,18 +50,28 @@ public sealed class AsyncRelayCommand : ICommand
 {
     private readonly Func<object?, Task> _executeAsync;
     private readonly Func<object?, bool>? _canExecute;
+    private readonly Action<Exception>? _onException;
     private bool _isExecuting;
     private Task? _lastExecution;
 
-    public AsyncRelayCommand(Func<Task> executeAsync, Func<bool>? canExecute = null)
-        : this(_ => executeAsync(), canExecute is null ? null : _ => canExecute())
+    public static Action<Exception>? UnhandledExceptionHandler { get; set; }
+
+    public AsyncRelayCommand(
+        Func<Task> executeAsync,
+        Func<bool>? canExecute = null,
+        Action<Exception>? onException = null)
+        : this(_ => executeAsync(), canExecute is null ? null : _ => canExecute(), onException)
     {
     }
 
-    public AsyncRelayCommand(Func<object?, Task> executeAsync, Func<object?, bool>? canExecute = null)
+    public AsyncRelayCommand(
+        Func<object?, Task> executeAsync,
+        Func<object?, bool>? canExecute = null,
+        Action<Exception>? onException = null)
     {
         _executeAsync = executeAsync ?? throw new ArgumentNullException(nameof(executeAsync));
         _canExecute = canExecute;
+        _onException = onException;
     }
 
     public event EventHandler? CanExecuteChanged;
@@ -68,7 +80,15 @@ public sealed class AsyncRelayCommand : ICommand
 
     public bool CanExecute(object? parameter) => !_isExecuting && (_canExecute?.Invoke(parameter) ?? true);
 
-    public void Execute(object? parameter) => _ = ExecuteAsync(parameter);
+    public void Execute(object? parameter)
+    {
+        var task = ExecuteAsync(parameter);
+        _ = task.ContinueWith(
+            static t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
 
     public Task ExecuteAsync(object? parameter = null)
     {
@@ -90,6 +110,18 @@ public sealed class AsyncRelayCommand : ICommand
         try
         {
             await _executeAsync(parameter);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[AsyncRelayCommand] Unhandled exception: {ex}");
+            var handler = _onException ?? UnhandledExceptionHandler;
+            if (handler is not null)
+            {
+                handler(ex);
+                return;
+            }
+
+            throw;
         }
         finally
         {

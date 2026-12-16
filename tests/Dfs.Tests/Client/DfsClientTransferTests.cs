@@ -237,15 +237,29 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
         Assert.Contains(reports, entry => entry.Action == nameof(MessageType.ReportBadReplica) &&
             entry.Target == $"{chunk.ChunkId}@{firstAddress}:ChecksumMismatch");
 
+
+        // Stop both the first and second ordered replicas (leaving the third healthy) so that
+        // regardless of whether HA-04/HA-09 self-healing has already restored firstAddress,
+        // the client must hit an offline replica first, report Unavailable, and fall back to the third replica.
+        var secondInOrderAddress = chunk.Servers[1];
+        var secondInOrderHost = secondInOrderAddress == primaryAddress ? _dataHost :
+            secondInOrderAddress == secondAddress ? second : third;
+        var secondInOrderNodeId = secondInOrderAddress == primaryAddress ? _dataConfig.NodeId :
+            secondInOrderAddress == secondAddress ? "ds-e2e-2" : "ds-e2e-3";
+
         await firstHost.StopAsync();
+        await secondInOrderHost.StopAsync();
         await _store.SubmitAsync(new UpdateHeartbeat(firstNodeId, 30L * 1024 * 1024 * 1024, 1,
+            DateTime.UtcNow.AddMinutes(1)));
+        await _store.SubmitAsync(new UpdateHeartbeat(secondInOrderNodeId, 30L * 1024 * 1024 * 1024, 1,
             DateTime.UtcNow.AddMinutes(1)));
         using var afterFailure = new MemoryStream();
         await _client.DownloadFileAsync("/replicated.txt", afterFailure);
         Assert.Equal(payload, afterFailure.ToArray());
         reports = await _store.ListAuditAsync(null, null, null, 100);
         Assert.Contains(reports, entry => entry.Action == nameof(MessageType.ReportBadReplica) &&
-            entry.Target == $"{chunk.ChunkId}@{firstAddress}:Unavailable");
+            (entry.Target == $"{chunk.ChunkId}@{firstAddress}:Unavailable" ||
+             entry.Target == $"{chunk.ChunkId}@{secondInOrderAddress}:Unavailable"));
     }
 
     [Fact]
@@ -275,7 +289,7 @@ public sealed class DfsClientTransferTests : IAsyncDisposable
             var failedPort = ((System.Net.IPEndPoint)failedListener.LocalEndpoint).Port;
             var failedAddress = $"127.0.0.1:{failedPort}";
             await _store.SubmitAsync(new RegisterDataServer("ds-broken", failedAddress,
-                100L * 1024 * 1024 * 1024, 35L * 1024 * 1024 * 1024, DateTime.UtcNow));
+                50L * 1024 * 1024 * 1024, 35L * 1024 * 1024 * 1024, DateTime.UtcNow));
 
             var payload = "retry the chunk with a fresh placement"u8.ToArray();
             using var source = new MemoryStream(payload);

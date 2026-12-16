@@ -20,9 +20,21 @@ namespace Dfs.DataServer.Hosting;
 /// </summary>
 public sealed class DataServerHost : IAsyncDisposable
 {
+    /// <summary>Default maximum number of concurrent TCP client connections.</summary>
+    public const int DefaultMaxConcurrentConnections = 256;
+
+    /// <summary>Default maximum duration allowed for TLS and Hello handshake.</summary>
+    public static readonly TimeSpan DefaultHandshakeTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>Default maximum idle duration allowed while awaiting the next frame on a connection.</summary>
+    public static readonly TimeSpan DefaultIdleReadTimeout = TimeSpan.FromSeconds(60);
+
     private readonly bool _ownsStorage;
     private readonly IChunkStorage _storage;
     private readonly DataTokenVerifier _tokenVerifier;
+    private readonly SemaphoreSlim _connectionLimiter;
+    private readonly TimeSpan _handshakeTimeout;
+    private readonly TimeSpan _idleReadTimeout;
     private readonly ConcurrentDictionary<Task, bool> _activeConnections = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -37,14 +49,29 @@ public sealed class DataServerHost : IAsyncDisposable
     /// <summary>True if server is currently listening.</summary>
     public bool IsRunning => _listener is not null;
 
+    /// <summary>Number of currently active client connection tasks.</summary>
+    public int ActiveConnectionCount => _activeConnections.Count;
+
     /// <summary>
     /// Initializes a new instance of <see cref="DataServerHost"/>.
     /// </summary>
     /// <param name="config">Configuration for the server.</param>
     /// <param name="storage">Optional chunk storage; creates a default ChunkStorage if null.</param>
     /// <param name="timeProvider">Optional time provider for token verification.</param>
-    public DataServerHost(DataServerConfig config, IChunkStorage? storage = null, TimeProvider? timeProvider = null)
+    /// <param name="maxConcurrentConnections">Maximum concurrent TCP connections accepted by this host.</param>
+    /// <param name="handshakeTimeout">Timeout for TLS + Hello handshake.</param>
+    /// <param name="idleReadTimeout">Idle timeout while awaiting the next request frame.</param>
+    public DataServerHost(
+        DataServerConfig config,
+        IChunkStorage? storage = null,
+        TimeProvider? timeProvider = null,
+        int maxConcurrentConnections = DefaultMaxConcurrentConnections,
+        TimeSpan? handshakeTimeout = null,
+        TimeSpan? idleReadTimeout = null)
     {
+        if (maxConcurrentConnections <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxConcurrentConnections), "MaxConcurrentConnections must be positive.");
+
         Config = config;
         TlsTransport.ValidateServerConfiguration(config.TlsCertificatePath, config.TlsCaCertificatePath, config.RequireTls);
         if (storage is not null)
@@ -54,11 +81,14 @@ public sealed class DataServerHost : IAsyncDisposable
         }
         else
         {
-            _storage = new ChunkStorage(config.DataDir, config.CapacityBytes);
+            _storage = new ChunkStorage(config.DataDir, config.CapacityBytes, config.ReservedHeadroomPercent);
             _ownsStorage = true;
         }
 
         _tokenVerifier = new DataTokenVerifier(config.TokenKey, timeProvider);
+        _connectionLimiter = new SemaphoreSlim(maxConcurrentConnections, maxConcurrentConnections);
+        _handshakeTimeout = handshakeTimeout ?? DefaultHandshakeTimeout;
+        _idleReadTimeout = idleReadTimeout ?? DefaultIdleReadTimeout;
     }
 
     /// <summary>
@@ -159,10 +189,15 @@ public sealed class DataServerHost : IAsyncDisposable
     {
         while (!cancellationToken.IsCancellationRequested && _listener is not null)
         {
+            var acquired = false;
             try
             {
+                await _connectionLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+                acquired = true;
+
                 var client = await _listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
                 client.NoDelay = true;
+                acquired = false; // ownership transferred to HandleConnectionAsync
                 var connectionTask = Task.Run(() => HandleConnectionAsync(client, cancellationToken), CancellationToken.None);
                 _activeConnections.TryAdd(connectionTask, true);
                 _ = connectionTask.ContinueWith(
@@ -171,14 +206,17 @@ public sealed class DataServerHost : IAsyncDisposable
             }
             catch (OperationCanceledException)
             {
+                if (acquired) _connectionLimiter.Release();
                 break;
             }
             catch (SocketException)
             {
+                if (acquired) _connectionLimiter.Release();
                 if (cancellationToken.IsCancellationRequested) break;
             }
             catch (Exception)
             {
+                if (acquired) _connectionLimiter.Release();
                 if (cancellationToken.IsCancellationRequested) break;
             }
         }
@@ -187,76 +225,104 @@ public sealed class DataServerHost : IAsyncDisposable
     private void Log(string message)
         => Console.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] [Data:{Config.NodeId}] {message}");
 
+    private static CancellationTokenSource CreateLinkedTimeoutCts(CancellationToken cancellationToken, TimeSpan timeout)
+    {
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
+        {
+            cts.CancelAfter(timeout);
+        }
+        return cts;
+    }
+
     private async Task HandleConnectionAsync(TcpClient client, CancellationToken cancellationToken)
     {
         var remote = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
-        using (client)
         try
         {
-        await using (var stream = await TlsTransport.OpenServerAsync(client.GetStream(),
-            Config.TlsCertificatePath, Config.TlsCertificatePassword, cancellationToken).ConfigureAwait(false))
-        {
+            using (client)
             try
             {
-                Log($"CONN accepted from {remote}");
-                var hello = await HandshakeHandler.ServerHandshakeAsync(
-                    stream,
-                    Config.NodeId,
-                    NodeType.Data,
-                    cancellationToken).ConfigureAwait(false);
-
-                if (hello is null)
+                using var handshakeCts = CreateLinkedTimeoutCts(cancellationToken, _handshakeTimeout);
+                await using (var stream = await TlsTransport.OpenServerAsync(client.GetStream(),
+                    Config.TlsCertificatePath, Config.TlsCertificatePassword, handshakeCts.Token).ConfigureAwait(false))
                 {
-                    Log($"CONN closed before handshake from {remote}");
-                    return;
-                }
-
-                Log($"HELLO ok from {remote} (nodeType={hello.NodeType}, proto=v{hello.ProtocolVersion})");
-
-                while (!cancellationToken.IsCancellationRequested)
-                {
-                    RawFrame? frame;
                     try
                     {
-                        frame = await FrameCodec.ReadRawFrameAsync(stream, cancellationToken).ConfigureAwait(false);
+                        Log($"CONN accepted from {remote}");
+                        var hello = await HandshakeHandler.ServerHandshakeAsync(
+                            stream,
+                            Config.NodeId,
+                            NodeType.Data,
+                            handshakeCts.Token).ConfigureAwait(false);
+
+                        if (hello is null)
+                        {
+                            Log($"CONN closed before handshake from {remote}");
+                            return;
+                        }
+
+                        Log($"HELLO ok from {remote} (nodeType={hello.NodeType}, proto=v{hello.ProtocolVersion})");
+
+                        while (!cancellationToken.IsCancellationRequested)
+                        {
+                            RawFrame? frame;
+                            try
+                            {
+                                using var readCts = CreateLinkedTimeoutCts(cancellationToken, _idleReadTimeout);
+                                frame = await FrameCodec.ReadRawFrameAsync(stream, readCts.Token).ConfigureAwait(false);
+                            }
+                            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                            {
+                                Log($"CONN idle read timeout from {remote}");
+                                break;
+                            }
+                            catch (DfsException ex)
+                            {
+                                Log($"FRAME error from {remote}: {ex.Code} - {ex.Message}");
+                                await WriteErrorAsync(stream, Guid.NewGuid().ToString("D"), ex.Code, ex.Message, ex.Details, cancellationToken).ConfigureAwait(false);
+                                break;
+                            }
+
+                            if (frame is null)
+                            {
+                                break;
+                            }
+
+                            await DispatchFrameAsync(stream, frame, hello.NodeType, remote, cancellationToken).ConfigureAwait(false);
+                        }
                     }
                     catch (DfsException ex)
                     {
-                        Log($"FRAME error from {remote}: {ex.Code} - {ex.Message}");
-                        await WriteErrorAsync(stream, Guid.NewGuid().ToString("D"), ex.Code, ex.Message, ex.Details, cancellationToken).ConfigureAwait(false);
-                        break;
+                        Log($"HANDSHAKE error from {remote}: {ex.Code} - {ex.Message}");
                     }
-
-                    if (frame is null)
+                    catch (OperationCanceledException)
                     {
-                        break;
+                        if (!cancellationToken.IsCancellationRequested)
+                        {
+                            Log($"HANDSHAKE timeout from {remote}");
+                        }
                     }
-
-                    await DispatchFrameAsync(stream, frame, hello.NodeType, remote, cancellationToken).ConfigureAwait(false);
+                    catch (IOException)
+                    {
+                    }
+                    catch (SocketException)
+                    {
+                    }
+                    finally
+                    {
+                        Log($"CONN closed {remote}");
+                    }
                 }
             }
-            catch (DfsException ex)
+            catch (Exception ex) when (ex is AuthenticationException or IOException or OperationCanceledException)
             {
-                Log($"HANDSHAKE error from {remote}: {ex.Code} - {ex.Message}");
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            catch (IOException)
-            {
-            }
-            catch (SocketException)
-            {
-            }
-            finally
-            {
-                Log($"CONN closed {remote}");
+                // Reject connections that fail or time out during TLS authentication.
             }
         }
-        }
-        catch (Exception ex) when (ex is AuthenticationException or IOException)
+        finally
         {
-            // Reject connections that do not complete TLS authentication.
+            _connectionLimiter.Release();
         }
     }
 
@@ -297,6 +363,14 @@ public sealed class DataServerHost : IAsyncDisposable
                     {
                         foreach (var target in targets)
                             _ = ParseReplicationTarget(target);
+                    }
+
+                    var freeBytes = await _storage.GetFreeBytesAsync(cancellationToken).ConfigureAwait(false);
+                    if (freeBytes < size)
+                    {
+                        throw new DfsException(
+                            ErrorCode.Unavailable,
+                            $"Insufficient free space on DataServer '{Config.NodeId}': required {size} bytes, available {freeBytes} bytes.");
                     }
 
                     Log($"REQ  {frame.Type} reqId={requestId} from={remote} chunk={chunkId} size={size} targets=[{(targets is { Count: > 0 } ? string.Join(",", targets) : "")}]");
@@ -514,6 +588,15 @@ public sealed class DataServerHost : IAsyncDisposable
             throw new DfsException(ErrorCode.Internal, $"Checksum mismatch while copying chunk '{request.ChunkId}' from '{request.SourceAddress}'.");
         }
 
+        var requiredBytes = chunkFrame.ChunkBytes.Length;
+        var freeBytes = await _storage.GetFreeBytesAsync(cancellationToken).ConfigureAwait(false);
+        if (freeBytes < requiredBytes)
+        {
+            throw new DfsException(
+                ErrorCode.Unavailable,
+                $"Insufficient free space on DataServer '{Config.NodeId}': required {requiredBytes} bytes, available {freeBytes} bytes.");
+        }
+
         var stored = await _storage.WriteChunkAsync(request.ChunkId, chunkFrame.ChunkBytes, cancellationToken).ConfigureAwait(false);
         _ = sw;
         return new CopyChunkResponse(request.RequestId, request.ChunkId, stored.Size, stored.Sha256);
@@ -602,6 +685,7 @@ public sealed class DataServerHost : IAsyncDisposable
     {
         await StopAsync().ConfigureAwait(false);
         _cts?.Dispose();
+        _connectionLimiter.Dispose();
         if (_ownsStorage && _storage is IDisposable disposableStorage)
         {
             disposableStorage.Dispose();

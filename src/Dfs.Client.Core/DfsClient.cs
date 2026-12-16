@@ -516,49 +516,99 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(content);
 
-        byte[] fullContent;
-        if (content is MemoryStream ms && ms.TryGetBuffer(out var seg))
+        long totalSize;
+        long initialPosition = 0;
+        var isSeekable = content.CanSeek;
+        SemaphoreSlim? streamReadLock = null;
+        Func<long, int, CancellationToken, ValueTask<ReadOnlyMemory<byte>>> readChunkAsync;
+
+        if (isSeekable)
         {
-            var offset = seg.Offset + (int)ms.Position;
-            var count = (int)(ms.Length - ms.Position);
-            fullContent = count <= 0 ? Array.Empty<byte>() : seg.Array![offset..(offset + count)];
+            initialPosition = content.Position;
+            totalSize = Math.Max(0L, content.Length - initialPosition);
+            streamReadLock = new SemaphoreSlim(1, 1);
+            var readLock = streamReadLock;
+            readChunkAsync = async (offset, count, ct) =>
+            {
+                if (count <= 0)
+                {
+                    return ReadOnlyMemory<byte>.Empty;
+                }
+
+                var chunkBuffer = new byte[count];
+                await readLock.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    content.Seek(initialPosition + offset, SeekOrigin.Begin);
+                    await content.ReadExactlyAsync(chunkBuffer, ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    readLock.Release();
+                }
+
+                return chunkBuffer;
+            };
         }
         else
         {
             using var buffer = new MemoryStream();
             await content.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
-            fullContent = buffer.ToArray();
+            var fullContent = buffer.ToArray();
+            totalSize = fullContent.Length;
+            readChunkAsync = (offset, count, _) =>
+                ValueTask.FromResult<ReadOnlyMemory<byte>>(
+                    count <= 0 ? ReadOnlyMemory<byte>.Empty : new ReadOnlyMemory<byte>(fullContent, (int)offset, count));
         }
 
-        // A broken replication pipeline leaves its planned locations unsuitable for commit.
-        // Abort that upload and ask the Metadata leader for a fresh placement after failover detection.
-        for (var attempt = 0; ; attempt++)
+        try
         {
-            try
+            // A broken replication pipeline leaves its planned locations unsuitable for commit.
+            // Abort that upload and ask the Metadata leader for a fresh placement after failover detection.
+            for (var attempt = 0; ; attempt++)
             {
-                return await UploadFileAttemptAsync(path, fullContent, baseVersion, progress, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    var result = await UploadFileAttemptAsync(
+                        path,
+                        totalSize,
+                        readChunkAsync,
+                        baseVersion,
+                        progress,
+                        cancellationToken).ConfigureAwait(false);
+
+                    if (isSeekable)
+                    {
+                        content.Seek(initialPosition + totalSize, SeekOrigin.Begin);
+                    }
+
+                    return result;
+                }
+                catch (PipelineWriteUnavailableException) when (attempt < 5 && !cancellationToken.IsCancellationRequested)
+                {
+                    progress?.Report((0, totalSize));
+                    await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+                }
+                catch (PipelineWriteUnavailableException ex)
+                {
+                    throw ex.Cause;
+                }
             }
-            catch (PipelineWriteUnavailableException) when (attempt < 5 && !cancellationToken.IsCancellationRequested)
-            {
-                progress?.Report((0, fullContent.Length));
-                await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
-            }
-            catch (PipelineWriteUnavailableException ex)
-            {
-                throw ex.Cause;
-            }
+        }
+        finally
+        {
+            streamReadLock?.Dispose();
         }
     }
 
     private async Task<CommitUploadResponse> UploadFileAttemptAsync(
         string path,
-        byte[] fullContent,
+        long totalSize,
+        Func<long, int, CancellationToken, ValueTask<ReadOnlyMemory<byte>>> readChunkAsync,
         int baseVersion,
         IProgress<(long BytesTransferred, long TotalBytes)>? progress,
         CancellationToken cancellationToken)
     {
-        var totalSize = (long)fullContent.Length;
-
         // Step 1: CreateUpload
         var createReqId = Guid.NewGuid().ToString("D");
         var createResponse = await SendAndReceiveAsync<CreateUpload, CreateUploadResponse>(
@@ -596,7 +646,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             {
                 var offset = (long)chunk.Index * chunkSize;
                 var count = (int)Math.Min((long)chunkSize, totalSize - offset);
-                var chunkData = new ReadOnlyMemory<byte>(fullContent, (int)offset, count);
+                var chunkData = await readChunkAsync(offset, count, ct).ConfigureAwait(false);
                 var expectedSha = Convert.ToHexStringLower(SHA256.HashData(chunkData.Span));
 
                 var checksum = await WriteChunkToDataServerAsync(chunk, chunkData, expectedSha, ct).ConfigureAwait(false);
@@ -741,14 +791,7 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
         ArgumentNullException.ThrowIfNull(destination);
 
         // Step 1: Open
-        var openReqId = Guid.NewGuid().ToString("D");
-        var openResponse = await SendAndReceiveAsync<Open, OpenResponse>(
-            openReqId,
-            MessageType.Open,
-            MessageType.OpenResponse,
-            session => new Open(openReqId, session!, path, version),
-            requiresSession: true,
-            cancellationToken).ConfigureAwait(false);
+        var openResponse = await OpenForDownloadAsync(path, version, cancellationToken).ConfigureAwait(false);
 
         var totalSize = openResponse.Size;
         var chunks = openResponse.Chunks;
@@ -759,10 +802,24 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             return;
         }
 
-        // Step 2: Download chunks in parallel
-        var chunkBuffers = new byte[chunks.Count][];
+        var chunkOffsets = new long[chunks.Count];
+        long runningOffset = 0;
+        foreach (var orderedChunk in chunks.OrderBy(c => c.Index))
+        {
+            chunkOffsets[orderedChunk.Index] = runningOffset;
+            runningOffset += orderedChunk.Size;
+        }
+
+        // Step 2: Download chunks in parallel (stream directly to seekable destinations, auto re-Open up to 1 time on TokenExpired/Unavailable)
+        var isSeekable = destination.CanSeek;
+        var initialPosition = isSeekable ? destination.Position : 0L;
+        byte[][]? chunkBuffers = isSeekable ? null : new byte[chunks.Count][];
         long bytesDownloaded = 0;
         var downloadProgressLock = new object();
+        using var destinationWriteLock = isSeekable ? new SemaphoreSlim(1, 1) : null;
+        using var refreshLock = new SemaphoreSlim(1, 1);
+        OpenResponse? refreshedOpen = null;
+        Dictionary<int, OpenChunk>? refreshedChunksByIndex = null;
 
         var parallelOptions = new ParallelOptions
         {
@@ -772,8 +829,74 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
 
         await Parallel.ForEachAsync(chunks, parallelOptions, async (chunk, ct) =>
         {
-            var data = await ReadChunkFromDataServerAsync(openResponse.Item.Id, openResponse.Version, chunk, ct).ConfigureAwait(false);
-            chunkBuffers[chunk.Index] = data;
+            var currentOpen = openResponse;
+            var currentChunk = chunk;
+            var usedRefreshed = false;
+
+            var existingRefreshedMap = Volatile.Read(ref refreshedChunksByIndex);
+            var existingRefreshedOpen = Volatile.Read(ref refreshedOpen);
+            if (existingRefreshedMap is not null &&
+                existingRefreshedOpen is not null &&
+                existingRefreshedMap.TryGetValue(chunk.Index, out var preRefreshedChunk))
+            {
+                currentOpen = existingRefreshedOpen;
+                currentChunk = preRefreshedChunk;
+                usedRefreshed = true;
+            }
+
+            byte[] data;
+            try
+            {
+                data = await ReadChunkFromDataServerAsync(currentOpen.Item.Id, currentOpen.Version, currentChunk, ct).ConfigureAwait(false);
+            }
+            catch (DfsException ex) when (!usedRefreshed &&
+                                          ex.Code is ErrorCode.TokenExpired or ErrorCode.Unavailable &&
+                                          !ct.IsCancellationRequested)
+            {
+                await refreshLock.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    if (refreshedOpen is null)
+                    {
+                        var latestOpen = await OpenForDownloadAsync(path, openResponse.Version, ct).ConfigureAwait(false);
+                        var map = latestOpen.Chunks.ToDictionary(c => c.Index);
+                        Volatile.Write(ref refreshedOpen, latestOpen);
+                        Volatile.Write(ref refreshedChunksByIndex, map);
+                    }
+                }
+                finally
+                {
+                    refreshLock.Release();
+                }
+
+                var latest = Volatile.Read(ref refreshedOpen)!;
+                var latestMap = Volatile.Read(ref refreshedChunksByIndex)!;
+                if (!latestMap.TryGetValue(chunk.Index, out var refreshedChunk) ||
+                    !string.Equals(refreshedChunk.ChunkId, chunk.ChunkId, StringComparison.Ordinal))
+                {
+                    throw;
+                }
+
+                data = await ReadChunkFromDataServerAsync(latest.Item.Id, latest.Version, refreshedChunk, ct).ConfigureAwait(false);
+            }
+
+            if (isSeekable)
+            {
+                await destinationWriteLock!.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    destination.Seek(initialPosition + chunkOffsets[chunk.Index], SeekOrigin.Begin);
+                    await destination.WriteAsync(data, ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    destinationWriteLock.Release();
+                }
+            }
+            else
+            {
+                chunkBuffers![chunk.Index] = data;
+            }
 
             lock (downloadProgressLock)
             {
@@ -782,12 +905,32 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
             }
         }).ConfigureAwait(false);
 
-        // Step 3: Write sequentially to destination
-        for (var i = 0; i < chunkBuffers.Length; i++)
+        // Step 3: Finalize destination
+        if (isSeekable)
         {
-            await destination.WriteAsync(chunkBuffers[i], cancellationToken).ConfigureAwait(false);
+            destination.Seek(initialPosition + totalSize, SeekOrigin.Begin);
         }
+        else
+        {
+            for (var i = 0; i < chunkBuffers!.Length; i++)
+            {
+                await destination.WriteAsync(chunkBuffers[i], cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task<OpenResponse> OpenForDownloadAsync(string path, int version, CancellationToken cancellationToken)
+    {
+        var openReqId = Guid.NewGuid().ToString("D");
+        return SendAndReceiveAsync<Open, OpenResponse>(
+            openReqId,
+            MessageType.Open,
+            MessageType.OpenResponse,
+            session => new Open(openReqId, session!, path, version),
+            requiresSession: true,
+            cancellationToken);
     }
 
     private async Task<byte[]> ReadChunkFromDataServerAsync(
@@ -854,6 +997,8 @@ public class DfsClient : IDfsClient, IAsyncDisposable, IDisposable
                 if (ex is not DfsException { Code: ErrorCode.TokenInvalid or ErrorCode.TokenExpired or ErrorCode.BadRequest })
                     await TryReportBadReplicaAsync(itemId, version, chunk.ChunkId, serverEndpoint,
                         checksumMismatch ? "ChecksumMismatch" : "Unavailable", cancellationToken).ConfigureAwait(false);
+                if (ex is DfsException { Code: ErrorCode.TokenExpired })
+                    break;
             }
         }
 

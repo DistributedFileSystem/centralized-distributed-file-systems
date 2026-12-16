@@ -15,10 +15,14 @@ internal sealed class RaftMetadataStateMachine : IStateMachine
 {
     private const string SnapshotPrefix = "snapshot-";
     private const string SnapshotExtension = ".db";
+    private const int MaxTrackedResults = 1024;
 
     private readonly IMetadataStateApplier _applier;
     private readonly string _snapshotDirectory;
     private readonly int _snapshotIntervalOps;
+    private readonly Lock _resultsLock = new();
+    private readonly Dictionary<long, CommandResult> _appliedResults = new();
+    private readonly Queue<long> _appliedResultOrder = new();
     private SqliteRaftSnapshot? _snapshot;
     private int _opsSinceSnapshot;
 
@@ -46,6 +50,17 @@ internal sealed class RaftMetadataStateMachine : IStateMachine
 
     /// <summary>Gets the Raft log index of the latest persisted SQLite snapshot, or 0 if none exists.</summary>
     public long LastSnapshotIndex => Snapshot?.Index ?? 0L;
+
+    /// <summary>
+    /// Attempts to retrieve the deterministic <see cref="CommandResult"/> recorded when <paramref name="index"/> was applied.
+    /// </summary>
+    public bool TryGetAppliedResult(long index, out CommandResult result)
+    {
+        lock (_resultsLock)
+        {
+            return _appliedResults.TryGetValue(index, out result!);
+        }
+    }
 
     /// <inheritdoc />
     public async ValueTask<long> ApplyAsync(LogEntry entry, CancellationToken token)
@@ -92,6 +107,8 @@ internal sealed class RaftMetadataStateMachine : IStateMachine
             _applier.AdvanceAppliedSeq(entry.Index);
             result = rejected;
         }
+
+        RecordAppliedResult(entry.Index, result);
 
         if (entry.Context is TaskCompletionSource<CommandResult> tcs)
         {
@@ -189,6 +206,24 @@ internal sealed class RaftMetadataStateMachine : IStateMachine
         return ValueTask.CompletedTask;
     }
 
+    private void RecordAppliedResult(long index, CommandResult result)
+    {
+        lock (_resultsLock)
+        {
+            if (!_appliedResults.ContainsKey(index))
+            {
+                _appliedResultOrder.Enqueue(index);
+            }
+
+            _appliedResults[index] = result;
+            while (_appliedResultOrder.Count > MaxTrackedResults)
+            {
+                var oldest = _appliedResultOrder.Dequeue();
+                _appliedResults.Remove(oldest);
+            }
+        }
+    }
+
     private async ValueTask<long> InstallIncomingSnapshotAsync(LogEntry entry, CancellationToken token)
     {
         Directory.CreateDirectory(_snapshotDirectory);
@@ -197,6 +232,8 @@ internal sealed class RaftMetadataStateMachine : IStateMachine
             _snapshotDirectory,
             $"{SnapshotPrefix}{entry.Index}-{entry.Term}.{Guid.NewGuid():N}.tmp");
         var dbPath = BuildSnapshotPath(entry.Index, entry.Term);
+        var existedBeforeMove = File.Exists(dbPath);
+        var movedToDbPath = false;
 
         try
         {
@@ -213,24 +250,33 @@ internal sealed class RaftMetadataStateMachine : IStateMachine
                 fs.Flush(flushToDisk: true);
             }
 
-            _applier.RestoreFromSnapshot(tmpPath);
-
             File.Move(tmpPath, dbPath, overwrite: true);
+            movedToDbPath = true;
+
+            _applier.RestoreFromSnapshot(dbPath);
+
             Volatile.Write(ref _snapshot, new SqliteRaftSnapshot(dbPath, entry.Index, entry.Term));
             _opsSinceSnapshot = 0;
             return entry.Index;
         }
+        catch (InvalidDataException) when (movedToDbPath && !existedBeforeMove)
+        {
+            TryDeleteFile(dbPath);
+            throw;
+        }
         catch
         {
-            TryDeleteFile(tmpPath);
+            if (!movedToDbPath)
+            {
+                TryDeleteFile(tmpPath);
+            }
+
             throw;
         }
     }
 
     private long TakeLocalSnapshot(long index, long term)
     {
-        Directory.CreateDirectory(_snapshotDirectory);
-
         var tmpPath = Path.Combine(
             _snapshotDirectory,
             $"{SnapshotPrefix}{index}-{term}.{Guid.NewGuid():N}.tmp");
@@ -238,6 +284,7 @@ internal sealed class RaftMetadataStateMachine : IStateMachine
 
         try
         {
+            Directory.CreateDirectory(_snapshotDirectory);
             _applier.BackupTo(tmpPath);
 
             using (var fs = new FileStream(tmpPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -249,6 +296,14 @@ internal sealed class RaftMetadataStateMachine : IStateMachine
             Volatile.Write(ref _snapshot, new SqliteRaftSnapshot(dbPath, index, term));
             _opsSinceSnapshot = 0;
             return index;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            TryDeleteFile(tmpPath);
+            _opsSinceSnapshot = 0;
+            Console.Error.WriteLine(
+                $"[RaftMetadataStateMachine] Local snapshot failed at index={index}, term={term}: {ex.GetType().Name}: {ex.Message}");
+            return 0L;
         }
         catch
         {

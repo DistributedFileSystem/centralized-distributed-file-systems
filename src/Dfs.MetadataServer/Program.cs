@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Dfs.MetadataServer.Config;
 using Dfs.MetadataServer.Hosting;
 
@@ -12,6 +13,14 @@ Console.WriteLine($"  Database Path:   {config.DatabasePath}");
 Console.WriteLine($"  OpLog Path:      {config.OpLogPath}");
 
 using var cts = new CancellationTokenSource();
+using var sigTermRegistration = OperatingSystem.IsWindows()
+    ? null
+    : PosixSignalRegistration.Create(PosixSignal.SIGTERM, ctx =>
+    {
+        ctx.Cancel = true;
+        Console.WriteLine("SIGTERM received, stopping Metadata Server...");
+        cts.Cancel();
+    });
 Console.CancelKeyPress += (_, e) =>
 {
     e.Cancel = true;

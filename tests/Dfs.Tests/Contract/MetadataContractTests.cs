@@ -8,7 +8,7 @@ public class MetadataContractTests
         "CreateFolder", "RenameItem", "MoveItem", "DeleteItem", "CreateUser", "SetUserDisabled", "ResetPassword",
         "CreateGroup", "DeleteGroup", "SetGroupMember", "CreateRole", "UpdateRole", "SetGrant", "RevokeGrant", "BeginUpload",
         "CommitUpload", "AbortUpload", "CreateSession", "DeleteSession", "RegisterDataServer", "UpdateHeartbeat",
-        "RemoveExcessReplica", "AddChunkLocation", "RecordAudit",
+        "RemoveExcessReplica", "RemoveChunkLocation", "AddChunkLocation", "RecordAudit",
         "CreateOrganization", "DeleteOrganization", "SetOrganizationMember", "SetWorkspaceQuota", "MarkDataServersDead",
     };
 

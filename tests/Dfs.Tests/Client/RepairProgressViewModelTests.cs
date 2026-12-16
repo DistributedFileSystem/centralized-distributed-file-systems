@@ -1182,6 +1182,65 @@ public sealed class RepairProgressViewModelTests
         Assert.Equal(countAtLogout, Volatile.Read(ref pollCount));
     }
 
+    [Fact]
+    public async Task EverythingFilter_IncludesHealthyAndTrackedChunksWithoutDuplicates_AndOpensFileReplicationDetails()
+    {
+        var file = FileItem("i-rep-1", "/home/nguyen/demo.bin", version: 1);
+        var step = 0;
+
+        var stub = new StubRepairClient
+        {
+            OnClusterStatusDetails = _ => Task.FromResult(new ClusterStatusResponse(
+                "req",
+                new ValueList<DataServerInfo>([AliveServer("ds-1"), AliveServer("ds-2"), AliveServer("ds-3"), AliveServer("ds-4")]))),
+            OnListDir = (path, _) => Task.FromResult<IReadOnlyList<ItemInfo>>(path == "/" ? [file] : []),
+            OnListVersions = (_, _) => Task.FromResult<IReadOnlyList<VersionInfo>>([new(1, 8192, "u-nguyen", DateTime.UtcNow, 2)]),
+            OnGetReplicationStatus = (_, ver, _) =>
+            {
+                var chunks = step == 0
+                    ? new[]
+                    {
+                        MakeChunk(0, "c-under", ReplicationHealth.UnderReplicated, 2),
+                        MakeChunk(1, "c-healthy", ReplicationHealth.Healthy, 3),
+                    }
+                    : new[]
+                    {
+                        MakeChunk(0, "c-under", ReplicationHealth.Healthy, 3),
+                        MakeChunk(1, "c-healthy", ReplicationHealth.Healthy, 3),
+                    };
+                return Task.FromResult(MakeRepResponse(file, ver, chunks));
+            }
+        };
+
+        using var vm = new RepairProgressViewModel(stub, initialFilterMode: RepairFilterMode.Everything);
+
+        await vm.LoadRepairProgressAsync();
+        Assert.Equal(2, vm.FilteredChunks.Count);
+        Assert.Contains(vm.FilteredChunks, c => c.ChunkId == "c-under" && c.Health == ReplicationHealth.UnderReplicated);
+        Assert.Contains(vm.FilteredChunks, c => c.ChunkId == "c-healthy" && c.Health == ReplicationHealth.Healthy);
+        Assert.All(vm.FilteredChunks, c =>
+        {
+            Assert.True(c.CanInspectFileReplication);
+            Assert.Equal("i-rep-1", c.PrimaryFileId);
+            Assert.Equal(1, c.PrimaryVersion);
+        });
+
+        step = 1;
+        await vm.LoadRepairProgressAsync();
+        Assert.Equal(2, vm.FilteredChunks.Count);
+        Assert.Single(vm.FilteredChunks, c => c.ChunkId == "c-under" && c.IsRestoredInSession);
+
+        var targetRow = vm.FilteredChunks[0];
+        vm.OpenChunkReplicationDetailsCommand.Execute(targetRow);
+        Assert.True(vm.IsReplicationStatusDialogOpen);
+        Assert.NotNull(vm.SelectedReplicationStatusVm);
+        Assert.Equal("i-rep-1", vm.SelectedReplicationStatusVm!.FileId);
+
+        vm.CloseReplicationDetailsCommand.Execute(null);
+        Assert.False(vm.IsReplicationStatusDialogOpen);
+        Assert.Null(vm.SelectedReplicationStatusVm);
+    }
+
     private sealed class StubRepairClient : IDfsClient
     {
         public int ClusterStatusCalls { get; private set; }

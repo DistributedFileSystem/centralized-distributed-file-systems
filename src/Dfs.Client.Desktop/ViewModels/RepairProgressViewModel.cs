@@ -63,6 +63,20 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
     private readonly Dictionary<string, int> _waveInitialAliveByChunkId = new(StringComparer.Ordinal);
     private readonly HashSet<string> _restoredInWaveIds = new(StringComparer.Ordinal);
     private int? _prevUnderReplicatedCount;
+    private ReplicationStatusViewModel? _selectedReplicationStatusVm;
+    private bool _isReplicationStatusDialogOpen;
+
+    public ReplicationStatusViewModel? SelectedReplicationStatusVm
+    {
+        get => _selectedReplicationStatusVm;
+        private set => SetProperty(ref _selectedReplicationStatusVm, value);
+    }
+
+    public bool IsReplicationStatusDialogOpen
+    {
+        get => _isReplicationStatusDialogOpen;
+        private set => SetProperty(ref _isReplicationStatusDialogOpen, value);
+    }
     private int? _prevRestoredCount;
     private int? _prevUnderAliveSum;
     private int _stagnantPollCount;
@@ -406,6 +420,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(IsOverReplicatedFilter));
                 OnPropertyChanged(nameof(IsRestoredFilter));
                 OnPropertyChanged(nameof(IsHealthyFilter));
+                OnPropertyChanged(nameof(IsEverythingFilter));
                 ApplyFilter();
             }
         }
@@ -417,6 +432,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
     public bool IsOverReplicatedFilter => _filterMode == RepairFilterMode.OverReplicated;
     public bool IsRestoredFilter => _filterMode == RepairFilterMode.Restored;
     public bool IsHealthyFilter => _filterMode == RepairFilterMode.Healthy;
+    public bool IsEverythingFilter => _filterMode == RepairFilterMode.Everything;
 
     public string SearchQuery
     {
@@ -433,14 +449,16 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
 
     public bool HasSearchQuery => !string.IsNullOrWhiteSpace(_searchQuery);
 
+    public string EverythingFilterText => $"Tất cả bản sao ({_totalUniqueChunksCount})";
     public string AllFilterText => $"Cần chú ý ({_allTrackedChunks.Count})";
     public string UnderReplicatedFilterText => $"Thiếu bản sao ({_underReplicatedChunksCount})";
     public string UnavailableFilterText => $"Không khả dụng ({_unavailableChunksCount})";
     public string OverReplicatedFilterText => $"Bản thừa ({_overReplicatedChunksCount})";
     public string RestoredFilterText => $"Đã phục hồi ({_sessionRestoredCount})";
-    public string HealthyFilterText => $"Khỏe mạnh ({_healthyChunksCount})";
+    public string HealthyFilterText => $"Đủ bản sao ({_healthyChunksCount})";
 
     public AsyncRelayCommand RefreshCommand { get; }
+    public ICommand FilterEverythingCommand { get; }
     public ICommand FilterAllCommand { get; }
     public ICommand FilterUnderReplicatedCommand { get; }
     public ICommand FilterUnavailableCommand { get; }
@@ -449,11 +467,14 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
     public ICommand FilterHealthyCommand { get; }
     public ICommand ClearSearchCommand { get; }
     public ICommand DismissErrorCommand { get; }
+    public ICommand OpenChunkReplicationDetailsCommand { get; }
+    public ICommand CloseReplicationDetailsCommand { get; }
 
     public RepairProgressViewModel(
         IDfsClient client,
         TimeSpan? pollInterval = null,
-        int stallThresholdPolls = DefaultStallThresholdPolls)
+        int stallThresholdPolls = DefaultStallThresholdPolls,
+        RepairFilterMode initialFilterMode = RepairFilterMode.All)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         if (pollInterval is { } interval && interval <= TimeSpan.Zero)
@@ -463,8 +484,10 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
 
         _pollInterval = pollInterval ?? DefaultAutoRefreshInterval;
         _stallThresholdPolls = stallThresholdPolls;
+        _filterMode = initialFilterMode;
 
         RefreshCommand = new AsyncRelayCommand(RefreshWithActiveSessionAsync, () => !IsLoading);
+        FilterEverythingCommand = new RelayCommand(() => FilterMode = RepairFilterMode.Everything);
         FilterAllCommand = new RelayCommand(() => FilterMode = RepairFilterMode.All);
         FilterUnderReplicatedCommand = new RelayCommand(() => FilterMode = RepairFilterMode.UnderReplicated);
         FilterUnavailableCommand = new RelayCommand(() => FilterMode = RepairFilterMode.Unavailable);
@@ -473,6 +496,32 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
         FilterHealthyCommand = new RelayCommand(() => FilterMode = RepairFilterMode.Healthy);
         ClearSearchCommand = new RelayCommand(() => SearchQuery = "");
         DismissErrorCommand = new RelayCommand(() => ErrorMessage = "");
+        OpenChunkReplicationDetailsCommand = new RelayCommand(param =>
+        {
+            if (param is not UiRepairChunkItem item || string.IsNullOrWhiteSpace(item.PrimaryFileId))
+                return;
+
+            var prev = SelectedReplicationStatusVm;
+            SelectedReplicationStatusVm = new ReplicationStatusViewModel(
+                _client,
+                item.PrimaryFileId,
+                item.FilePath,
+                item.PrimaryFileName ?? System.IO.Path.GetFileName(item.FilePath),
+                onClose: CloseReplicationDetails,
+                version: item.PrimaryVersion);
+            prev?.Dispose();
+            IsReplicationStatusDialogOpen = true;
+            _ = SelectedReplicationStatusVm.LoadAsync();
+        });
+        CloseReplicationDetailsCommand = new RelayCommand(CloseReplicationDetails);
+    }
+
+    private void CloseReplicationDetails()
+    {
+        IsReplicationStatusDialogOpen = false;
+        var current = SelectedReplicationStatusVm;
+        SelectedReplicationStatusVm = null;
+        current?.Dispose();
     }
 
     public async Task ActivateAsync()
@@ -771,7 +820,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
                         agg.UpdateLatest(chunk);
                     }
 
-                    agg.AddReference(file.Path, rep.Version);
+                    agg.AddReference(file.Id, file.Path, file.Name, rep.Version);
                 }
             }
         }
@@ -965,7 +1014,10 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
                 agg.Latest.Status,
                 isRestored,
                 aliveNodeIds,
-                deadNodeIds);
+                deadNodeIds,
+                agg.PrimaryFileId,
+                agg.PrimaryVersion,
+                agg.PrimaryFileName);
 
             if (agg.Latest.Status == ReplicationHealth.Healthy)
             {
@@ -1005,6 +1057,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
         State = nextState;
         LastUpdatedText = $"Cập nhật lúc {DateTime.Now:HH:mm:ss}";
 
+        OnPropertyChanged(nameof(EverythingFilterText));
         OnPropertyChanged(nameof(AllFilterText));
         OnPropertyChanged(nameof(OverallProgressText));
         ApplyFilter();
@@ -1042,6 +1095,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
         StatusMessage = "Giới hạn quyền truy cập.";
         State = RepairOverallState.PermissionLimited;
         LastUpdatedText = $"Cập nhật lúc {DateTime.Now:HH:mm:ss}";
+        OnPropertyChanged(nameof(EverythingFilterText));
         OnPropertyChanged(nameof(AllFilterText));
         OnPropertyChanged(nameof(OverallProgressText));
         OnPropertyChanged(nameof(IsEmptyChunks));
@@ -1052,6 +1106,8 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
         FilteredChunks.Clear();
         IEnumerable<UiRepairChunkItem> items = _filterMode switch
         {
+            RepairFilterMode.Everything => _allTrackedChunks.Concat(
+                _allHealthyChunks.Where(h => !h.IsRestoredInSession)),
             RepairFilterMode.UnderReplicated => _allTrackedChunks.Where(c => c.Health == ReplicationHealth.UnderReplicated),
             RepairFilterMode.Unavailable => _allTrackedChunks.Where(c => c.Health == ReplicationHealth.Unavailable),
             RepairFilterMode.OverReplicated => _allTrackedChunks.Where(c => c.Health == ReplicationHealth.OverReplicated),
@@ -1247,6 +1303,7 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
         _isActive = false;
         CancelCurrentSession();
         StopAutoRefreshLoop();
+        CloseReplicationDetails();
         _disposeCts.Cancel();
     }
 
@@ -1264,6 +1321,9 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
         private readonly SortedSet<int> _versions = [];
 
         public ChunkReplicationStatus Latest { get; private set; } = initial;
+        public string? PrimaryFileId { get; private set; }
+        public string? PrimaryFileName { get; private set; }
+        public int PrimaryVersion { get; private set; }
 
         public void UpdateLatest(ChunkReplicationStatus next)
         {
@@ -1274,10 +1334,16 @@ public sealed class RepairProgressViewModel : ViewModelBase, IDisposable
             }
         }
 
-        public void AddReference(string filePath, int version)
+        public void AddReference(string fileId, string filePath, string fileName, int version)
         {
             _paths.Add(filePath);
             _versions.Add(version);
+            if (PrimaryFileId is null || version >= PrimaryVersion)
+            {
+                PrimaryFileId = fileId;
+                PrimaryFileName = fileName;
+                PrimaryVersion = version;
+            }
         }
 
         public string GetFilePathSummary()

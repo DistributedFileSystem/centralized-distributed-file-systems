@@ -80,7 +80,8 @@ public sealed class UserShellViewModel : ViewModelBase, IDisposable
         bool isSystemAdmin = false,
         string roleBadgeText = "USER",
         bool canSwitchToAdmin = false,
-        Action? onSwitchToAdminShell = null)
+        Action? onSwitchToAdminShell = null,
+        bool? canInspectInfrastructure = null)
     {
         _client = client;
         CurrentUser = user;
@@ -90,7 +91,8 @@ public sealed class UserShellViewModel : ViewModelBase, IDisposable
         CanSwitchToAdmin = canSwitchToAdmin && onSwitchToAdminShell is not null;
         _onSwitchToAdminShell = onSwitchToAdminShell;
 
-        FileBrowserVm = new FileBrowserViewModel(_client, user, isSystemAdmin, onSwitchToAdminShell);
+        var inspectInfra = canInspectInfrastructure ?? (isSystemAdmin || canSwitchToAdmin);
+        FileBrowserVm = new FileBrowserViewModel(_client, user, isSystemAdmin, onSwitchToAdminShell, inspectInfra);
         TransferManagerVm = new TransferManagerViewModel(_client);
 
         FileBrowserVm.DownloadRequested = item =>

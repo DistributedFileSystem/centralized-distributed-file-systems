@@ -21,6 +21,7 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
     private readonly IDfsClient _client;
     private readonly UserRef? _currentUser;
     private readonly bool _isSystemAdmin;
+    private readonly bool _canInspectInfrastructure;
     private readonly Action? _onReturnToAdminPanel;
     private string _workspaceRootPath = "/";
     private string _workspaceRootLabel = "/";
@@ -238,11 +239,12 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public bool CanInspectInfrastructure => _canInspectInfrastructure;
     public bool HasSelection => _selectedItem != null;
     public bool CanDeleteOrRename => _selectedItem != null && !IsLoading && !IsViewingSharedRoot;
     public bool CanDownload => _selectedItem != null && !_selectedItem.IsFolder;
     public bool CanOpenVersionHistory => _selectedItem != null && !_selectedItem.IsFolder;
-    public bool CanOpenReplicationStatus => _selectedItem != null && !_selectedItem.IsFolder;
+    public bool CanOpenReplicationStatus => _canInspectInfrastructure && _selectedItem != null && !_selectedItem.IsFolder;
     public bool CanShare => _selectedItem != null && !IsLoading;
     public bool CanCreateFolderHere => !IsLoading && !IsViewingSharedRoot;
     public bool CanNavigateUp
@@ -614,11 +616,13 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
         IDfsClient client,
         UserRef? currentUser = null,
         bool isSystemAdmin = false,
-        Action? onReturnToAdminPanel = null)
+        Action? onReturnToAdminPanel = null,
+        bool canInspectInfrastructure = true)
     {
         _client = client;
         _currentUser = currentUser;
         _isSystemAdmin = isSystemAdmin;
+        _canInspectInfrastructure = canInspectInfrastructure;
         _onReturnToAdminPanel = onReturnToAdminPanel;
 
         // Initialize TreeView Root
@@ -705,7 +709,7 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
 
             var matchingItem = Items.FirstOrDefault(i =>
                 string.Equals(i.Path, node.FullPath, StringComparison.OrdinalIgnoreCase))
-                ?? new UiFileItem(new ItemInfo(node.FullPath, node.FullPath, node.Name, ItemKind.Folder, 0, _currentUser?.Id ?? "", 0, DateTime.UtcNow));
+                ?? new UiFileItem(new ItemInfo(node.FullPath, node.FullPath, node.Name, ItemKind.Folder, 0, _currentUser?.Id ?? "", 0, DateTime.UtcNow), showAdminInspectOptions: _canInspectInfrastructure);
 
             SelectedItem = matchingItem;
             DeletePromptMessage = $"Bạn có chắc chắn muốn xóa thư mục '{node.Name}' ({node.FullPath}) vĩnh viễn không?";
@@ -799,6 +803,7 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
 
         OpenReplicationStatusDialogCommand = new RelayCommand(param =>
         {
+            if (!_canInspectInfrastructure) return;
             var target = param as UiFileItem ?? SelectedItem;
             if (target == null || target.IsFolder) return;
 
@@ -931,7 +936,7 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
             var sharedRoot = new UiDirectoryNode("Được chia sẻ", "__shared__") { IsExpanded = true };
             foreach (var entry in shared.OrderByDescending(s => s.Item.Kind == ItemKind.Folder).ThenBy(s => s.Item.Name))
             {
-                Items.Add(new UiFileItem(entry.Item, $"{entry.OwnerUsername} ({entry.RoleName})"));
+                Items.Add(new UiFileItem(entry.Item, $"{entry.OwnerUsername} ({entry.RoleName})", _canInspectInfrastructure));
                 if (entry.Item.Kind == ItemKind.Folder)
                 {
                     sharedRoot.Children.Add(new UiDirectoryNode($"{entry.Item.Name} ({entry.RoleName})", entry.Item.Path));
@@ -1292,7 +1297,7 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
             ownerDisplay = $"{_currentUser.Username} (Bạn)";
         }
 
-        return new UiFileItem(item, ownerDisplay);
+        return new UiFileItem(item, ownerDisplay, _canInspectInfrastructure);
     }
 
     private bool IsWorkspaceRoot(string? path)
@@ -1596,7 +1601,7 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
                     ModifiedAt: DateTime.UtcNow);
             }
 
-            Items.Insert(0, new UiFileItem(created));
+            Items.Insert(0, new UiFileItem(created, showAdminInspectOptions: _canInspectInfrastructure));
             AddFolderToTree(folderPath, folderName);
             ShowNotification($"Đã tạo thư mục '{folderName}' thành công.", isError: false);
             StatusText = $"Đã tạo thư mục: {folderPath}";
@@ -1671,7 +1676,7 @@ public sealed class FileBrowserViewModel : ViewModelBase, IDisposable
             var index = Items.IndexOf(targetItem);
             if (index >= 0)
             {
-                Items[index] = new UiFileItem(renamed);
+                Items[index] = new UiFileItem(renamed, showAdminInspectOptions: _canInspectInfrastructure);
                 SelectedItem = Items[index];
             }
 

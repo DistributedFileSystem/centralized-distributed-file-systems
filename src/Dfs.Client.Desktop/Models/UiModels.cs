@@ -68,6 +68,8 @@ public sealed class UiFileItem
     private readonly string? _ownerDisplayOverride;
 
     public ItemInfo Raw { get; }
+    public bool ShowAdminInspectOptions { get; }
+    public bool ShowAdminFileInspectMenu => ShowAdminInspectOptions && !IsFolder;
     public string Name => Raw.Name;
     public string Path => Raw.Path;
     public bool IsFolder => Raw.Kind == ItemKind.Folder;
@@ -97,10 +99,11 @@ public sealed class UiFileItem
     public string OwnerString => _ownerDisplayOverride ?? Raw.OwnerId;
     public string ModifiedString => Raw.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
-    public UiFileItem(ItemInfo raw, string? ownerDisplayOverride = null)
+    public UiFileItem(ItemInfo raw, string? ownerDisplayOverride = null, bool showAdminInspectOptions = true)
     {
         Raw = raw;
         _ownerDisplayOverride = string.IsNullOrWhiteSpace(ownerDisplayOverride) ? null : ownerDisplayOverride;
+        ShowAdminInspectOptions = showAdminInspectOptions;
     }
 
     private static string FormatBytes(long bytes)

@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using Dfs.MetadataServer.Config;
 using Dfs.MetadataServer.Hosting;
+using Dfs.MetadataServer.Security;
 using Dfs.MetadataServer.Store;
 using Dfs.Shared.Framing;
 using Dfs.Shared.Messages;
@@ -15,6 +16,8 @@ public sealed class MetadataServerClusterTests : IAsyncDisposable
     private readonly TestTimeProvider _time;
     private readonly MetadataStore _store;
     private MetadataServerHost? _host;
+
+    private string SignNodeToken(string nodeId, TimeProvider? time = null) => new DataTokenVerifier(_config.TokenKey, time ?? _time).CreateNodeToken(nodeId);
 
     public MetadataServerClusterTests()
     {
@@ -72,7 +75,8 @@ public sealed class MetadataServerClusterTests : IAsyncDisposable
                 "ds-1",
                 "192.168.10.13:7001",
                 100L * 1024 * 1024 * 1024,
-                80L * 1024 * 1024 * 1024);
+                80L * 1024 * 1024 * 1024,
+                SignNodeToken("ds-1"));
 
             await FrameCodec.WriteMessageAsync(stream, MessageType.Register, register);
             var response = await FrameCodec.ReadMessageAsync<RegisterResponse>(stream, MessageType.RegisterResponse);
@@ -101,12 +105,12 @@ public sealed class MetadataServerClusterTests : IAsyncDisposable
         using (client)
         await using (stream)
         {
-            var reg1 = new Register(Guid.NewGuid().ToString("D"), "ds-1", "192.168.10.13:7001", 100, 80);
+            var reg1 = new Register(Guid.NewGuid().ToString("D"), "ds-1", "192.168.10.13:7001", 100, 80, SignNodeToken("ds-1"));
             await FrameCodec.WriteMessageAsync(stream, MessageType.Register, reg1);
             await FrameCodec.ReadMessageAsync<RegisterResponse>(stream, MessageType.RegisterResponse);
 
             // Re-register with new address
-            var reg2 = new Register(Guid.NewGuid().ToString("D"), "ds-1", "192.168.10.99:7001", 200, 150);
+            var reg2 = new Register(Guid.NewGuid().ToString("D"), "ds-1", "192.168.10.99:7001", 200, 150, SignNodeToken("ds-1"));
             await FrameCodec.WriteMessageAsync(stream, MessageType.Register, reg2);
             await FrameCodec.ReadMessageAsync<RegisterResponse>(stream, MessageType.RegisterResponse);
 
@@ -128,13 +132,13 @@ public sealed class MetadataServerClusterTests : IAsyncDisposable
         using (client)
         await using (stream)
         {
-            var reg = new Register(Guid.NewGuid().ToString("D"), "ds-1", "127.0.0.1:7001", 1000, 800);
+            var reg = new Register(Guid.NewGuid().ToString("D"), "ds-1", "127.0.0.1:7001", 1000, 800, SignNodeToken("ds-1"));
             await FrameCodec.WriteMessageAsync(stream, MessageType.Register, reg);
             await FrameCodec.ReadMessageAsync<RegisterResponse>(stream, MessageType.RegisterResponse);
 
             _time.Advance(TimeSpan.FromSeconds(3));
 
-            var hb = new Heartbeat(Guid.NewGuid().ToString("D"), "ds-1", FreeBytes: 750, ChunkCount: 25);
+            var hb = new Heartbeat(Guid.NewGuid().ToString("D"), "ds-1", FreeBytes: 750, ChunkCount: 25, Token: SignNodeToken("ds-1"));
             await FrameCodec.WriteMessageAsync(stream, MessageType.Heartbeat, hb);
             var response = await FrameCodec.ReadMessageAsync<HeartbeatResponse>(stream, MessageType.HeartbeatResponse);
 
@@ -158,7 +162,7 @@ public sealed class MetadataServerClusterTests : IAsyncDisposable
         using (client)
         await using (stream)
         {
-            var hb = new Heartbeat(Guid.NewGuid().ToString("D"), "ds-unregistered", 100, 5);
+            var hb = new Heartbeat(Guid.NewGuid().ToString("D"), "ds-unregistered", 100, 5, SignNodeToken("ds-unregistered"));
             await FrameCodec.WriteMessageAsync(stream, MessageType.Heartbeat, hb);
 
             var ex = await Assert.ThrowsAsync<DfsException>(() =>
@@ -176,7 +180,7 @@ public sealed class MetadataServerClusterTests : IAsyncDisposable
         using (client)
         await using (stream)
         {
-            var reg = new Register(Guid.NewGuid().ToString("D"), "ds-1", "127.0.0.1:7001", 1000, 800);
+            var reg = new Register(Guid.NewGuid().ToString("D"), "ds-1", "127.0.0.1:7001", 1000, 800, SignNodeToken("ds-1"));
             await FrameCodec.WriteMessageAsync(stream, MessageType.Register, reg);
             await FrameCodec.ReadMessageAsync<RegisterResponse>(stream, MessageType.RegisterResponse);
 
@@ -199,7 +203,7 @@ public sealed class MetadataServerClusterTests : IAsyncDisposable
             Assert.Equal(DataServerStatus.Dead, servers[0].Status);
 
             // Now send a heartbeat -> recovers back to Alive!
-            var hb = new Heartbeat(Guid.NewGuid().ToString("D"), "ds-1", 700, 10);
+            var hb = new Heartbeat(Guid.NewGuid().ToString("D"), "ds-1", 700, 10, SignNodeToken("ds-1"));
             await FrameCodec.WriteMessageAsync(stream, MessageType.Heartbeat, hb);
             await FrameCodec.ReadMessageAsync<HeartbeatResponse>(stream, MessageType.HeartbeatResponse);
 
@@ -220,7 +224,7 @@ public sealed class MetadataServerClusterTests : IAsyncDisposable
         using (client)
         await using (stream)
         {
-            var reg = new Register(Guid.NewGuid().ToString("D"), "ds-sub", "127.0.0.1:7002", 2000, 1500);
+            var reg = new Register(Guid.NewGuid().ToString("D"), "ds-sub", "127.0.0.1:7002", 2000, 1500, SignNodeToken("ds-sub", subsecondTime));
             await FrameCodec.WriteMessageAsync(stream, MessageType.Register, reg);
             await FrameCodec.ReadMessageAsync<RegisterResponse>(stream, MessageType.RegisterResponse);
 
@@ -256,7 +260,7 @@ public sealed class MetadataServerClusterTests : IAsyncDisposable
         await using (stream)
         {
             // Register a data server
-            var reg = new Register(Guid.NewGuid().ToString("D"), "ds-1", "127.0.0.1:7001", 1000, 800);
+            var reg = new Register(Guid.NewGuid().ToString("D"), "ds-1", "127.0.0.1:7001", 1000, 800, SignNodeToken("ds-1"));
             await FrameCodec.WriteMessageAsync(stream, MessageType.Register, reg);
             await FrameCodec.ReadMessageAsync<RegisterResponse>(stream, MessageType.RegisterResponse);
 

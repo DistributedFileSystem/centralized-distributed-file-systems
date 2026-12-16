@@ -73,8 +73,7 @@ public sealed class RoleEditorTests : IAsyncDisposable
 
         Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
             () => reader.CreateRoleAsync("Denied", RoleScope.Item, [Permission.FileRead]))).Code);
-        Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
-            () => reader.ListRolesAsync())).Code);
+        Assert.All(await reader.ListRolesAsync(), r => Assert.Equal(RoleScope.Item, r.Scope));
         Assert.Equal(ErrorCode.Forbidden, (await Assert.ThrowsAsync<DfsException>(
             () => reader.UpdateRoleAsync(role.Id, [Permission.ItemList]))).Code);
 

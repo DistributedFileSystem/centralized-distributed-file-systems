@@ -9,6 +9,7 @@ public class MetadataContractTests
         "CreateGroup", "DeleteGroup", "SetGroupMember", "CreateRole", "UpdateRole", "SetGrant", "RevokeGrant", "BeginUpload",
         "CommitUpload", "AbortUpload", "CreateSession", "DeleteSession", "RegisterDataServer", "UpdateHeartbeat",
         "RemoveExcessReplica", "AddChunkLocation", "RecordAudit",
+        "CreateOrganization", "DeleteOrganization", "SetOrganizationMember", "SetWorkspaceQuota", "MarkDataServersDead",
     };
 
     public static IEnumerable<object[]> Commands() => CommandNames.Select(n => new object[] { n });

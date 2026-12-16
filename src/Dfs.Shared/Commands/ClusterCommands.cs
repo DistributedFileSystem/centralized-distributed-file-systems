@@ -1,3 +1,5 @@
+using Dfs.Shared.Messages;
+
 namespace Dfs.Shared.Commands;
 
 /// <summary>Register a Data Server or update its address.</summary>
@@ -27,3 +29,8 @@ public sealed record RemoveExcessReplica(string NodeId, string ChunkId, int Repl
 /// <param name="ChunkId">Id of the repaired chunk.</param>
 /// <param name="At">UTC time decided before logging.</param>
 public sealed record AddChunkLocation(string NodeId, string ChunkId, DateTime At) : IMetadataCommand;
+
+/// <summary>Marks one or more data servers as Dead deterministically through consensus.</summary>
+/// <param name="NodeIds">Data server node ids to mark dead.</param>
+/// <param name="At">UTC timestamp when the servers were marked dead.</param>
+public sealed record MarkDataServersDead(ValueList<string> NodeIds, DateTime At) : IMetadataCommand;

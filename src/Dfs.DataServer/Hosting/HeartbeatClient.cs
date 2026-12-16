@@ -5,6 +5,7 @@ using Dfs.DataServer.Config;
 using Dfs.DataServer.Storage;
 using Dfs.Shared.Framing;
 using Dfs.Shared.Messages;
+using Dfs.Shared.Security;
 
 namespace Dfs.DataServer.Hosting;
 
@@ -20,6 +21,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _reconnectDelay;
     private readonly TimeSpan _requestTimeout;
+    private readonly DataTokenVerifier _tokenHelper;
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
     private string? _preferredEndpoint;
@@ -45,6 +47,7 @@ public sealed class HeartbeatClient : IAsyncDisposable
         _timeProvider = timeProvider ?? TimeProvider.System;
         _reconnectDelay = reconnectDelay ?? TimeSpan.FromSeconds(1);
         _requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(5);
+        _tokenHelper = new DataTokenVerifier(config.TokenKey, _timeProvider);
     }
 
     /// <summary>
@@ -265,7 +268,8 @@ public sealed class HeartbeatClient : IAsyncDisposable
                 Guid.NewGuid().ToString("D"),
                 _config.NodeId,
                 currentFree,
-                chunkCount);
+                chunkCount,
+                _tokenHelper.CreateNodeToken(_config.NodeId));
 
             using var hbCts = CreateTimeoutCts(cancellationToken);
             try
@@ -304,7 +308,8 @@ public sealed class HeartbeatClient : IAsyncDisposable
         var report = new ChunkReport(
             Guid.NewGuid().ToString("D"),
             _config.NodeId,
-            new ValueList<ChunkInfo>(reported));
+            new ValueList<ChunkInfo>(reported),
+            _tokenHelper.CreateNodeToken(_config.NodeId));
 
         await FrameCodec.WriteMessageAsync(stream, MessageType.ChunkReport, report, reportCts.Token).ConfigureAwait(false);
         var response = await FrameCodec.ReadMessageAsync<ChunkReportResponse>(stream, MessageType.ChunkReportResponse, reportCts.Token).ConfigureAwait(false)
@@ -326,7 +331,8 @@ public sealed class HeartbeatClient : IAsyncDisposable
             _config.NodeId,
             _config.AdvertiseAddress,
             capacity,
-            free);
+            free,
+            _tokenHelper.CreateNodeToken(_config.NodeId));
 
         await FrameCodec.WriteMessageAsync(stream, MessageType.Register, register, cancellationToken).ConfigureAwait(false);
         return await FrameCodec.ReadMessageAsync<RegisterResponse>(stream, MessageType.RegisterResponse, cancellationToken).ConfigureAwait(false)

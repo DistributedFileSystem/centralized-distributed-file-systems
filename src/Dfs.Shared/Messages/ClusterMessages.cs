@@ -6,7 +6,8 @@ namespace Dfs.Shared.Messages;
 /// <param name="Address">ADVERTISE_HOST:PORT of the Data Server.</param>
 /// <param name="CapacityBytes">Total capacity in bytes.</param>
 /// <param name="FreeBytes">Free bytes.</param>
-public sealed record Register(string RequestId, string NodeId, string Address, long CapacityBytes, long FreeBytes);
+/// <param name="Token">Signed data-server cluster authentication token.</param>
+public sealed record Register(string RequestId, string NodeId, string Address, long CapacityBytes, long FreeBytes, string? Token = null);
 
 /// <summary>Response to <see cref="Register"/> (0xD0).</summary>
 /// <param name="RequestId">Correlation id of the request.</param>
@@ -18,7 +19,8 @@ public sealed record RegisterResponse(string RequestId, int HeartbeatIntervalSec
 /// <param name="NodeId">Id of the Data Server.</param>
 /// <param name="FreeBytes">Free bytes.</param>
 /// <param name="ChunkCount">Number of chunks stored.</param>
-public sealed record Heartbeat(string RequestId, string NodeId, long FreeBytes, int ChunkCount);
+/// <param name="Token">Signed data-server cluster authentication token.</param>
+public sealed record Heartbeat(string RequestId, string NodeId, long FreeBytes, int ChunkCount, string? Token = null);
 
 /// <summary>Response to <see cref="Heartbeat"/> (0xD1).</summary>
 /// <param name="RequestId">Correlation id of the request.</param>
@@ -28,7 +30,8 @@ public sealed record HeartbeatResponse(string RequestId);
 /// <param name="RequestId">Correlation id (GUID string).</param>
 /// <param name="NodeId">Id of the Data Server.</param>
 /// <param name="Chunks">Chunks held.</param>
-public sealed record ChunkReport(string RequestId, string NodeId, ValueList<ChunkInfo> Chunks);
+/// <param name="Token">Signed data-server cluster authentication token.</param>
+public sealed record ChunkReport(string RequestId, string NodeId, ValueList<ChunkInfo> Chunks, string? Token = null);
 
 /// <summary>Response to <see cref="ChunkReport"/> (0xD2).</summary>
 /// <param name="RequestId">Correlation id of the request.</param>

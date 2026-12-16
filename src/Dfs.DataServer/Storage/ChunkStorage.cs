@@ -228,10 +228,13 @@ public sealed class ChunkStorage : IChunkStorage, IDisposable
                     }
                 }
 
-                using var cmd = _db.CreateCommand();
-                cmd.CommandText = "DELETE FROM chunks WHERE chunk_id = $id";
-                cmd.Parameters.AddWithValue("$id", chunkId);
-                cmd.ExecuteNonQuery();
+                if (!File.Exists(finalPath))
+                {
+                    using var cmd = _db.CreateCommand();
+                    cmd.CommandText = "DELETE FROM chunks WHERE chunk_id = $id";
+                    cmd.Parameters.AddWithValue("$id", chunkId);
+                    cmd.ExecuteNonQuery();
+                }
             }
         }
 
@@ -272,9 +275,18 @@ public sealed class ChunkStorage : IChunkStorage, IDisposable
             free = 80L * 1024 * 1024 * 1024;
         }
 
-        if (_configuredCapacity > 0 && free > _configuredCapacity)
+        if (_configuredCapacity > 0)
         {
-            free = _configuredCapacity;
+            long usedBytes;
+            lock (_dbLock)
+            {
+                using var cmd = _db.CreateCommand();
+                cmd.CommandText = "SELECT COALESCE(SUM(size), 0) FROM chunks";
+                usedBytes = Convert.ToInt64(cmd.ExecuteScalar() ?? 0L);
+            }
+
+            var remainingConfigured = Math.Max(0L, _configuredCapacity - usedBytes);
+            free = Math.Min(free, remainingConfigured);
         }
 
         return Task.FromResult(free);

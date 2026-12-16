@@ -14,12 +14,18 @@ namespace Dfs.MetadataServer.Hosting;
 /// </summary>
 public sealed class ChunkGarbageCollector : IAsyncDisposable
 {
+    /// <summary>Default maximum number of retry attempts per (server, chunk) before dropping.</summary>
+    public const int DefaultMaxRetries = 5;
+
     private readonly Func<bool> _isLeader;
     private readonly Func<string, bool>? _isChunkLive;
+    private readonly Func<string, string, bool>? _isReplicaLive;
     private readonly TimeSpan _requestTimeout;
+    private readonly int _maxRetries;
     private readonly string? _tlsCaCertificatePath;
     private readonly DataTokenSigner? _tokenSigner;
     private readonly Dictionary<string, HashSet<string>> _pending = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _retryCounts = new(StringComparer.Ordinal);
     private readonly object _pendingLock = new();
     private readonly SemaphoreSlim _signal = new(0, 1);
     private readonly SemaphoreSlim _flushGate = new(1, 1);
@@ -38,13 +44,29 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
         Func<string, bool>? isChunkLive = null,
         TimeSpan? requestTimeout = null,
         string? tlsCaCertificatePath = null,
-        DataTokenSigner? tokenSigner = null)
+        DataTokenSigner? tokenSigner = null,
+        Func<string, string, bool>? isReplicaLive = null,
+        int maxRetries = DefaultMaxRetries)
     {
         _isLeader = isLeader ?? throw new ArgumentNullException(nameof(isLeader));
         _isChunkLive = isChunkLive;
+        _isReplicaLive = isReplicaLive;
         _requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(3);
+        _maxRetries = Math.Max(0, maxRetries);
         _tokenSigner = tokenSigner;
         _tlsCaCertificatePath = tlsCaCertificatePath;
+    }
+
+    /// <summary>Returns the total number of pending (server, chunk) delete entries queued for GC.</summary>
+    public int PendingCount
+    {
+        get
+        {
+            lock (_pendingLock)
+            {
+                return _pending.Values.Sum(s => s.Count);
+            }
+        }
     }
 
     /// <summary>Starts the background GC loop.</summary>
@@ -195,7 +217,10 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
                 var chunkIds = new List<string>(candidates.Count);
                 foreach (var chunkId in candidates)
                 {
-                    if (_isChunkLive?.Invoke(chunkId) != true)
+                    var isLive = _isReplicaLive is not null
+                        ? _isReplicaLive(serverAddress, chunkId)
+                        : _isChunkLive?.Invoke(chunkId) == true;
+                    if (!isLive)
                     {
                         chunkIds.Add(chunkId);
                     }
@@ -214,6 +239,13 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
                 try
                 {
                     totalDeleted += await SendDeleteChunkAsync(serverAddress, chunkIds, cancellationToken).ConfigureAwait(false);
+                    lock (_pendingLock)
+                    {
+                        foreach (var chunkId in chunkIds)
+                        {
+                            _retryCounts.Remove($"{serverAddress.ToLowerInvariant()}\0{chunkId}");
+                        }
+                    }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -221,7 +253,29 @@ public sealed class ChunkGarbageCollector : IAsyncDisposable
                 }
                 catch (Exception)
                 {
-                    // Data Server may be temporarily offline; ChunkReport on reconnect/restart will clean up remaining chunks.
+                    // Re-queue failed deletes up to _maxRetries so transient Data Server outages do not leak orphans.
+                    lock (_pendingLock)
+                    {
+                        foreach (var chunkId in chunkIds)
+                        {
+                            var key = $"{serverAddress.ToLowerInvariant()}\0{chunkId}";
+                            var attempts = _retryCounts.GetValueOrDefault(key, 0) + 1;
+                            if (attempts <= _maxRetries)
+                            {
+                                _retryCounts[key] = attempts;
+                                if (!_pending.TryGetValue(serverAddress, out var set))
+                                {
+                                    set = new HashSet<string>(StringComparer.Ordinal);
+                                    _pending[serverAddress] = set;
+                                }
+                                set.Add(chunkId);
+                            }
+                            else
+                            {
+                                _retryCounts.Remove(key);
+                            }
+                        }
+                    }
                 }
             }
 

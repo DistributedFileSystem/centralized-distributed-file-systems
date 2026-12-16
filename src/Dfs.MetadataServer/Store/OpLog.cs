@@ -55,6 +55,7 @@ internal sealed class OpLog
         ["UpdateHeartbeat"] = typeof(UpdateHeartbeat),
         ["RemoveExcessReplica"] = typeof(RemoveExcessReplica),
         ["AddChunkLocation"] = typeof(AddChunkLocation),
+        ["RemoveChunkLocation"] = typeof(RemoveChunkLocation),
         ["BeginUpload"] = typeof(CommandBeginUpload),
         ["CommitUpload"] = typeof(CommandCommitUpload),
         ["AbortUpload"] = typeof(CommandAbortUpload),

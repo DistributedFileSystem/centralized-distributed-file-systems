@@ -30,6 +30,12 @@ public sealed record RemoveExcessReplica(string NodeId, string ChunkId, int Repl
 /// <param name="At">UTC time decided before logging.</param>
 public sealed record AddChunkLocation(string NodeId, string ChunkId, DateTime At) : IMetadataCommand;
 
+/// <summary>Remove a stale or corrupted chunk replica location deterministically.</summary>
+/// <param name="NodeId">Id of the Data Server no longer holding the replica.</param>
+/// <param name="ChunkId">Id of the chunk.</param>
+/// <param name="At">UTC time decided before logging.</param>
+public sealed record RemoveChunkLocation(string NodeId, string ChunkId, DateTime At) : IMetadataCommand;
+
 /// <summary>Marks one or more data servers as Dead deterministically through consensus.</summary>
 /// <param name="NodeIds">Data server node ids to mark dead.</param>
 /// <param name="At">UTC timestamp when the servers were marked dead.</param>

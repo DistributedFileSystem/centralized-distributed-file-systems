@@ -31,6 +31,8 @@ public sealed class TransferHandler
     private readonly int _replicationFactor;
     private readonly bool _allowSameHostReplicas;
     private readonly ChunkGarbageCollector? _garbageCollector;
+    private readonly Action? _onRepairNeeded;
+    private readonly Func<IReadOnlyDictionary<string, long>>? _getInFlightReservedBytesByServer;
 
     /// <summary>
     /// Initializes a new instance of <see cref="TransferHandler"/>.
@@ -45,7 +47,9 @@ public sealed class TransferHandler
         int keepVersions = 5,
         ChunkGarbageCollector? garbageCollector = null,
         int replicationFactor = Dfs.MetadataServer.Config.MetadataServerConfig.DefaultReplicationFactor,
-        bool allowSameHostReplicas = Dfs.MetadataServer.Config.MetadataServerConfig.DefaultAllowSameHostReplicas)
+        bool allowSameHostReplicas = Dfs.MetadataServer.Config.MetadataServerConfig.DefaultAllowSameHostReplicas,
+        Action? onRepairNeeded = null,
+        Func<IReadOnlyDictionary<string, long>>? getInFlightReservedBytesByServer = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _tokenSigner = tokenSigner ?? throw new ArgumentNullException(nameof(tokenSigner));
@@ -58,6 +62,8 @@ public sealed class TransferHandler
         _replicationFactor = replicationFactor;
         _allowSameHostReplicas = allowSameHostReplicas;
         _garbageCollector = garbageCollector;
+        _onRepairNeeded = onRepairNeeded;
+        _getInFlightReservedBytesByServer = getInFlightReservedBytesByServer;
     }
 
     /// <summary>Returns true when the message type is handled by this handler.</summary>
@@ -132,11 +138,39 @@ public sealed class TransferHandler
         if (!chunks.Any(chunk => chunk.ChunkId == request.ChunkId && chunk.Servers.Contains(request.Server)))
             throw new DfsException(ErrorCode.BadRequest, "Reported replica is not part of the file version.");
 
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         var result = await _store.SubmitAsync(new RecordAudit(userId, nameof(MessageType.ReportBadReplica),
             $"{request.ChunkId}@{request.Server}:{request.Reason}", true,
-            _timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false);
+            now), cancellationToken).ConfigureAwait(false);
         if (!result.Success)
             throw new DfsException(result.Error ?? ErrorCode.Internal, result.Message ?? "Failed to record replica report.", result.Details);
+
+        if (string.Equals(request.Reason, "ChecksumMismatch", StringComparison.Ordinal))
+        {
+            var allServers = await _store.ListDataServersAsync(cancellationToken).ConfigureAwait(false);
+            var badNode = allServers.FirstOrDefault(s =>
+                string.Equals(s.Address, request.Server, StringComparison.OrdinalIgnoreCase));
+            var aliveAddresses = new HashSet<string>(
+                allServers.Where(s => s.Status == DataServerStatus.Alive).Select(s => s.Address),
+                StringComparer.OrdinalIgnoreCase);
+            var reportedChunk = chunks.First(c => c.ChunkId == request.ChunkId);
+            var hasOtherAliveReplica = reportedChunk.Servers.Any(addr =>
+                !string.Equals(addr, request.Server, StringComparison.OrdinalIgnoreCase) &&
+                aliveAddresses.Contains(addr));
+
+            if (badNode is not null && hasOtherAliveReplica)
+            {
+                var removeResult = await _store.SubmitAsync(
+                    new RemoveChunkLocation(badNode.NodeId, request.ChunkId, now),
+                    cancellationToken).ConfigureAwait(false);
+                if (removeResult.Success)
+                {
+                    _garbageCollector?.Enqueue(request.Server, request.ChunkId);
+                    _onRepairNeeded?.Invoke();
+                }
+            }
+        }
+
         return new ReportBadReplicaResponse(request.RequestId);
     }
 
@@ -233,6 +267,18 @@ public sealed class TransferHandler
 
         var chunkCount = request.Size == 0 ? 0 : (int)Math.Ceiling((double)request.Size / _defaultChunkSize);
         var serverFreeMap = aliveServers.ToDictionary(s => s.Address, s => s.FreeBytes, StringComparer.OrdinalIgnoreCase);
+        var reservedByServer = _getInFlightReservedBytesByServer?.Invoke()
+            ?? (_store is Dfs.MetadataServer.Store.MetadataStore concreteStore ? concreteStore.GetInFlightReservedBytesByServer() : null);
+        if (reservedByServer is not null)
+        {
+            foreach (var (serverAddress, reservedBytes) in reservedByServer)
+            {
+                if (serverFreeMap.TryGetValue(serverAddress, out var free))
+                {
+                    serverFreeMap[serverAddress] = Math.Max(0L, free - reservedBytes);
+                }
+            }
+        }
 
         var plannedChunks = new List<PlannedChunk>(chunkCount);
         var uploadChunks = new List<UploadChunk>(chunkCount);

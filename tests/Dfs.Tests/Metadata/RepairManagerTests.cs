@@ -175,7 +175,7 @@ public sealed class RepairManagerTests : IAsyncDisposable
 
         var repaired = await manager.RepairOnceAsync();
 
-        Assert.Equal(3, repaired);
+        Assert.Equal(5, repaired);
         Assert.InRange(maxObserved, 1, 2);
         // Both 1-replica chunks must be dispatched before the 2-replica chunk
         Assert.Equal(new[] { "c-one-a", "c-one-b" }, dispatchOrder.Take(2).OrderBy(x => x).ToArray());

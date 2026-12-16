@@ -19,6 +19,9 @@ public sealed class RepairManager : IAsyncDisposable
     /// <summary>Default maximum number of concurrent <see cref="CopyChunk"/> operations.</summary>
     public const int DefaultMaxConcurrentRepairs = 2;
 
+    /// <summary>Default timeout for a single <see cref="CopyChunk"/> RPC (must exceed DataServer copy timeout).</summary>
+    public static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(30);
+
     private readonly IMetadataStore _store;
     private readonly DataTokenSigner _tokenSigner;
     private readonly Func<bool> _isLeader;
@@ -38,6 +41,9 @@ public sealed class RepairManager : IAsyncDisposable
     private Task? _loopTask;
 
     /// <summary>Initializes a new instance of <see cref="RepairManager"/>.</summary>
+    /// <summary>Configured timeout for each CopyChunk RPC.</summary>
+    public TimeSpan RequestTimeout => _requestTimeout;
+
     public RepairManager(
         IMetadataStore store,
         DataTokenSigner tokenSigner,
@@ -63,7 +69,7 @@ public sealed class RepairManager : IAsyncDisposable
         _allowSameHostReplicas = allowSameHostReplicas;
         _maxConcurrentRepairs = maxConcurrentRepairs;
         _scanInterval = scanInterval ?? TimeSpan.FromSeconds(5);
-        _requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(15);
+        _requestTimeout = requestTimeout ?? DefaultRequestTimeout;
         _tlsCaCertificatePath = tlsCaCertificatePath;
         _sendCopyChunk = sendCopyChunk ?? SendCopyChunkAsync;
     }
@@ -158,18 +164,17 @@ public sealed class RepairManager : IAsyncDisposable
 
             var plannedJobs = new List<(RepairCandidateChunk Chunk, DataServerInfo Source, DataServerInfo Target)>();
 
-            // Candidates are already ordered by AliveServerIds.Count ASC (1-replica chunks first).
+            // Plan across rounds so 1-replica chunks are prioritized first while still planning
+            // multiple distinct target replicas for severely under-replicated chunks in a single pass.
+            var states = new List<(RepairCandidateChunk Chunk, DataServerInfo Source, HashSet<string> OccupiedDomains, HashSet<string> AssignedNodes, int RemainingNeeded)>();
             foreach (var chunk in candidates)
             {
-                if (!_isLeader())
-                {
-                    break;
-                }
-
                 DataServerInfo? source = null;
                 var occupiedDomains = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var assignedNodes = new HashSet<string>(chunk.AllServerIds, StringComparer.Ordinal);
                 foreach (var aliveId in chunk.AliveServerIds)
                 {
+                    assignedNodes.Add(aliveId);
                     if (serversById.TryGetValue(aliveId, out var aliveServer) &&
                         aliveServer.Status == DataServerStatus.Alive)
                     {
@@ -182,32 +187,60 @@ public sealed class RepairManager : IAsyncDisposable
                     }
                 }
 
-                if (source is null)
+                var needed = _replicationFactor - chunk.AliveServerIds.Count;
+                if (source is not null && needed > 0)
                 {
-                    continue;
+                    states.Add((chunk, source, occupiedDomains, assignedNodes, needed));
                 }
+            }
 
-                var target = aliveServers
-                    .Where(s => !chunk.AllServerIds.Contains(s.NodeId, StringComparer.Ordinal) &&
-                                !chunk.AliveServerIds.Contains(s.NodeId, StringComparer.Ordinal) &&
-                                remainingFreeBytes.GetValueOrDefault(s.NodeId, 0L) >= chunk.Size)
-                    .Where(s =>
+            var progress = true;
+            while (progress && _isLeader())
+            {
+                progress = false;
+                for (var i = 0; i < states.Count; i++)
+                {
+                    if (!_isLeader())
                     {
-                        var domain = ChunkPlacement.GetPlacementDomain(s.Address, _allowSameHostReplicas);
-                        return !string.IsNullOrEmpty(domain) && !occupiedDomains.Contains(domain);
-                    })
-                    .OrderByDescending(s => remainingFreeBytes.GetValueOrDefault(s.NodeId, 0L))
-                    .ThenBy(s => s.Address, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(s => s.NodeId, StringComparer.Ordinal)
-                    .FirstOrDefault();
+                        break;
+                    }
 
-                if (target is null)
-                {
-                    continue;
+                    var st = states[i];
+                    if (st.RemainingNeeded <= 0)
+                    {
+                        continue;
+                    }
+
+                    var target = aliveServers
+                        .Where(s => !st.AssignedNodes.Contains(s.NodeId) &&
+                                    remainingFreeBytes.GetValueOrDefault(s.NodeId, 0L) >= st.Chunk.Size)
+                        .Where(s =>
+                        {
+                            var domain = ChunkPlacement.GetPlacementDomain(s.Address, _allowSameHostReplicas);
+                            return !string.IsNullOrEmpty(domain) && !st.OccupiedDomains.Contains(domain);
+                        })
+                        .OrderByDescending(s => s.CapacityBytes > 0 ? (double)remainingFreeBytes.GetValueOrDefault(s.NodeId, 0L) / s.CapacityBytes : -1.0)
+                        .ThenByDescending(s => remainingFreeBytes.GetValueOrDefault(s.NodeId, 0L))
+                        .ThenBy(s => s.Address, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(s => s.NodeId, StringComparer.Ordinal)
+                        .FirstOrDefault();
+
+                    if (target is null)
+                    {
+                        continue;
+                    }
+
+                    remainingFreeBytes[target.NodeId] -= st.Chunk.Size;
+                    st.AssignedNodes.Add(target.NodeId);
+                    var targetDomain = ChunkPlacement.GetPlacementDomain(target.Address, _allowSameHostReplicas);
+                    if (!string.IsNullOrEmpty(targetDomain))
+                    {
+                        st.OccupiedDomains.Add(targetDomain);
+                    }
+                    states[i] = st with { RemainingNeeded = st.RemainingNeeded - 1 };
+                    plannedJobs.Add((st.Chunk, st.Source, target));
+                    progress = true;
                 }
-
-                remainingFreeBytes[target.NodeId] -= chunk.Size;
-                plannedJobs.Add((chunk, source, target));
             }
 
             if (plannedJobs.Count == 0)
